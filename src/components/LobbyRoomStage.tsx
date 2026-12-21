@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Bot, Check, Crown, MousePointerClick } from 'lucide-react';
 import type { QuizRoundResultItem } from '../games/quick-quiz/types';
 import type { PlayerState } from '../platform/types';
-import { formatScore, getSuitColor } from '../platform/utils';
+import { formatScore, getSuitColor, sfx } from '../platform/utils';
 
 export type StageMode = 'waiting' | 'question' | 'reveal';
 
@@ -30,11 +30,25 @@ interface ChairDef {
   y: number; // %
 }
 
+type PropId = 'water' | 'arcade' | 'coffee' | 'jukebox';
+
+interface RoomPropDef {
+  id: PropId;
+  label: string;
+  x: number; // % position of prop
+  y: number; // % position of prop
+  standX: number; // % where character stands to interact
+  standY: number;
+  facing: 'left' | 'right';
+  emotes: string[];
+}
+
 interface ActorSim {
   x: number;
   y: number;
   chairIndex: number | null;
-  status: 'dropping' | 'idle' | 'walking' | 'sitting';
+  propId: PropId | null;
+  status: 'dropping' | 'idle' | 'walking' | 'sitting' | 'interacting';
   facing: 'left' | 'right';
   moveDuration: number;
   nextDecisionAt: number;
@@ -42,14 +56,57 @@ interface ActorSim {
   bubbleText?: string;
 }
 
-const GREETINGS = ['嗨大家！', '來了！', '準備開玩！', '加入房間！', '哈囉～'];
+const GREETINGS = ['嗨大家！', '空降報到！', '準備開玩！', '加入房間！', '哈囉～'];
+
+const ROOM_PROPS: RoomPropDef[] = [
+  {
+    id: 'water',
+    label: '飲水機',
+    x: 10,
+    y: 28,
+    standX: 18,
+    standY: 32,
+    facing: 'left',
+    emotes: ['💧 咕嚕咕嚕～', '🥤 喝口水！', '💦 清涼解渴'],
+  },
+  {
+    id: 'arcade',
+    label: '街機遊戲機',
+    x: 90,
+    y: 28,
+    standX: 82,
+    standY: 32,
+    facing: 'right',
+    emotes: ['🕹️ 破紀錄啦！', '⚡ 連擊 Combo!', '🎮 再玩一局！'],
+  },
+  {
+    id: 'coffee',
+    label: '零食咖啡吧',
+    x: 10,
+    y: 81,
+    standX: 18.5,
+    standY: 81,
+    facing: 'left',
+    emotes: ['☕ 提神一下！', '🍩 偷吃甜甜圈', '🍿 好香喔～'],
+  },
+  {
+    id: 'jukebox',
+    label: '復古點唱機',
+    x: 90,
+    y: 81,
+    standX: 81.5,
+    standY: 81,
+    facing: 'right',
+    emotes: ['🎵 換首歌！', '🎶 搖起來～', '💃 跟著節奏！'],
+  },
+];
 
 function generateChairs(count: number, compact: boolean): ChairDef[] {
   const clamped = Math.min(16, Math.max(2, Math.round(count || 8)));
   const cx = 50;
-  const cy = compact ? 54 : 54;
-  const rx = compact ? 32 : 28.5;
-  const ry = compact ? 30 : 24.5;
+  const cy = compact ? 54 : 55;
+  const rx = compact ? 31 : 27.5;
+  const ry = compact ? 29.5 : 24.5;
 
   if (clamped === 2) {
     return [
@@ -72,30 +129,34 @@ function generateChairs(count: number, compact: boolean): ChairDef[] {
 
 function isInsideTable(x: number, y: number): boolean {
   const dx = (x - 50) / 25.5;
-  const dy = (y - 54) / 21;
+  const dy = (y - 55) / 21.5;
   return dx * dx + dy * dy < 1;
 }
 
-function pushOutsideTable(x: number, y: number): { x: number; y: number } {
+function isInsideCornerProp(x: number, y: number): boolean {
+  return ROOM_PROPS.some((p) => Math.hypot(x - p.x, y - p.y) < 10);
+}
+
+function pushOutsideObstacles(x: number, y: number): { x: number; y: number } {
   let nx = Math.min(91, Math.max(9, x));
-  let ny = Math.min(87, Math.max(23, y));
+  let ny = Math.min(87, Math.max(24, y));
   if (isInsideTable(nx, ny)) {
-    const angle = Math.atan2((ny - 54) / 21, (nx - 50) / 25.5);
-    nx = Math.min(91, Math.max(9, 50 + Math.cos(angle) * 28.5));
-    ny = Math.min(87, Math.max(23, 54 + Math.sin(angle) * 24));
+    const angle = Math.atan2((ny - 55) / 21.5, (nx - 50) / 25.5);
+    nx = Math.min(91, Math.max(9, 50 + Math.cos(angle) * 29));
+    ny = Math.min(87, Math.max(24, 55 + Math.sin(angle) * 24.5));
   }
   return { x: nx, y: ny };
 }
 
 function randomFloorSpot(): { x: number; y: number } {
-  for (let i = 0; i < 24; i++) {
-    const x = 9 + Math.random() * 82;
-    const y = 23 + Math.random() * 63;
-    if (!isInsideTable(x, y)) {
+  for (let i = 0; i < 30; i++) {
+    const x = 14 + Math.random() * 72;
+    const y = 26 + Math.random() * 58;
+    if (!isInsideTable(x, y) && !isInsideCornerProp(x, y)) {
       return { x, y };
     }
   }
-  return { x: 14, y: 80 };
+  return { x: 24, y: 78 };
 }
 
 function distance(ax: number, ay: number, bx: number, by: number): number {
@@ -121,6 +182,10 @@ function findNearestFreeChair(
   return best;
 }
 
+function pickEmote(prop: RoomPropDef): string {
+  return prop.emotes[Math.floor(Math.random() * prop.emotes.length)];
+}
+
 export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   roomCode,
   players,
@@ -139,6 +204,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const isWaiting = stageMode === 'waiting';
   const isPlayingStage = !isWaiting;
   const stageRef = useRef<HTMLDivElement>(null);
+  const seenPlayerIdsRef = useRef<Set<string>>(new Set());
   const [actors, setActors] = useState<Record<string, ActorSim>>({});
   const [clickPing, setClickPing] = useState<{
     x: number;
@@ -175,17 +241,32 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     [sortedPlayers, hostId]
   );
 
-  // Sync players, ready seating, and host-starting sit animation in waiting mode
+  // Sync players, drop-in from above, ready seating, and host-starting sit animation
   useEffect(() => {
     if (!isWaiting) return;
     const now = Date.now();
     const activeIds = new Set(sortedPlayers.map((p) => p.id));
+    let anyNewDrop = false;
+
+    for (const p of sortedPlayers) {
+      if (!seenPlayerIdsRef.current.has(p.id)) {
+        seenPlayerIdsRef.current.add(p.id);
+        anyNewDrop = true;
+      }
+    }
+    for (const oldId of Array.from(seenPlayerIdsRef.current)) {
+      if (!activeIds.has(oldId)) {
+        seenPlayerIdsRef.current.delete(oldId);
+      }
+    }
+    if (anyNewDrop) {
+      sfx.dropIn();
+    }
 
     setActors((prev) => {
       const next: Record<string, ActorSim> = {};
       for (const [id, sim] of Object.entries(prev)) {
         if (activeIds.has(id)) {
-          // Clear invalid chair index if chair count shrank
           const validChair =
             sim.chairIndex !== null && sim.chairIndex < chairs.length
               ? sim.chairIndex
@@ -204,16 +285,16 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         const mustSit = (!isHost && p.ready) || (isHost && hostStarting);
 
         if (!next[p.id]) {
-          // Newly joined player drops from ceiling
           const spot = randomFloorSpot();
           next[p.id] = {
             x: spot.x,
             y: spot.y,
             chairIndex: null,
+            propId: null,
             status: 'dropping',
             facing: spot.x < 50 ? 'right' : 'left',
             moveDuration: 0.4,
-            nextDecisionAt: now + 900 + Math.random() * 1000,
+            nextDecisionAt: now + 1250 + Math.random() * 900,
             droppedAt: now,
             bubbleText: GREETINGS[Math.floor(Math.random() * GREETINGS.length)],
           };
@@ -221,7 +302,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
         const sim = next[p.id];
         if (mustSit) {
-          let targetChair =
+          const targetChair =
             sim.chairIndex !== null && sim.chairIndex < chairs.length
               ? chairs[sim.chairIndex]
               : findNearestFreeChair(sim.x, sim.y, chairs, occupied);
@@ -246,6 +327,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 x: targetX,
                 y: targetY,
                 chairIndex: targetChair.id,
+                propId: null,
                 status: dist < 1 ? 'sitting' : 'walking',
                 facing: targetX < 50 ? 'right' : 'left',
                 moveDuration: dur,
@@ -260,7 +342,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     });
   }, [isWaiting, readySignature, hostStarting, chairs, hostId, sortedPlayers]);
 
-  // Autonomous roaming & sitting loop (only active in waiting mode)
+  // Autonomous roaming, sitting, and prop-interaction loop (waiting mode only)
   useEffect(() => {
     if (!isWaiting) return;
     const interval = window.setInterval(() => {
@@ -271,9 +353,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         let changed = false;
         const next: Record<string, ActorSim> = { ...prev };
         const occupiedChairs = new Set<number>();
+        const occupiedProps = new Set<PropId>();
 
         for (const sim of Object.values(next)) {
           if (sim.chairIndex !== null) occupiedChairs.add(sim.chairIndex);
+          if (sim.propId !== null) occupiedProps.add(sim.propId);
         }
 
         for (const [id, sim] of Object.entries(next)) {
@@ -282,7 +366,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           const isHost = id === hostId;
           const isLockedSeated = (!isHost && p.ready) || (isHost && hostStarting);
 
-          if (sim.bubbleText && !hostStarting && now - sim.droppedAt > 2500) {
+          // Clear temporary greeting bubble (keep interaction emote while interacting)
+          if (
+            sim.bubbleText &&
+            sim.status !== 'interacting' &&
+            !hostStarting &&
+            now - sim.droppedAt > 2600
+          ) {
             next[id] = { ...sim, bubbleText: undefined };
             changed = true;
           }
@@ -291,13 +381,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
           const current = next[id];
 
-          // Transition walking -> sitting when locked in seat
+          // Locked seated (Ready or Host starting)
           if (isLockedSeated) {
             if (current.status !== 'sitting') {
               const chair =
                 current.chairIndex !== null ? chairs[current.chairIndex] : null;
               next[id] = {
                 ...current,
+                propId: null,
                 status: 'sitting',
                 facing: chair && chair.x < 50 ? 'right' : 'left',
                 nextDecisionAt: now + 60_000,
@@ -313,7 +404,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             next[id] = {
               ...current,
               status: 'idle',
-              nextDecisionAt: now + 700 + Math.random() * 1400,
+              nextDecisionAt: now + 700 + Math.random() * 1200,
             };
             continue;
           }
@@ -325,23 +416,54 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 ...current,
                 status: 'sitting',
                 facing: chair && chair.x < 50 ? 'right' : 'left',
-                nextDecisionAt: now + 4000 + Math.random() * 4000,
+                nextDecisionAt: now + 3800 + Math.random() * 3800,
+              };
+            } else if (current.propId !== null) {
+              const prop = ROOM_PROPS.find((rp) => rp.id === current.propId);
+              next[id] = {
+                ...current,
+                status: 'interacting',
+                facing: prop?.facing || current.facing,
+                bubbleText: prop ? pickEmote(prop) : undefined,
+                nextDecisionAt: now + 3500 + Math.random() * 2800,
               };
             } else {
               next[id] = {
                 ...current,
                 status: 'idle',
-                nextDecisionAt: now + 1600 + Math.random() * 2200,
+                nextDecisionAt: now + 1500 + Math.random() * 2000,
               };
             }
             continue;
           }
 
+          if (current.status === 'interacting') {
+            if (current.propId !== null) {
+              occupiedProps.delete(current.propId);
+            }
+            const target = randomFloorSpot();
+            const dist = distance(current.x, current.y, target.x, target.y);
+            const dur = Math.min(2.4, Math.max(0.75, dist / 22));
+            next[id] = {
+              ...current,
+              x: target.x,
+              y: target.y,
+              propId: null,
+              chairIndex: null,
+              bubbleText: undefined,
+              status: 'walking',
+              facing: target.x >= current.x ? 'right' : 'left',
+              moveDuration: dur,
+              nextDecisionAt: now + dur * 1000 + 180,
+            };
+            continue;
+          }
+
           if (current.status === 'sitting') {
-            if (Math.random() < 0.5) {
+            if (Math.random() < 0.48) {
               next[id] = {
                 ...current,
-                nextDecisionAt: now + 3200 + Math.random() * 3500,
+                nextDecisionAt: now + 3000 + Math.random() * 3400,
               };
             } else {
               if (current.chairIndex !== null) {
@@ -355,6 +477,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 x: target.x,
                 y: target.y,
                 chairIndex: null,
+                propId: null,
                 status: 'walking',
                 facing: target.x >= current.x ? 'right' : 'left',
                 moveDuration: dur,
@@ -364,9 +487,30 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             continue;
           }
 
-          // Idle -> roam or casually sit in a free chair
+          // Idle -> choose between interacting with a prop (36%), sitting (34%), or strolling (30%)
+          const roll = Math.random();
+          const freeProps = ROOM_PROPS.filter((rp) => !occupiedProps.has(rp.id));
           const freeChairs = chairs.filter((c) => !occupiedChairs.has(c.id));
-          if (freeChairs.length > 0 && Math.random() < 0.45) {
+
+          if (freeProps.length > 0 && roll < 0.36) {
+            const pick =
+              freeProps[Math.floor(Math.random() * freeProps.length)];
+            occupiedProps.add(pick.id);
+            const dist = distance(current.x, current.y, pick.standX, pick.standY);
+            const dur = Math.min(2.6, Math.max(0.7, dist / 22));
+            next[id] = {
+              ...current,
+              x: pick.standX,
+              y: pick.standY,
+              chairIndex: null,
+              propId: pick.id,
+              bubbleText: undefined,
+              status: 'walking',
+              facing: pick.standX >= current.x ? 'right' : 'left',
+              moveDuration: dur,
+              nextDecisionAt: now + dur * 1000 + 150,
+            };
+          } else if (freeChairs.length > 0 && roll < 0.7) {
             const pick =
               freeChairs[Math.floor(Math.random() * freeChairs.length)];
             occupiedChairs.add(pick.id);
@@ -379,6 +523,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               x: targetX,
               y: targetY,
               chairIndex: pick.id,
+              propId: null,
+              bubbleText: undefined,
               status: 'walking',
               facing: targetX >= current.x ? 'right' : 'left',
               moveDuration: dur,
@@ -393,6 +539,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               x: target.x,
               y: target.y,
               chairIndex: null,
+              propId: null,
+              bubbleText: undefined,
               status: 'walking',
               facing: target.x >= current.x ? 'right' : 'left',
               moveDuration: dur,
@@ -408,7 +556,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     return () => window.clearInterval(interval);
   }, [isWaiting, sortedPlayers, hostId, hostStarting, chairs]);
 
-  // Compute occupied chair IDs
+  // Occupied chairs & active props
   const occupiedChairIds = useMemo(() => {
     const set = new Set<number>();
     if (isPlayingStage) {
@@ -423,6 +571,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     return set;
   }, [isPlayingStage, sortedPlayers, chairs, actors]);
 
+  const activePropIds = useMemo(() => {
+    const set = new Set<PropId>();
+    Object.values(actors).forEach((a) => {
+      if (a.propId && a.status === 'interacting') set.add(a.propId);
+    });
+    return set;
+  }, [actors]);
+
   const currentPlayer = sortedPlayers.find((p) => p.id === currentUserId);
   const isCurrentLockedReady =
     isWaiting &&
@@ -436,7 +592,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     const rect = stageRef.current.getBoundingClientRect();
     const rawX = ((e.clientX - rect.left) / rect.width) * 100;
     const rawY = ((e.clientY - rect.top) / rect.height) * 100;
-    const target = pushOutsideTable(rawX, rawY);
+    const target = pushOutsideObstacles(rawX, rawY);
     const now = Date.now();
 
     setClickPing({ x: target.x, y: target.y, key: now });
@@ -453,6 +609,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           x: target.x,
           y: target.y,
           chairIndex: null,
+          propId: null,
+          bubbleText: undefined,
           status: 'walking',
           facing: target.x >= me.x ? 'right' : 'left',
           moveDuration: dur,
@@ -482,6 +640,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           x: targetX,
           y: targetY,
           chairIndex: chair.id,
+          propId: null,
+          bubbleText: undefined,
           status: 'walking',
           facing: targetX >= me.x ? 'right' : 'left',
           moveDuration: dur,
@@ -491,12 +651,40 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     });
   };
 
+  const interactSelfWithProp = (prop: RoomPropDef, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!isWaiting || isCurrentLockedReady || hostStarting) return;
+    if (!actors[currentUserId]) return;
+    sfx.click();
+    const now = Date.now();
+
+    setActors((prev) => {
+      const me = prev[currentUserId];
+      if (!me) return prev;
+      const dist = distance(me.x, me.y, prop.standX, prop.standY);
+      const dur = Math.min(1.9, Math.max(0.4, dist / 28));
+      return {
+        ...prev,
+        [currentUserId]: {
+          ...me,
+          x: prop.standX,
+          y: prop.standY,
+          chairIndex: null,
+          propId: prop.id,
+          bubbleText: undefined,
+          status: 'walking',
+          facing: prop.standX >= me.x ? 'right' : 'left',
+          moveDuration: dur,
+          nextDecisionAt: now + dur * 1000 + 140,
+        },
+      };
+    });
+  };
+
   const chairSizeClass =
     chairs.length > 12
       ? 'h-5 w-5 sm:h-6 sm:w-6'
-      : isPlayingStage
-        ? 'h-6 w-6 sm:h-7 sm:w-7'
-        : 'h-7 w-7 sm:h-8.5 sm:w-8.5';
+      : 'h-7 w-7 sm:h-8.5 sm:w-8.5';
 
   return (
     <div className="space-y-2">
@@ -513,7 +701,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               <MousePointerClick className="h-3 w-3" />
               {isCurrentLockedReady
                 ? '已準備入座，取消準備可自由走動'
-                : '點擊地板或空椅子可控制角色移動'}
+                : '點擊地板、椅子或飲水機/街機可互動'}
             </span>
             {canAddBot && onAddBot && players.length < maxPlayers && (
               <button
@@ -528,14 +716,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         </div>
       )}
 
-      {/* Interactive 2.5D Room Canvas */}
+      {/* Interactive 2.5D Room Canvas — isolated stacking context so it NEVER covers modals */}
       <div
         ref={stageRef}
         onClick={moveSelfToFloor}
-        className={`relative w-full overflow-hidden rounded-3xl border-2 border-stone-800/15 bg-[#f7efe6] shadow-lg shadow-stone-900/5 select-none ${
+        className={`relative isolate z-0 w-full overflow-hidden rounded-3xl border-2 border-stone-800/15 bg-[#f7efe6] shadow-lg shadow-stone-900/5 select-none ${
           isPlayingStage
-            ? 'h-[38dvh] min-h-[260px] max-h-[340px] sm:h-[325px] sm:max-h-none'
-            : 'min-h-[300px] aspect-[5/4] cursor-pointer sm:min-h-[380px] sm:aspect-[16/10]'
+            ? 'h-[46dvh] min-h-[300px] max-h-[420px] sm:h-[400px] sm:max-h-none'
+            : 'min-h-[360px] aspect-[4/3] cursor-pointer sm:min-h-[460px] sm:aspect-[16/10]'
         }`}
         style={{
           backgroundImage:
@@ -546,7 +734,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         {/* Top Back Wall */}
         <div
           className={`pointer-events-none absolute inset-x-0 top-0 border-b-4 border-[#d6c2ae] bg-gradient-to-b from-[#3b3348] via-[#4a405a] to-[#584c6b] ${
-            isPlayingStage ? 'h-[15%]' : 'h-[18%]'
+            isPlayingStage ? 'h-[13%]' : 'h-[16%]'
           }`}
           style={{ zIndex: 2 }}
         >
@@ -566,27 +754,146 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           <div className="absolute inset-x-0 bottom-0 h-1 bg-[#ead9c8]" />
         </div>
 
-        {/* Corner Potted Plants & Cozy Rug */}
-        {!isPlayingStage && (
-          <>
-            <div
-              className="pointer-events-none absolute left-3 top-[13%] text-2xl drop-shadow sm:left-5 sm:text-3xl"
-              style={{ zIndex: 18 }}
-            >
-              🪴
-            </div>
-            <div
-              className="pointer-events-none absolute right-3 top-[13%] text-2xl drop-shadow sm:right-5 sm:text-3xl"
-              style={{ zIndex: 18 }}
-            >
-              🪴
-            </div>
-          </>
-        )}
+        {/* Cozy Rug */}
         <div
-          className="pointer-events-none absolute left-1/2 top-[53.5%] h-[68%] w-[70%] -translate-x-1/2 -translate-y-1/2 rounded-[999px] border-2 border-dashed border-rose-300/55 bg-rose-100/35"
+          className="pointer-events-none absolute left-1/2 top-[54.5%] h-[68%] w-[70%] -translate-x-1/2 -translate-y-1/2 rounded-[999px] border-2 border-dashed border-rose-300/55 bg-rose-100/35"
           style={{ zIndex: 3 }}
         />
+
+        {/* Interactive Waiting Room Props (Water Dispenser, Arcade, Coffee Bar, Jukebox) */}
+        {isWaiting &&
+          ROOM_PROPS.map((prop) => {
+            const isActive = activePropIds.has(prop.id);
+            return (
+              <button
+                key={prop.id}
+                type="button"
+                disabled={isCurrentLockedReady || hostStarting}
+                onClick={(e) => interactSelfWithProp(prop, e)}
+                title={`點擊前往「${prop.label}」互動`}
+                style={{ left: `${prop.x}%`, top: `${prop.y}%`, zIndex: 12 }}
+                className={`group absolute -translate-x-1/2 -translate-y-1/2 transition hover:scale-105 disabled:cursor-default ${
+                  isActive ? 'scale-105' : ''
+                }`}
+              >
+                {prop.id === 'water' && (
+                  <div className="relative flex flex-col items-center">
+                    {/* Water Jug */}
+                    <div className="h-5 w-5 rounded-t-lg rounded-b-sm border-2 border-sky-700/60 bg-gradient-to-b from-sky-200 to-sky-400 shadow-inner sm:h-6 sm:w-6">
+                      <div className="mx-auto mt-1 h-2 w-2.5 rounded-full bg-white/55" />
+                    </div>
+                    {/* Cooler Body */}
+                    <div className="flex h-7 w-7 flex-col items-center justify-between rounded-md border-2 border-stone-500/50 bg-white p-1 shadow-md sm:h-9 sm:w-8">
+                      <div className="flex w-full justify-center gap-1">
+                        <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
+                      </div>
+                      <div className="h-2.5 w-4 rounded-xs bg-stone-200" />
+                    </div>
+                    {isActive && (
+                      <motion.span
+                        animate={{ y: [0, -6, 0], opacity: [0.6, 1, 0.6] }}
+                        transition={{ repeat: Infinity, duration: 0.9 }}
+                        className="absolute -right-2 -top-2 text-xs"
+                      >
+                        💧
+                      </motion.span>
+                    )}
+                    <span className="mt-0.5 rounded bg-white/85 px-1 text-[8px] font-extrabold text-stone-600 shadow-2xs sm:text-[9px]">
+                      飲水機
+                    </span>
+                  </div>
+                )}
+
+                {prop.id === 'arcade' && (
+                  <div className="relative flex flex-col items-center">
+                    {/* Retro Arcade Cabinet */}
+                    <div className="flex h-12 w-9 flex-col items-center rounded-t-lg rounded-b-md border-2 border-indigo-950 bg-gradient-to-b from-indigo-600 via-purple-700 to-indigo-900 p-1 shadow-md sm:h-14 sm:w-11">
+                      <div className="h-1.5 w-full rounded-xs bg-gradient-to-r from-amber-300 via-rose-400 to-cyan-300" />
+                      <motion.div
+                        animate={
+                          isActive
+                            ? { opacity: [0.75, 1, 0.75], scale: [1, 1.04, 1] }
+                            : { opacity: 0.9 }
+                        }
+                        transition={{ repeat: Infinity, duration: 0.45 }}
+                        className={`mt-1 flex h-4.5 w-full items-center justify-center rounded-xs border border-cyan-300/80 text-[8px] sm:h-5.5 ${
+                          isActive
+                            ? 'bg-cyan-300/90 shadow-[0_0_8px_rgba(34,211,238,0.8)]'
+                            : 'bg-cyan-950 text-cyan-300'
+                        }`}
+                      >
+                        👾
+                      </motion.div>
+                      {/* Joystick + buttons */}
+                      <div className="mt-1 flex w-full items-center justify-between px-0.5">
+                        <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+                        <div className="flex gap-0.5">
+                          <span className="h-1 w-1 rounded-full bg-amber-300" />
+                          <span className="h-1 w-1 rounded-full bg-emerald-400" />
+                        </div>
+                      </div>
+                    </div>
+                    <span className="mt-0.5 rounded bg-white/85 px-1 text-[8px] font-extrabold text-stone-600 shadow-2xs sm:text-[9px]">
+                      遊戲機
+                    </span>
+                  </div>
+                )}
+
+                {prop.id === 'coffee' && (
+                  <div className="relative flex flex-col items-center">
+                    <div className="flex h-9 w-11 items-center justify-around rounded-xl border-2 border-amber-900/50 bg-gradient-to-b from-amber-200 to-amber-300 px-1 shadow-md sm:h-11 sm:w-13">
+                      <span className="text-sm sm:text-base">☕</span>
+                      <span className="text-sm sm:text-base">🍩</span>
+                    </div>
+                    {isActive && (
+                      <motion.span
+                        animate={{ y: [0, -7, 0], opacity: [0.5, 1, 0.5] }}
+                        transition={{ repeat: Infinity, duration: 1.1 }}
+                        className="absolute -top-3 text-xs"
+                      >
+                        ✨
+                      </motion.span>
+                    )}
+                    <span className="mt-0.5 rounded bg-white/85 px-1 text-[8px] font-extrabold text-stone-600 shadow-2xs sm:text-[9px]">
+                      咖啡吧
+                    </span>
+                  </div>
+                )}
+
+                {prop.id === 'jukebox' && (
+                  <div className="relative flex flex-col items-center">
+                    <div className="flex h-11 w-9 flex-col items-center justify-between rounded-t-full rounded-b-md border-2 border-rose-900/70 bg-gradient-to-b from-rose-500 via-amber-400 to-rose-600 p-1 shadow-md sm:h-13 sm:w-10">
+                      <div className="h-4 w-6 rounded-t-full border border-amber-100/70 bg-amber-100/90 text-center text-[10px] leading-4">
+                        🎵
+                      </div>
+                      <div className="flex gap-0.5">
+                        <span className="h-1 w-1 rounded-full bg-white" />
+                        <span className="h-1 w-1 rounded-full bg-cyan-200" />
+                        <span className="h-1 w-1 rounded-full bg-white" />
+                      </div>
+                    </div>
+                    {isActive && (
+                      <motion.span
+                        animate={{
+                          y: [0, -10, -14],
+                          x: [0, 4, -2],
+                          opacity: [1, 1, 0],
+                        }}
+                        transition={{ repeat: Infinity, duration: 1.2 }}
+                        className="absolute -top-3 text-xs"
+                      >
+                        🎶
+                      </motion.span>
+                    )}
+                    <span className="mt-0.5 rounded bg-white/85 px-1 text-[8px] font-extrabold text-stone-600 shadow-2xs sm:text-[9px]">
+                      點唱機
+                    </span>
+                  </div>
+                )}
+              </button>
+            );
+          })}
 
         {/* Click-to-move Floor Ping */}
         <AnimatePresence>
@@ -598,12 +905,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               exit={{ opacity: 0 }}
               transition={{ duration: 0.55 }}
               className="pointer-events-none absolute h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-rose-500"
-              style={{ left: `${clickPing.x}%`, top: `${clickPing.y}%`, zIndex: 5 }}
+              style={{ left: `${clickPing.x}%`, top: `${clickPing.y}%`, zIndex: 8 }}
             />
           )}
         </AnimatePresence>
 
-        {/* Dynamic Chairs around the Central Table */}
+        {/* Dynamic Chairs around Central Table (z=14, ALWAYS below characters & nameplates) */}
         {chairs.map((chair) => {
           const isOccupied = occupiedChairIds.has(chair.id);
           return (
@@ -613,16 +920,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               disabled={!isWaiting || isOccupied || isCurrentLockedReady}
               onClick={(e) => sitSelfOnChair(chair, e)}
               title={
-                !isWaiting
-                  ? ''
-                  : isOccupied
-                    ? '已有人入座'
-                    : '點擊入座'
+                !isWaiting ? '' : isOccupied ? '已有人入座' : '點擊入座'
               }
               style={{
                 left: `${chair.x}%`,
                 top: `${chair.y}%`,
-                zIndex: Math.round(chair.y) - 2,
+                zIndex: 14,
               }}
               className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-xs transition ${chairSizeClass} ${
                 isOccupied
@@ -637,20 +940,20 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           );
         })}
 
-        {/* Central Table Ground Shadow */}
+        {/* Central Table Ground Shadow (z=16) */}
         <div
-          className={`pointer-events-none absolute left-1/2 top-[57%] -translate-x-1/2 -translate-y-1/2 rounded-[999px] bg-stone-900/15 blur-md ${
-            isPlayingStage ? 'h-[34%] w-[42%]' : 'h-[30%] w-[41%]'
+          className={`pointer-events-none absolute left-1/2 top-[57.5%] -translate-x-1/2 -translate-y-1/2 rounded-[999px] bg-stone-900/15 blur-md ${
+            isPlayingStage ? 'h-[32%] w-[41%]' : 'h-[29%] w-[40%]'
           }`}
-          style={{ zIndex: 10 }}
+          style={{ zIndex: 16 }}
         />
 
-        {/* Central Large Party Table (depth sorted at z=53) */}
+        {/* Central Large Party Table (z=18, ALWAYS below characters & nameplates so IDs are NEVER occluded) */}
         <div
-          className={`pointer-events-none absolute left-1/2 top-[53.5%] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-[999px] border-4 border-[#9a6b43] bg-gradient-to-b from-[#d8a472] via-[#c78d58] to-[#b57a45] shadow-lg ${
-            isPlayingStage ? 'h-[35%] w-[42%]' : 'h-[30%] w-[40%]'
+          className={`pointer-events-none absolute left-1/2 top-[54.5%] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-[999px] border-4 border-[#9a6b43] bg-gradient-to-b from-[#d8a472] via-[#c78d58] to-[#b57a45] shadow-lg ${
+            isPlayingStage ? 'h-[33%] w-[41%]' : 'h-[29%] w-[39%]'
           }`}
-          style={{ zIndex: 53 }}
+          style={{ zIndex: 18 }}
         >
           <div className="flex h-[82%] w-[88%] items-center justify-center rounded-[999px] border border-amber-100/40 bg-gradient-to-b from-[#e0b282]/55 to-transparent">
             {isPlayingStage ? (
@@ -663,7 +966,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               ) : (
                 <div className="flex flex-col items-center">
                   <div
-                    className={`flex h-9 w-9 items-center justify-center rounded-full border-2 text-xs font-black tabular-nums shadow-md sm:h-11 sm:w-11 sm:text-sm ${
+                    className={`flex h-10 w-10 items-center justify-center rounded-full border-2 text-xs font-black tabular-nums shadow-md sm:h-12 sm:w-12 sm:text-sm ${
                       (remainingSec ?? 30) <= 5
                         ? 'animate-pulse border-rose-200 bg-rose-600 text-white'
                         : 'border-amber-200 bg-stone-900 text-amber-300'
@@ -671,14 +974,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                   >
                     {remainingSec ?? 30}s
                   </div>
-                  <span className="mt-0.5 rounded-full bg-stone-900/65 px-2 py-0.5 text-[9px] font-bold text-amber-100 tabular-nums">
+                  <span className="mt-1 rounded-full bg-stone-900/70 px-2 py-0.5 text-[9px] font-bold text-amber-100 tabular-nums sm:text-[10px]">
                     {answeredPlayerIds.length}/{players.length} 已答
                   </span>
                 </div>
               )
             ) : (
               <div className="flex flex-col items-center">
-                <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-rose-200 bg-gradient-to-b from-rose-400 to-rose-600 text-base shadow-md sm:h-11 sm:w-11 sm:text-xl">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-rose-200 bg-gradient-to-b from-rose-400 to-rose-600 text-lg shadow-md sm:h-12 sm:w-12 sm:text-xl">
                   ⚡
                 </div>
                 <span className="mt-1 hidden rounded-full bg-stone-900/65 px-2 py-0.5 text-[9px] font-black tracking-wider text-amber-100 sm:inline-block">
@@ -699,20 +1002,21 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           )}
         </div>
 
-        {/* Animated Characters */}
+        {/* Animated Characters (z = 40 + y, always above table/chairs/props so IDs are NEVER covered) */}
         <AnimatePresence>
           {sortedPlayers.map((player, index) => {
             const suit = getSuitColor(player.color, player.id);
             const isHost = player.id === hostId;
             const isMe = player.id === currentUserId;
 
-            // Position & posture depending on waiting vs playing stage
             let posX = 50;
             let posY = 50;
             let moveDur = 0.4;
             let isWalking = false;
             let isSitting = false;
+            let isInteracting = false;
             let isDropping = false;
+            let activeProp: PropId | null = null;
             let facing: 'left' | 'right' = 'right';
             let bubbleText: string | undefined;
 
@@ -730,7 +1034,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               moveDur = sim.moveDuration;
               isWalking = sim.status === 'walking';
               isSitting = sim.status === 'sitting';
+              isInteracting = sim.status === 'interacting';
               isDropping = sim.status === 'dropping';
+              activeProp = sim.propId;
               facing = sim.facing;
               bubbleText = sim.bubbleText;
             }
@@ -747,7 +1053,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             const showReadyBadge =
               isWaiting && !isHost && player.ready && isSitting;
 
-            const z = Math.round(posY) + 3;
+            const z = 40 + Math.round(posY);
             const compactBody = maxPlayers > 12;
 
             return (
@@ -756,7 +1062,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 initial={{
                   left: `${posX}%`,
                   top: `${posY}%`,
-                  opacity: 0,
+                  opacity: 1,
                 }}
                 animate={{
                   left: `${posX}%`,
@@ -767,32 +1073,81 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 transition={{
                   left: { duration: moveDur, ease: 'easeInOut' },
                   top: { duration: moveDur, ease: 'easeInOut' },
-                  opacity: { duration: 0.2 },
                 }}
                 style={{ zIndex: z }}
                 className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
               >
-                {/* Drop-in Bounce Wrapper (only drop from sky in waiting mode) */}
+                {/* Ground Shadow synced with ceiling drop */}
                 <motion.div
-                  initial={isWaiting ? { y: -155, scale: 0.7 } : { y: 0, scale: 0.9 }}
-                  animate={{ y: 0, scale: 1 }}
-                  transition={{
-                    type: 'spring',
-                    stiffness: 260,
-                    damping: 16,
-                    mass: 0.85,
-                  }}
+                  initial={
+                    isWaiting
+                      ? { scale: 0.2, opacity: 0.1 }
+                      : { scale: 1, opacity: 0.3 }
+                  }
+                  animate={{ scale: 1, opacity: 0.3 }}
+                  transition={
+                    isWaiting
+                      ? { duration: 0.42, ease: 'easeIn' }
+                      : { duration: 0.2 }
+                  }
+                  className="absolute bottom-4 left-1/2 h-2.5 w-8 -translate-x-1/2 rounded-full bg-stone-900 blur-[1.5px] sm:w-9"
+                />
+
+                {/* Dual Landing Impact Dust Rings on Drop-In */}
+                {isWaiting && isDropping && (
+                  <>
+                    <motion.div
+                      initial={{ scale: 0.2, opacity: 0 }}
+                      animate={{ scale: [0.2, 1.9, 2.4], opacity: [0, 0.85, 0] }}
+                      transition={{ duration: 0.55, delay: 0.34, ease: 'easeOut' }}
+                      className="absolute bottom-3.5 left-1/2 h-4 w-9 -translate-x-1/2 rounded-full border-2 border-amber-700/50"
+                    />
+                    <motion.div
+                      initial={{ scale: 0.2, opacity: 0 }}
+                      animate={{ scale: [0.2, 1.4, 1.8], opacity: [0, 0.7, 0] }}
+                      transition={{ duration: 0.45, delay: 0.38, ease: 'easeOut' }}
+                      className="absolute bottom-4 left-1/2 h-3 w-7 -translate-x-1/2 rounded-full bg-amber-300/45 blur-[2px]"
+                    />
+                  </>
+                )}
+
+                {/* Dramatic Drop-From-Ceiling + Squash-and-Stretch Wrapper */}
+                <motion.div
+                  initial={
+                    isWaiting
+                      ? { y: -380, scaleX: 0.8, scaleY: 1.24 }
+                      : { y: 0, scaleX: 1, scaleY: 1 }
+                  }
+                  animate={
+                    isWaiting
+                      ? {
+                          y: [-380, 0, -24, 0, -7, 0],
+                          scaleX: [0.8, 0.86, 1.3, 0.92, 1.07, 1],
+                          scaleY: [1.24, 1.16, 0.7, 1.08, 0.94, 1],
+                        }
+                      : { y: 0, scaleX: 1, scaleY: 1 }
+                  }
+                  transition={
+                    isWaiting
+                      ? {
+                          duration: 0.78,
+                          times: [0, 0.46, 0.58, 0.76, 0.88, 1],
+                          ease: ['easeIn', 'easeOut', 'easeIn', 'easeOut', 'easeInOut'],
+                        }
+                      : { duration: 0.2 }
+                  }
                   className="relative flex flex-col items-center"
                 >
-                  {/* Floating Status Badges */}
+                  {/* Floating Status / Emote Badges */}
                   <AnimatePresence mode="popLayout">
-                    {/* Waiting Mode: Greeting / GO bubble */}
+                    {/* Waiting Mode: Greeting / Prop Interaction / GO bubble */}
                     {isWaiting && bubbleText && (
                       <motion.div
-                        key="bubble"
-                        initial={{ opacity: 0, y: 6, scale: 0.85 }}
+                        key={`bubble-${bubbleText}`}
+                        initial={{ opacity: 0, y: 6, scale: 0.8 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -8, scale: 0.85 }}
+                        exit={{ opacity: 0, y: -6, scale: 0.8 }}
+                        transition={{ delay: isDropping ? 0.45 : 0 }}
                         className="absolute -top-9 whitespace-nowrap rounded-full border border-stone-200 bg-white px-2.5 py-0.5 text-[10px] font-black text-stone-800 shadow-md"
                       >
                         {bubbleText}
@@ -869,24 +1224,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     )}
                   </AnimatePresence>
 
-                  {/* Landing Dust Ring */}
-                  {isDropping && (
-                    <motion.div
-                      initial={{ scale: 0.3, opacity: 0.85 }}
-                      animate={{ scale: 2.2, opacity: 0 }}
-                      transition={{ duration: 0.65, delay: 0.22 }}
-                      className="absolute bottom-3 h-4 w-8 rounded-full border-2 border-amber-700/35"
-                    />
-                  )}
-
                   {/* Host Crown */}
                   {isHost && !isPlayingStage && (
                     <Crown className="mb-0.5 h-3.5 w-3.5 text-amber-500 drop-shadow sm:h-4 sm:w-4" />
                   )}
 
-                  {/* Cute Among Us-style Character Body with Reaction Animations */}
+                  {/* Cute Among Us-style Character Body with Reaction & Prop Animations */}
                   <motion.div
-                    key={`${player.avatar}-${player.color || ''}-${stageMode}-${hasAnswered ? 'a' : 'w'}-${isCorrectReveal ? 'c' : isWrongReveal ? 'x' : 'n'}`}
+                    key={`${player.avatar}-${player.color || ''}-${stageMode}-${hasAnswered ? 'a' : 'w'}-${isCorrectReveal ? 'c' : isWrongReveal ? 'x' : 'n'}-${isInteracting ? activeProp : 'none'}`}
                     initial={
                       stageMode === 'question' && hasAnswered
                         ? { scale: 1.2, y: -8 }
@@ -905,36 +1250,45 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                               rotate: [0, -16, 16, -12, 10, -12],
                               y: [0, 2, 0, 3, 2],
                             }
-                          : isWalking
-                            ? { rotate: [-5, 5, -5], y: [0, -3, 0] }
-                            : isSitting
-                              ? { rotate: 0, y: [0, -1, 0] }
-                              : { rotate: 0, y: [0, -1.5, 0] }
+                          : isInteracting && activeProp === 'jukebox'
+                            ? { rotate: [-9, 9, -9], y: [0, -5, 0] }
+                            : isInteracting && activeProp === 'arcade'
+                              ? { rotate: [-4, 4, -4], y: [0, -3, 0] }
+                              : isInteracting
+                                ? { y: [0, -2.5, 0], rotate: [0, -3, 0] }
+                                : isWalking
+                                  ? { rotate: [-5, 5, -5], y: [0, -3, 0] }
+                                  : isSitting
+                                    ? { rotate: 0, y: [0, -1, 0] }
+                                    : { rotate: 0, y: [0, -1.5, 0] }
                     }
                     transition={
                       isCorrectReveal
                         ? { duration: 0.75, ease: 'easeOut' }
                         : isWrongReveal
                           ? { duration: 0.65, ease: 'easeInOut' }
-                          : isWalking
+                          : isInteracting
                             ? {
                                 repeat: Infinity,
-                                duration: 0.34,
+                                duration: activeProp === 'arcade' ? 0.35 : 0.65,
                                 ease: 'easeInOut',
                               }
-                            : {
-                                repeat: Infinity,
-                                duration: 2.2,
-                                ease: 'easeInOut',
-                              }
+                            : isWalking
+                              ? {
+                                  repeat: Infinity,
+                                  duration: 0.34,
+                                  ease: 'easeInOut',
+                                }
+                              : {
+                                  repeat: Infinity,
+                                  duration: 2.2,
+                                  ease: 'easeInOut',
+                                }
                     }
                     className={`relative flex flex-col items-center transition-[filter] duration-300 ${
                       isWrongReveal ? 'saturate-50 brightness-95' : ''
                     }`}
                   >
-                    {/* Ground shadow */}
-                    <div className="absolute -bottom-0.5 h-2 w-7 rounded-full bg-stone-900/20 blur-[1px] sm:w-8" />
-
                     {/* Backpack */}
                     <div
                       className={`absolute rounded-md border border-stone-900/70 ${
@@ -972,7 +1326,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       </div>
                     </div>
 
-                    {/* Little Legs (tucked neatly when sitting) */}
+                    {/* Little Legs */}
                     {!isSitting ? (
                       <div className="-mt-1 flex gap-1.5">
                         <span
@@ -998,14 +1352,16 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     )}
                   </motion.div>
 
-                  {/* Nameplate */}
+                  {/* Nameplate (never blocked by table or chairs) */}
                   <div
-                    className={`mt-0.5 flex items-center gap-1 rounded-full px-1.5 py-0.5 font-black shadow-xs ${
-                      compactBody ? 'text-[9px] sm:text-[10px]' : 'text-[10px] sm:text-[11px]'
+                    className={`mt-0.5 flex items-center gap-1 rounded-full px-1.5 py-0.5 font-black shadow-sm ${
+                      compactBody
+                        ? 'text-[9px] sm:text-[10px]'
+                        : 'text-[10px] sm:text-[11px]'
                     } ${
                       isMe
-                        ? 'bg-stone-900 text-white ring-2 ring-rose-400/70'
-                        : 'bg-white/92 text-stone-800 ring-1 ring-stone-200'
+                        ? 'bg-stone-900 text-white ring-2 ring-rose-400/80'
+                        : 'bg-white/95 text-stone-800 ring-1 ring-stone-300/80'
                     }`}
                   >
                     <span
@@ -1013,7 +1369,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         player.online ? 'bg-emerald-500' : 'bg-stone-400'
                       }`}
                     />
-                    <span className="max-w-[64px] truncate">{player.name}</span>
+                    <span className="max-w-[68px] truncate">{player.name}</span>
                   </div>
                 </motion.div>
               </motion.div>
