@@ -1,0 +1,256 @@
+import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import { getAuth, signInAnonymously, type Auth } from 'firebase/auth';
+import {
+  get,
+  getDatabase,
+  onDisconnect,
+  onValue,
+  ref,
+  remove,
+  set,
+  update,
+  type Database,
+} from 'firebase/database';
+import type {
+  FirebaseClientConfig,
+  PlayerProfile,
+  PlayerState,
+  RoomAdapter,
+  RoomData,
+  RoomMeta,
+} from '../types';
+import { generateRoomCode } from '../utils';
+
+export class FirebaseRoomAdapter implements RoomAdapter {
+  readonly mode = 'firebase' as const;
+  private app: FirebaseApp;
+  private auth: Auth;
+  private db: Database;
+  private user: PlayerProfile | null = null;
+  private serverTimeOffset = 0;
+
+  constructor(config: FirebaseClientConfig) {
+    this.app = getApps().length ? getApp() : initializeApp(config);
+    this.auth = getAuth(this.app);
+    this.db = getDatabase(this.app);
+
+    const offsetRef = ref(this.db, '.info/serverTimeOffset');
+    onValue(offsetRef, (snap) => {
+      const val = snap.val();
+      if (typeof val === 'number') {
+        this.serverTimeOffset = val;
+      }
+    });
+  }
+
+  async ensureUser(profile?: Partial<PlayerProfile>): Promise<PlayerProfile> {
+    if (!this.auth.currentUser) {
+      await signInAnonymously(this.auth);
+    }
+    const uid = this.auth.currentUser!.uid;
+    this.user = {
+      id: uid,
+      name: profile?.name?.trim() || this.user?.name || '賓客',
+      avatar: profile?.avatar || this.user?.avatar || '🦊',
+    };
+    return this.user;
+  }
+
+  getCurrentUser(): PlayerProfile | null {
+    return this.user;
+  }
+
+  private roomPath(code: string, subpath = ''): string {
+    const upper = code.trim().toUpperCase();
+    return subpath ? `rooms/${upper}/${subpath}` : `rooms/${upper}`;
+  }
+
+  async createRoom(
+    gameId: string,
+    profile: PlayerProfile,
+    settings: Record<string, unknown>
+  ): Promise<RoomData> {
+    const user = await this.ensureUser(profile);
+    let code = generateRoomCode(4);
+    for (let i = 0; i < 6; i++) {
+      const existing = await get(ref(this.db, this.roomPath(code, 'meta')));
+      if (!existing.exists()) break;
+      code = generateRoomCode(4);
+    }
+
+    const now = this.getServerNow();
+    const player: PlayerState = {
+      ...user,
+      score: 0,
+      online: true,
+      ready: true,
+      joinedAt: now,
+      correctCount: 0,
+      streak: 0,
+      maxStreak: 0,
+      totalResponseMs: 0,
+    };
+
+    const room: RoomData = {
+      meta: {
+        code,
+        hostId: user.id,
+        gameId,
+        status: 'waiting',
+        createdAt: now,
+        settings,
+      },
+      players: {
+        [user.id]: player,
+      },
+      state: null,
+      actions: null,
+    };
+
+    await set(ref(this.db, this.roomPath(code)), room);
+    this.setupPresence(code, user.id);
+    return room;
+  }
+
+  async joinRoom(code: string, profile: PlayerProfile): Promise<RoomData> {
+    const upper = code.trim().toUpperCase();
+    const snap = await get(ref(this.db, this.roomPath(upper)));
+    if (!snap.exists()) {
+      throw new Error(`找不到房間「${upper}」，請確認房號是否正確`);
+    }
+    const user = await this.ensureUser(profile);
+    const room = snap.val() as RoomData;
+    const existing = room.players?.[user.id];
+    const now = this.getServerNow();
+
+    const playerState: PlayerState = existing
+      ? { ...existing, name: user.name, avatar: user.avatar, online: true }
+      : {
+          ...user,
+          score: 0,
+          online: true,
+          ready: true,
+          joinedAt: now,
+          correctCount: 0,
+          streak: 0,
+          maxStreak: 0,
+          totalResponseMs: 0,
+        };
+
+    await set(
+      ref(this.db, this.roomPath(upper, `players/${user.id}`)),
+      playerState
+    );
+    this.setupPresence(upper, user.id);
+    return {
+      ...room,
+      players: { ...(room.players || {}), [user.id]: playerState },
+    };
+  }
+
+  private setupPresence(code: string, playerId: string) {
+    const onlineRef = ref(
+      this.db,
+      this.roomPath(code, `players/${playerId}/online`)
+    );
+    const connectedRef = ref(this.db, '.info/connected');
+    onValue(connectedRef, (snap) => {
+      if (snap.val() === true) {
+        onDisconnect(onlineRef).set(false).catch(() => {});
+        set(onlineRef, true).catch(() => {});
+      }
+    });
+  }
+
+  async leaveRoom(code: string, playerId: string): Promise<void> {
+    const upper = code.trim().toUpperCase();
+    await remove(ref(this.db, this.roomPath(upper, `players/${playerId}`)));
+    const snap = await get(ref(this.db, this.roomPath(upper)));
+    if (!snap.exists()) return;
+    const room = snap.val() as RoomData;
+    const players = Object.values(room.players || {}).filter((p) => !p.isBot);
+    if (players.length === 0) {
+      await remove(ref(this.db, this.roomPath(upper)));
+      return;
+    }
+    if (room.meta.hostId === playerId) {
+      players.sort((a, b) => a.joinedAt - b.joinedAt);
+      await update(ref(this.db, this.roomPath(upper, 'meta')), {
+        hostId: players[0].id,
+      });
+    }
+  }
+
+  subscribeRoom(
+    code: string,
+    onUpdate: (room: RoomData | null) => void
+  ): () => void {
+    const roomRef = ref(this.db, this.roomPath(code));
+    return onValue(roomRef, (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      onUpdate(snap.val() as RoomData);
+    });
+  }
+
+  async updateMeta(code: string, patch: Partial<RoomMeta>): Promise<void> {
+    await update(ref(this.db, this.roomPath(code, 'meta')), patch);
+  }
+
+  async updateSettings(
+    code: string,
+    settings: Record<string, unknown>
+  ): Promise<void> {
+    await set(ref(this.db, this.roomPath(code, 'meta/settings')), settings);
+  }
+
+  async updatePlayer(
+    code: string,
+    playerId: string,
+    patch: Partial<PlayerState>
+  ): Promise<void> {
+    await update(
+      ref(this.db, this.roomPath(code, `players/${playerId}`)),
+      patch
+    );
+  }
+
+  async removePlayer(code: string, playerId: string): Promise<void> {
+    await remove(ref(this.db, this.roomPath(code, `players/${playerId}`)));
+  }
+
+  async setGameState(
+    code: string,
+    state: Record<string, unknown> | null
+  ): Promise<void> {
+    const stateRef = ref(this.db, this.roomPath(code, 'state'));
+    if (state === null) {
+      await remove(stateRef);
+    } else {
+      await set(stateRef, state);
+    }
+  }
+
+  async submitAction(
+    code: string,
+    bucket: string,
+    playerId: string,
+    payload: Record<string, unknown>
+  ): Promise<void> {
+    await set(
+      ref(this.db, this.roomPath(code, `actions/${bucket}/${playerId}`)),
+      payload
+    );
+  }
+
+  async clearActions(code: string, bucket?: string): Promise<void> {
+    const path = bucket ? `actions/${bucket}` : 'actions';
+    await remove(ref(this.db, this.roomPath(code, path)));
+  }
+
+  getServerNow(): number {
+    return Date.now() + this.serverTimeOffset;
+  }
+}

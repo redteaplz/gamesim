@@ -1,0 +1,96 @@
+export type TransportMode = 'firebase' | 'local';
+
+export type RoomStatus = 'waiting' | 'playing' | 'finished';
+
+export interface FirebaseClientConfig {
+  apiKey: string;
+  authDomain: string;
+  databaseURL: string;
+  projectId: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId: string;
+}
+
+export interface PlayerProfile {
+  id: string;
+  name: string;
+  avatar: string;
+  isBot?: boolean;
+}
+
+export interface PlayerState extends PlayerProfile {
+  score: number;
+  online: boolean;
+  ready: boolean;
+  joinedAt: number;
+  // Game-specific stats (kept compact for RTDB free tier)
+  correctCount: number;
+  streak: number;
+  maxStreak: number;
+  totalResponseMs: number;
+}
+
+export interface RoomMeta {
+  code: string;
+  hostId: string;
+  gameId: string;
+  status: RoomStatus;
+  createdAt: number;
+  settings: Record<string, unknown>;
+}
+
+export interface RoomData {
+  meta: RoomMeta;
+  players: Record<string, PlayerState>;
+  state: Record<string, unknown> | null;
+  actions: Record<string, Record<string, unknown>> | null;
+}
+
+export interface GameModuleMeta {
+  id: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  icon: string;
+  minPlayers: number;
+  maxPlayers: number;
+  durationLabel: string;
+  status: 'available' | 'coming_soon';
+  accent: string;
+}
+
+export interface RoomAdapter {
+  readonly mode: TransportMode;
+  ensureUser(profile?: Partial<PlayerProfile>): Promise<PlayerProfile>;
+  getCurrentUser(): PlayerProfile | null;
+  createRoom(
+    gameId: string,
+    profile: PlayerProfile,
+    settings: Record<string, unknown>
+  ): Promise<RoomData>;
+  joinRoom(code: string, profile: PlayerProfile): Promise<RoomData>;
+  leaveRoom(code: string, playerId: string): Promise<void>;
+  subscribeRoom(
+    code: string,
+    onUpdate: (room: RoomData | null) => void
+  ): () => void;
+  updateMeta(code: string, patch: Partial<RoomMeta>): Promise<void>;
+  updateSettings(code: string, settings: Record<string, unknown>): Promise<void>;
+  updatePlayer(
+    code: string,
+    playerId: string,
+    patch: Partial<PlayerState>
+  ): Promise<void>;
+  addBotPlayer?(code: string, bot: PlayerState): Promise<void>;
+  removePlayer(code: string, playerId: string): Promise<void>;
+  setGameState(code: string, state: Record<string, unknown> | null): Promise<void>;
+  submitAction(
+    code: string,
+    bucket: string,
+    playerId: string,
+    payload: Record<string, unknown>
+  ): Promise<void>;
+  clearActions(code: string, bucket?: string): Promise<void>;
+  getServerNow(): number;
+}

@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Noto Sans TC", system-ui, -apple-system, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-image:
+    radial-gradient(at 10% 10%, rgba(254, 205, 211, 0.45) 0px, transparent 50%),
+    radial-gradient(at 90% 12%, rgba(253, 230, 138, 0.4) 0px, transparent 48%),
+    radial-gradient(at 50% 95%, rgba(254, 215, 170, 0.32) 0px, transparent 55%);
+  background-attachment: fixed;
+  min-height: 100dvh;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes float-slow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+.animate-float-slow {
+  animation: float-slow 5s ease-in-out infinite;
+}
