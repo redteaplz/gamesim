@@ -8,11 +8,18 @@ import {
   Disc3,
   Flame,
   Home,
+  Loader2,
+  Mic,
   Music,
+  Pause,
   Play,
   RotateCcw,
+  Search,
   Send,
+  Shuffle,
+  SkipForward,
   Sparkles,
+  Target,
   Trophy,
   Users,
   Volume2,
@@ -26,9 +33,17 @@ import {
   generateId,
   sfx,
 } from '../../platform/utils';
-import { shuffleTracks } from './itunesApi';
+import {
+  DEFAULT_PLAYLIST_ID,
+  loadPresetPlaylist,
+  searchItunesTracks,
+  shuffleTracks,
+} from './itunesApi';
 import {
   buildMaskedTitle,
+  DJ_BASE_REWARD,
+  DJ_MAX_REWARD,
+  DJ_ZERO_SOLVER_PENALTY,
   evaluateMusicGuess,
   evaluateMusicRound,
   stripTrackSubtitles,
@@ -60,6 +75,16 @@ const BOT_WRONG_GUESSES = [
   '晴天',
 ];
 
+const QUICK_ARTISTS = [
+  '周杰倫',
+  '五月天',
+  'YOASOBI',
+  '告五人',
+  '林俊傑',
+  'Taylor Swift',
+  '米津玄師',
+];
+
 export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   room,
   currentUserId,
@@ -71,10 +96,20 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   const gameState = room.state as unknown as MusicGameState | null;
   const settings = room.meta.settings as unknown as MusicQuizSettings;
   const players = useMemo(
-    () => Object.values(room.players || {}),
+    () =>
+      Object.values(room.players || {}).sort((a, b) => {
+        if (a.joinedAt !== b.joinedAt) return a.joinedAt - b.joinedAt;
+        return a.id.localeCompare(b.id);
+      }),
     [room.players]
   );
   const me = room.players?.[currentUserId];
+
+  const isVersus = (gameState?.mode || settings.mode) === 'versus';
+  const pickerId = isVersus ? gameState?.pickerId || null : null;
+  const isPicker = Boolean(pickerId && pickerId === currentUserId);
+  const pickerPlayer = pickerId ? room.players?.[pickerId] : undefined;
+  const targetScore = gameState?.targetScore || settings.targetScore || 3000;
 
   const trackMap = useMemo(() => {
     const map = new Map<string, MusicTrack>();
@@ -84,12 +119,14 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   const activeTrack = useMemo<MusicTrack | null>(() => {
     if (!gameState) return null;
+    if (gameState.currentTrack) return gameState.currentTrack;
     if (gameState.trackId && trackMap.has(gameState.trackId)) {
       return trackMap.get(gameState.trackId) || null;
     }
     return (tracks || [])[gameState.roundIndex] || null;
   }, [gameState, trackMap, tracks]);
 
+  // --- Shared game timer & guess state ---
   const [now, setNow] = useState(() => adapter.getServerNow());
   const [guessInput, setGuessInput] = useState('');
   const [localNudge, setLocalNudge] = useState<string | null>(null);
@@ -97,9 +134,23 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
+  // --- Versus DJ song picker state ---
+  const [pickQuery, setPickQuery] = useState('');
+  const [pickResults, setPickResults] = useState<MusicTrack[]>([]);
+  const [pickSearching, setPickSearching] = useState(false);
+  const [pickError, setPickError] = useState('');
+  const [selectedPickTrack, setSelectedPickTrack] = useState<MusicTrack | null>(
+    null
+  );
+  const [pickAliases, setPickAliases] = useState('');
+  const [previewingPickId, setPreviewingPickId] = useState<string | null>(null);
+  const [submittingPick, setSubmittingPick] = useState(false);
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const pickAudioRef = useRef<HTMLAudioElement | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const revealingRef = useRef(false);
+  const skippingPickRef = useRef(false);
   const lastSoundPhaseRef = useRef('');
   const lastUrgentSecRef = useRef(-1);
   const lastGuessSentAtRef = useRef(0);
@@ -127,14 +178,38 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   const mySolve = roundSolves?.[currentUserId];
   const solvedPlayerIds = useMemo(
-    () => (roundSolves ? Object.keys(roundSolves) : []),
-    [roundSolves]
+    () =>
+      roundSolves
+        ? Object.keys(roundSolves).filter((uid) => uid !== pickerId)
+        : [],
+    [roundSolves, pickerId]
   );
   const solvedCount = solvedPlayerIds.length;
+  const totalGuessers = isVersus
+    ? Math.max(1, players.length - (pickerId ? 1 : 0))
+    : players.length;
 
-  // Timer tick
+  const usedTrackIdSet = useMemo(
+    () => new Set(gameState?.usedTrackIds || []),
+    [gameState?.usedTrackIds]
+  );
+
+  const stopPickPreview = () => {
+    if (pickAudioRef.current) {
+      pickAudioRef.current.pause();
+      pickAudioRef.current.currentTime = 0;
+    }
+    setPreviewingPickId(null);
+  };
+
+  // Timer tick during picking & question phases
   useEffect(() => {
-    if (!gameState || gameState.phase !== 'question') return;
+    if (
+      !gameState ||
+      (gameState.phase !== 'question' && gameState.phase !== 'picking')
+    ) {
+      return;
+    }
     const id = window.setInterval(() => {
       setNow(adapter.getServerNow());
     }, 100);
@@ -144,7 +219,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   const elapsedMs = gameState
     ? Math.max(0, now - gameState.roundStartedAt)
     : 0;
-  const timeLimitMs = (gameState?.timeLimitSec || 30) * 1000;
+  const activeLimitSec =
+    gameState?.phase === 'picking'
+      ? gameState.pickTimeLimitSec || settings.pickTimeLimitSec || 45
+      : gameState?.timeLimitSec || 30;
+  const timeLimitMs = activeLimitSec * 1000;
   const remainingMs = Math.max(0, timeLimitMs - elapsedMs);
   const remainingSec = Math.ceil(remainingMs / 1000);
   const progressPct = Math.max(
@@ -152,12 +231,18 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     Math.min(100, (remainingMs / timeLimitMs) * 100)
   );
 
-  // Reset per-round local states
+  // Reset per-round local state
   useEffect(() => {
     revealingRef.current = false;
+    skippingPickRef.current = false;
     lastUrgentSecRef.current = -1;
     setGuessInput('');
     setLocalNudge(null);
+    setSelectedPickTrack(null);
+    setPickAliases('');
+    setPickError('');
+    setSubmittingPick(false);
+    stopPickPreview();
   }, [gameState?.roundIndex, gameState?.phase]);
 
   // Auto-scroll guess feed
@@ -165,12 +250,17 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [guessFeed.length]);
 
-  // Sync audio playback with active round
+  // Sync round audio playback
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
 
-    if (!gameState || !activeTrack || gameState.phase === 'podium') {
+    if (
+      !gameState ||
+      !activeTrack ||
+      gameState.phase === 'podium' ||
+      gameState.phase === 'picking'
+    ) {
       audio.pause();
       setIsAudioPlaying(false);
       return;
@@ -187,7 +277,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         try {
           audio.currentTime = startOffset;
         } catch {
-          // ignore seek before metadata ready
+          // ignore
         }
       }
       const p = audio.play();
@@ -203,17 +293,18 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     }
   }, [gameState?.roundIndex, gameState?.phase, activeTrack?.previewUrl]);
 
-  // Sync mute flag
   useEffect(() => {
     if (audioRef.current) {
       audioRef.current.muted = muted;
     }
   }, [muted]);
 
-  // Cleanup audio on unmount
   useEffect(() => {
+    const mainAudio = audioRef.current;
+    const pickAudio = pickAudioRef.current;
     return () => {
-      audioRef.current?.pause();
+      mainAudio?.pause();
+      pickAudio?.pause();
     };
   }, []);
 
@@ -280,6 +371,162 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       .catch(() => {});
   };
 
+  // --- Versus DJ Picker Handlers ---
+  const togglePickPreview = (t: MusicTrack) => {
+    if (previewingPickId === t.id) {
+      stopPickPreview();
+      return;
+    }
+    if (!pickAudioRef.current) {
+      pickAudioRef.current = new Audio();
+      pickAudioRef.current.volume = 0.65;
+      pickAudioRef.current.onended = () => setPreviewingPickId(null);
+    }
+    pickAudioRef.current.src = t.previewUrl;
+    pickAudioRef.current.play().catch(() => {
+      setPreviewingPickId(null);
+    });
+    setPreviewingPickId(t.id);
+  };
+
+  const runPickSearch = async (term: string) => {
+    const trimmed = term.trim();
+    if (!trimmed) return;
+    setPickError('');
+    setPickSearching(true);
+    try {
+      const found = await searchItunesTracks(trimmed, 14);
+      setPickResults(found);
+      if (found.length === 0) {
+        setPickError(`找不到「${trimmed}」的可試聽歌曲，換個關鍵字試試`);
+      }
+    } catch (err) {
+      setPickError(err instanceof Error ? err.message : '搜尋失敗');
+    } finally {
+      setPickSearching(false);
+    }
+  };
+
+  const launchTrackForGuessing = async (chosenTrack: MusicTrack) => {
+    if (!gameState || gameState.phase !== 'picking' || submittingPick) return;
+    setSubmittingPick(true);
+    stopPickPreview();
+    sfx.submit();
+
+    const extraAliases = pickAliases
+      .split(/[,，、]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const mergedAliases = Array.from(
+      new Set([...(chosenTrack.aliases || []), ...extraAliases])
+    );
+    const finalTrack: MusicTrack = {
+      id: chosenTrack.id,
+      trackName: chosenTrack.trackName,
+      artistName: chosenTrack.artistName,
+      previewUrl: chosenTrack.previewUrl,
+      ...(chosenTrack.artworkUrl ? { artworkUrl: chosenTrack.artworkUrl } : {}),
+      ...(mergedAliases.length > 0 ? { aliases: mergedAliases } : {}),
+    };
+
+    const nextUsed = Array.from(
+      new Set([...(gameState.usedTrackIds || []), finalTrack.id])
+    );
+
+    const nextState: MusicGameState = {
+      ...gameState,
+      phase: 'question',
+      roundStartedAt: adapter.getServerNow(),
+      trackId: finalTrack.id,
+      currentTrack: finalTrack,
+      usedTrackIds: nextUsed,
+      lastRoundResults: null,
+    };
+
+    await adapter.patchRoom(room.meta.code, {
+      state: nextState,
+    });
+    setSubmittingPick(false);
+  };
+
+  const handleRandomPick = async () => {
+    if (submittingPick) return;
+    setPickError('');
+    setPickSearching(true);
+    try {
+      const pool = await loadPresetPlaylist(DEFAULT_PLAYLIST_ID);
+      const unused = pool.filter((t) => !usedTrackIdSet.has(t.id));
+      const candidates = unused.length > 0 ? unused : pool;
+      if (candidates.length === 0) {
+        setPickError('無法載入隨機歌曲，請手動搜尋');
+        return;
+      }
+      const picked =
+        candidates[Math.floor(Math.random() * candidates.length)];
+      await launchTrackForGuessing(picked);
+    } catch {
+      setPickError('隨機挑歌失敗，請手動搜尋');
+    } finally {
+      setPickSearching(false);
+    }
+  };
+
+  // Compute next DJ in versus mode
+  const getNextPickerId = (currentRoundIdx: number): string => {
+    const activeIds = players.map((p) => p.id);
+    const baseOrder = (gameState?.turnOrder || activeIds).filter((id) =>
+      activeIds.includes(id)
+    );
+    const order = baseOrder.length > 0 ? baseOrder : activeIds;
+    return order[(currentRoundIdx + 1) % order.length] || activeIds[0];
+  };
+
+  const handleSkipPicker = async () => {
+    if (!isHost || !gameState || gameState.phase !== 'picking') return;
+    if (skippingPickRef.current) return;
+    skippingPickRef.current = true;
+
+    const nextIdx = gameState.roundIndex + 1;
+    const nextPickerId = getNextPickerId(gameState.roundIndex);
+    const nextState: MusicGameState = {
+      ...gameState,
+      phase: 'picking',
+      roundIndex: nextIdx,
+      roundStartedAt: adapter.getServerNow(),
+      pickerId: nextPickerId,
+      currentTrack: null,
+      trackId: null,
+      lastRoundResults: null,
+    };
+    await adapter.patchRoom(room.meta.code, {
+      state: nextState,
+    });
+  };
+
+  // Host auto-skips if DJ times out picking a song
+  useEffect(() => {
+    if (!isHost || !gameState || gameState.phase !== 'picking') return;
+    if (remainingMs <= 0) {
+      void handleSkipPicker();
+    }
+  }, [isHost, gameState?.phase, gameState?.roundIndex, remainingMs <= 0]);
+
+  // Bot DJ auto-picks a song in local testing
+  useEffect(() => {
+    if (
+      !isHost ||
+      !gameState ||
+      gameState.phase !== 'picking' ||
+      !pickerPlayer?.isBot
+    ) {
+      return;
+    }
+    const t = window.setTimeout(() => {
+      void handleRandomPick();
+    }, 2000);
+    return () => window.clearTimeout(t);
+  }, [isHost, gameState?.phase, gameState?.roundIndex, pickerPlayer?.isBot]);
+
   // Single atomic multi-path write for reveal
   const handleReveal = async () => {
     if (!isHost || !gameState || gameState.phase !== 'question') return;
@@ -289,7 +536,8 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     const { results, playerPatches } = evaluateMusicRound(
       room.players,
       (roundSolves || null) as Record<string, unknown> | null,
-      gameState.timeLimitSec
+      gameState.timeLimitSec,
+      pickerId
     );
 
     const nextState: MusicGameState = {
@@ -310,10 +558,10 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     await adapter.patchRoom(room.meta.code, updates);
   };
 
-  // Host auto-reveals when timer expires or everyone solved
+  // Host auto-reveals when timer expires or all non-DJ guessers solved
   useEffect(() => {
     if (!isHost || !gameState || gameState.phase !== 'question') return;
-    const allSolved = players.length > 0 && solvedCount >= players.length;
+    const allSolved = totalGuessers > 0 && solvedCount >= totalGuessers;
     const autoReveal = settings.autoRevealWhenAllSolved ?? true;
     if (remainingMs <= 0 || (autoReveal && allSolved)) {
       const delay = allSolved && remainingMs > 0 ? 700 : 0;
@@ -328,22 +576,23 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     gameState?.roundIndex,
     remainingMs <= 0,
     solvedCount,
-    players.length,
+    totalGuessers,
     settings.autoRevealWhenAllSolved,
   ]);
 
-  // Simulate bots in local mode
+  // Simulate bot guessers in local mode (excluding bot if it's the DJ)
   useEffect(() => {
     if (!isHost || !gameState || !activeTrack || gameState.phase !== 'question')
       return;
-    const bots = players.filter((p) => p.isBot && !roundSolves?.[p.id]);
+    const bots = players.filter(
+      (p) => p.isBot && p.id !== pickerId && !roundSolves?.[p.id]
+    );
     if (bots.length === 0) return;
 
     const timers: number[] = [];
     bots.forEach((bot) => {
-      // Optional funny wrong guess first
       if (Math.random() < 0.55) {
-        const wrongDelay = 2500 + Math.random() * 6000;
+        const wrongDelay = 2400 + Math.random() * 5500;
         timers.push(
           window.setTimeout(() => {
             const msgId = generateId('m');
@@ -368,9 +617,9 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         );
       }
 
-      // Chance to solve
       if (Math.random() < 0.72) {
-        const solveDelay = 5500 + Math.random() * Math.min(16000, timeLimitMs * 0.65);
+        const solveDelay =
+          5000 + Math.random() * Math.min(15000, timeLimitMs * 0.65);
         timers.push(
           window.setTimeout(() => {
             const serverNow = adapter.getServerNow();
@@ -401,7 +650,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     return () => {
       timers.forEach((t) => window.clearTimeout(t));
     };
-  }, [isHost, gameState?.roundIndex, gameState?.phase]);
+  }, [isHost, gameState?.roundIndex, gameState?.phase, pickerId]);
 
   const handleSubmitGuess = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -409,6 +658,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       !gameState ||
       !activeTrack ||
       gameState.phase !== 'question' ||
+      isPicker ||
       mySolve ||
       remainingMs <= 0
     ) {
@@ -448,7 +698,6 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         kind: 'solved',
         at: serverNow,
       };
-      // Atomic write: never exposes the typed answer text to other players!
       await adapter.patchRoom(room.meta.code, {
         [`actions/${solveBucket}/${currentUserId}`]: solveAction,
         [`actions/${feedBucket}/${msgId}`]: solvedMsg,
@@ -468,7 +717,6 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       return;
     }
 
-    // Regular wrong guess -> broadcast to live Gartic guess feed
     setLocalNudge(null);
     const msgId = generateId('m');
     const guessMsg: MusicGuessFeedItem = {
@@ -488,11 +736,52 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     );
   };
 
-  // Single atomic multi-path write for next round + prune previous round actions & guess feed
+  const hasTargetWinner = isVersus
+    ? players.some((p) => (p.score || 0) >= targetScore)
+    : false;
+
+  // Single atomic multi-path write for next round / finish + prune previous round's actions
   const handleNext = async () => {
     if (!isHost || !gameState) return;
     const prevSolve = `r${gameState.roundIndex}`;
     const prevFeed = `g${gameState.roundIndex}`;
+
+    if (isVersus) {
+      if (hasTargetWinner) {
+        const podiumState: MusicGameState = {
+          ...gameState,
+          phase: 'podium',
+        };
+        await adapter.patchRoom(room.meta.code, {
+          [`actions/${prevSolve}`]: null,
+          [`actions/${prevFeed}`]: null,
+          'meta/status': 'finished',
+          state: podiumState,
+        });
+        return;
+      }
+
+      const nextIdx = gameState.roundIndex + 1;
+      const nextPickerId = getNextPickerId(gameState.roundIndex);
+      const nextState: MusicGameState = {
+        ...gameState,
+        phase: 'picking',
+        roundIndex: nextIdx,
+        roundStartedAt: adapter.getServerNow(),
+        pickerId: nextPickerId,
+        currentTrack: null,
+        trackId: null,
+        lastRoundResults: null,
+      };
+      await adapter.patchRoom(room.meta.code, {
+        [`actions/${prevSolve}`]: null,
+        [`actions/${prevFeed}`]: null,
+        state: nextState,
+      });
+      return;
+    }
+
+    // Playlist mode next round
     const nextIdx = gameState.roundIndex + 1;
     const trackIds =
       settings.trackIds && settings.trackIds.length > 0
@@ -514,6 +803,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     }
 
     const nextState: MusicGameState = {
+      mode: 'playlist',
       phase: 'question',
       roundIndex: nextIdx,
       totalRounds: gameState.totalRounds,
@@ -532,6 +822,43 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   const handleReplay = async () => {
     if (!isHost) return;
+
+    if (isVersus) {
+      if (players.length < 2) return;
+      const turnOrder = players.map((p) => p.id);
+      const startState: MusicGameState = {
+        mode: 'versus',
+        phase: 'picking',
+        roundIndex: 0,
+        totalRounds: 99,
+        timeLimitSec: settings.timeLimitSec || 30,
+        pickTimeLimitSec: settings.pickTimeLimitSec || 45,
+        targetScore: settings.targetScore || 3000,
+        roundStartedAt: adapter.getServerNow(),
+        pickerId: turnOrder[0],
+        turnOrder,
+        usedTrackIds: [],
+        currentTrack: null,
+        trackId: null,
+        lastRoundResults: null,
+      };
+
+      const updates: Record<string, unknown> = {
+        'meta/status': 'playing',
+        actions: null,
+        state: startState,
+      };
+      for (const p of players) {
+        updates[`players/${p.id}/score`] = 0;
+        updates[`players/${p.id}/correctCount`] = 0;
+        updates[`players/${p.id}/streak`] = 0;
+        updates[`players/${p.id}/maxStreak`] = 0;
+        updates[`players/${p.id}/totalResponseMs`] = 0;
+      }
+      await adapter.patchRoom(room.meta.code, updates);
+      return;
+    }
+
     const baseIds =
       settings.trackIds && settings.trackIds.length > 0
         ? settings.trackIds
@@ -542,6 +869,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     const totalRounds = Math.min(settings.roundCount || 10, shuffledIds.length);
 
     const startState: MusicGameState = {
+      mode: 'playlist',
       phase: 'question',
       roundIndex: 0,
       totalRounds,
@@ -608,7 +936,12 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     />
   );
 
-  if (!gameState || (!activeTrack && gameState.phase !== 'podium')) {
+  if (
+    !gameState ||
+    (gameState.phase !== 'podium' &&
+      gameState.phase !== 'picking' &&
+      !activeTrack)
+  ) {
     return (
       <>
         {hiddenAudio}
@@ -632,13 +965,18 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           className="overflow-hidden rounded-3xl border border-violet-200/70 bg-white/95 p-6 text-center shadow-xl shadow-violet-100/60 sm:p-8"
         >
           <div className="mx-auto mb-2 inline-flex items-center gap-1.5 rounded-full bg-violet-100 px-3.5 py-1 text-xs font-extrabold text-violet-800">
-            <Trophy className="h-3.5 w-3.5" /> 全部 {gameState.totalRounds} 首猜歌完成！
+            <Trophy className="h-3.5 w-3.5" />
+            {isVersus
+              ? `達成目標 ${formatScore(targetScore)} 分・共進行 ${gameState.roundIndex + 1} 輪！`
+              : `全部 ${gameState.totalRounds} 首猜歌完成！`}
           </div>
           <h2 className="text-2xl font-black tracking-tight text-stone-900 sm:text-3xl">
             歌王頒獎台 🏆
           </h2>
           <p className="mt-1 text-sm text-stone-500">
-            越快聽出歌名、搶先答對分數越高！
+            {isVersus
+              ? '互相出題對決結束！恭喜率先突破目標分數的冠軍！'
+              : '越快聽出歌名、搶先答對分數越高！'}
           </p>
 
           <div className="mt-8 grid grid-cols-3 items-end gap-2 sm:gap-4">
@@ -752,9 +1090,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                       )}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-medium text-stone-500">
-                      <span>
-                        猜中 {p.correctCount}/{gameState.totalRounds} 首
-                      </span>
+                      <span>猜中 {p.correctCount} 首</span>
                       {avgMs !== null && <span>平均 {formatSeconds(avgMs)}</span>}
                       {p.maxStreak >= 2 && (
                         <span className="inline-flex items-center gap-0.5 text-amber-600">
@@ -777,7 +1113,6 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           </div>
         </motion.div>
 
-        {/* Waiting hint & Actions */}
         <div className="space-y-3">
           {!isHost && (
             <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-center text-xs font-bold text-amber-900 shadow-sm sm:text-sm">
@@ -790,16 +1125,20 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
             {isHost && (
               <>
                 <button
+                  disabled={isVersus && players.length < 2}
                   onClick={() => void handleReplay()}
-                  className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-violet-200 transition hover:brightness-105 active:scale-95"
+                  className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-violet-200 transition hover:brightness-105 active:scale-95 disabled:cursor-not-allowed disabled:from-stone-300 disabled:to-stone-300 disabled:shadow-none"
                 >
-                  <RotateCcw className="h-4 w-4" /> 再玩一局（隨機洗牌）
+                  <RotateCcw className="h-4 w-4" />{' '}
+                  {isVersus && players.length < 2
+                    ? '互相出題需至少 2 人'
+                    : '再玩一局'}
                 </button>
                 <button
                   onClick={() => void handleReturnToWaiting()}
                   className="inline-flex items-center gap-2 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
                 >
-                  回到等待室換歌單
+                  回到等待室調整設定
                 </button>
               </>
             )}
@@ -810,6 +1149,319 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
               <Home className="h-4 w-4" /> 返回大廳
             </button>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===================== PICKING VIEW (VERSUS MODE) =====================
+  if (gameState.phase === 'picking') {
+    return (
+      <div className="mx-auto w-full max-w-4xl space-y-2 pb-4 sm:space-y-3">
+        {hiddenAudio}
+
+        {/* Top Bar */}
+        <div className="overflow-hidden rounded-2xl border border-stone-200/80 bg-white/90 shadow-sm backdrop-blur">
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4 sm:py-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span className="rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-black text-violet-700 sm:px-2.5 sm:text-xs">
+                🎤 第 {gameState.roundIndex + 1} 輪・互相出題
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-black text-amber-800 sm:text-xs">
+                <Target className="h-3 w-3" /> 目標 {formatScore(targetScore)} 分
+              </span>
+            </div>
+
+            <div
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-black tabular-nums sm:px-2.5 sm:text-sm ${
+                remainingSec <= 10
+                  ? 'animate-pulse bg-rose-500 text-white'
+                  : 'bg-stone-100 text-stone-800'
+              }`}
+            >
+              <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+              {remainingSec}s
+            </div>
+          </div>
+          <div className="h-1 w-full bg-stone-200/70">
+            <div
+              className="h-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all duration-100"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Party Table Stage */}
+        <LobbyRoomStage
+          roomCode={room.meta.code}
+          players={players}
+          maxPlayers={room.meta.maxPlayers || Math.max(8, players.length)}
+          hostId={room.meta.hostId}
+          currentUserId={currentUserId}
+          stageMode="picking"
+          pickerId={pickerId}
+          remainingSec={remainingSec}
+        />
+
+        {/* Picking Panel */}
+        <div className="rounded-2xl border border-violet-200/80 bg-white/95 p-3.5 shadow-lg shadow-violet-100/40 sm:rounded-3xl sm:p-5">
+          {isPicker ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="flex items-center gap-1.5 text-sm font-black text-stone-900 sm:text-base">
+                    <Mic className="h-4 w-4 text-violet-600" />
+                    輪到你出題了！從 iTunes 挑一首歌讓大家猜
+                  </h2>
+                  <p className="text-[11px] text-stone-500">
+                    有人猜中你得 +{DJ_BASE_REWARD}~{DJ_MAX_REWARD} 分；沒人猜中會扣{' '}
+                    <strong className="text-rose-600">
+                      {DJ_ZERO_SOLVER_PENALTY} 分
+                    </strong>
+                    ，記得挑大家有機會聽出來的歌！
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={submittingPick || pickSearching}
+                  onClick={() => void handleRandomPick()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-extrabold text-violet-700 transition hover:bg-violet-100 disabled:opacity-50"
+                >
+                  <Shuffle className="h-3.5 w-3.5" /> 隨機幫我挑一首
+                </button>
+              </div>
+
+              {/* Search Bar */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runPickSearch(pickQuery);
+                }}
+                className="flex gap-2"
+              >
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                  <input
+                    type="text"
+                    value={pickQuery}
+                    onChange={(e) => setPickQuery(e.target.value)}
+                    placeholder="搜尋歌手或歌名（例：周杰倫、YOASOBI、告五人）"
+                    className="w-full rounded-xl border border-stone-200 bg-stone-50 py-2 pl-9 pr-3 text-xs font-bold text-stone-900 outline-none focus:border-violet-400 focus:bg-white sm:text-sm"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={pickSearching || !pickQuery.trim()}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-stone-900 px-4 py-2 text-xs font-extrabold text-white transition hover:bg-stone-800 disabled:opacity-40 sm:text-sm"
+                >
+                  {pickSearching ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Search className="h-3.5 w-3.5" />
+                  )}
+                  搜尋
+                </button>
+              </form>
+
+              {/* Quick Artist Chips */}
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_ARTISTS.map((kw) => (
+                  <button
+                    key={kw}
+                    type="button"
+                    onClick={() => {
+                      setPickQuery(kw);
+                      void runPickSearch(kw);
+                    }}
+                    className="rounded-full border border-stone-200 bg-stone-50 px-2.5 py-0.5 text-[11px] font-bold text-stone-600 transition hover:border-violet-300 hover:bg-violet-50 hover:text-violet-700"
+                  >
+                    {kw}
+                  </button>
+                ))}
+              </div>
+
+              {pickError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                  {pickError}
+                </div>
+              )}
+
+              {/* Selected Track Confirmation Strip */}
+              {selectedPickTrack && (
+                <div className="space-y-2 rounded-2xl border-2 border-violet-400 bg-violet-50/70 p-3">
+                  <div className="flex items-center gap-3">
+                    {selectedPickTrack.artworkUrl ? (
+                      <img
+                        src={selectedPickTrack.artworkUrl}
+                        alt=""
+                        className="h-11 w-11 shrink-0 rounded-xl object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-200 text-lg">
+                        🎵
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-black text-stone-900">
+                        {selectedPickTrack.trackName}
+                      </div>
+                      <div className="truncate text-xs font-semibold text-stone-600">
+                        {selectedPickTrack.artistName}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={submittingPick}
+                      onClick={() => void launchTrackForGuessing(selectedPickTrack)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-4 py-2.5 text-xs font-black text-white shadow-md transition hover:brightness-105 active:scale-95 disabled:opacity-50 sm:text-sm"
+                    >
+                      <Music className="h-4 w-4" /> 就決定這首！出題
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={pickAliases}
+                    onChange={(e) => setPickAliases(e.target.value)}
+                    placeholder="選填：補充可接受的別名，逗號分隔（例：中文歌名、簡稱）"
+                    className="w-full rounded-xl border border-violet-200 bg-white px-3 py-1.5 text-xs text-stone-700 outline-none focus:border-violet-400"
+                  />
+                </div>
+              )}
+
+              {/* Search Results */}
+              {pickResults.length > 0 && (
+                <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                  {pickResults.map((t) => {
+                    const alreadyUsed = usedTrackIdSet.has(t.id);
+                    const isSelected = selectedPickTrack?.id === t.id;
+                    const isPreview = previewingPickId === t.id;
+                    return (
+                      <div
+                        key={t.id}
+                        className={`flex items-center gap-2.5 rounded-xl border p-2 transition ${
+                          isSelected
+                            ? 'border-violet-400 bg-violet-50'
+                            : 'border-stone-200/80 bg-white hover:border-violet-200'
+                        }`}
+                      >
+                        {t.artworkUrl ? (
+                          <img
+                            src={t.artworkUrl}
+                            alt=""
+                            className="h-9 w-9 shrink-0 rounded-lg object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-violet-100">
+                            🎵
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-extrabold text-stone-900">
+                            {t.trackName}
+                          </div>
+                          <div className="truncate text-[11px] font-medium text-stone-500">
+                            {t.artistName}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => togglePickPreview(t)}
+                          title="試聽"
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition ${
+                            isPreview
+                              ? 'border-violet-500 bg-violet-500 text-white'
+                              : 'border-stone-200 bg-stone-50 text-stone-600 hover:bg-violet-50'
+                          }`}
+                        >
+                          {isPreview ? (
+                            <Pause className="h-3.5 w-3.5" />
+                          ) : (
+                            <Play className="h-3.5 w-3.5 fill-current" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={alreadyUsed}
+                          onClick={() => {
+                            sfx.click();
+                            setSelectedPickTrack(t);
+                            setPickAliases('');
+                          }}
+                          className={`shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-extrabold transition ${
+                            alreadyUsed
+                              ? 'bg-stone-100 text-stone-400'
+                              : isSelected
+                                ? 'bg-violet-600 text-white'
+                                : 'bg-stone-900 text-white hover:bg-stone-800'
+                          }`}
+                        >
+                          {alreadyUsed ? '已出過' : isSelected ? '已選取' : '選這首'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            /* Waiting for DJ to pick */
+            <div className="space-y-3 py-2 text-center">
+              <div className="mx-auto inline-flex items-center gap-2 rounded-full bg-violet-100 px-4 py-1.5 text-xs font-black text-violet-800">
+                <span className="inline-block h-2 w-2 animate-ping rounded-full bg-violet-600" />
+                等待 {pickerPlayer?.avatar} {pickerPlayer?.name || '出題者'}{' '}
+                從曲庫挑選歌曲出題...
+              </div>
+              <p className="text-xs text-stone-500">
+                出題完成後將立刻開始播放 30 秒前奏並進入 Gartic 搶答！
+              </p>
+
+              {/* Current Progress Toward Target Score */}
+              <div className="mx-auto max-w-md space-y-1.5 pt-1 text-left">
+                {rankedPlayers.slice(0, 5).map((p) => {
+                  const pct = Math.min(
+                    100,
+                    Math.round(((p.score || 0) / targetScore) * 100)
+                  );
+                  return (
+                    <div key={p.id} className="space-y-0.5">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-stone-700">
+                        <span className="flex items-center gap-1">
+                          <span>{p.avatar}</span>
+                          <span>{p.name}</span>
+                          {p.id === pickerId && (
+                            <span className="rounded bg-violet-100 px-1 text-[9px] font-black text-violet-700">
+                              本輪出題
+                            </span>
+                          )}
+                        </span>
+                        <span className="tabular-nums text-stone-500">
+                          {formatScore(p.score)} / {formatScore(targetScore)}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all duration-300"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {isHost && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleSkipPicker()}
+                    className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-[11px] font-bold text-stone-500 transition hover:bg-stone-50"
+                  >
+                    <SkipForward className="h-3.5 w-3.5" /> 跳過換下一位出題
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -831,22 +1483,36 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   const myResult = isReveal
     ? gameState.lastRoundResults?.find((r) => r.playerId === currentUserId)
     : undefined;
+  const pickerResult =
+    isReveal && pickerId
+      ? gameState.lastRoundResults?.find((r) => r.playerId === pickerId)
+      : undefined;
+  const nextPickerPlayer = isVersus
+    ? room.players?.[getNextPickerId(gameState.roundIndex)]
+    : undefined;
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-2 pb-3 sm:space-y-3 sm:pb-5">
       {hiddenAudio}
 
-      {/* Slim Top Status Bar with Countdown + Audio Toggle */}
+      {/* Slim Top Status Bar */}
       <div className="overflow-hidden rounded-2xl border border-stone-200/80 bg-white/90 shadow-sm backdrop-blur">
         <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4 sm:py-2">
           <div className="flex items-center gap-1.5 sm:gap-2">
             <span className="rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-black text-violet-700 sm:px-2.5 sm:text-xs">
-              🎵 第 {gameState.roundIndex + 1}/{gameState.totalRounds} 首
+              {isVersus
+                ? `🎤 第 ${gameState.roundIndex + 1} 輪`
+                : `🎵 第 ${gameState.roundIndex + 1}/${gameState.totalRounds} 首`}
             </span>
             <span className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-bold text-stone-600 sm:text-xs">
               <Users className="h-3 w-3" />
-              {solvedCount}/{players.length} 猜中
+              {solvedCount}/{totalGuessers} 猜中
             </span>
+            {isVersus && (
+              <span className="hidden items-center gap-1 rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-black text-amber-800 sm:inline-flex">
+                <Target className="h-3 w-3" /> 目標 {formatScore(targetScore)}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -902,6 +1568,8 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         hostId={room.meta.hostId}
         currentUserId={currentUserId}
         stageMode={isReveal ? 'reveal' : 'question'}
+        pickerId={pickerId}
+        totalGuessers={totalGuessers}
         answeredPlayerIds={solvedPlayerIds}
         roundResults={gameState.lastRoundResults}
         remainingSec={remainingSec}
@@ -918,7 +1586,6 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           transition={{ duration: 0.2 }}
           className="rounded-2xl border border-stone-200/80 bg-white/95 p-3 shadow-lg shadow-violet-100/40 sm:rounded-3xl sm:p-4"
         >
-          {/* Autoplay Unlock Banner (if browser blocked audio) */}
           {autoplayBlocked && !isReveal && (
             <button
               type="button"
@@ -932,7 +1599,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
           {!isReveal ? (
             <div className="space-y-2.5">
-              {/* Now Playing + Progressive Gartic Masked Hint */}
+              {/* Now Playing + Progressive Masked Hint */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-100 bg-gradient-to-r from-violet-50/90 to-fuchsia-50/70 px-3 py-2">
                 <div className="flex items-center gap-2.5">
                   <div
@@ -944,17 +1611,28 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                     <Disc3 className="h-5 w-5" />
                   </div>
                   <div>
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-violet-600">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-violet-600">
                       <Music className="h-3 w-3" />
-                      <span>聽前奏猜歌名（{charCount} 字）</span>
-                      {showArtistHint && (
+                      {isVersus && pickerPlayer && (
+                        <span className="rounded-full bg-violet-200/80 px-1.5 py-0.5 text-violet-900">
+                          出題者：{pickerPlayer.avatar} {pickerPlayer.name}
+                        </span>
+                      )}
+                      <span>
+                        {isPicker
+                          ? `你的題目（${charCount} 字）`
+                          : `聽前奏猜歌名（${charCount} 字）`}
+                      </span>
+                      {showArtistHint && !isPicker && (
                         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-800">
                           歌手提示：{track.artistName}
                         </span>
                       )}
                     </div>
                     <div className="mt-0.5 font-mono text-sm font-black tracking-widest text-stone-900 sm:text-base">
-                      {masked}
+                      {isPicker
+                        ? `${track.trackName} — ${track.artistName}`
+                        : masked}
                     </div>
                   </div>
                 </div>
@@ -974,7 +1652,9 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
               <div className="max-h-24 space-y-1 overflow-y-auto rounded-xl border border-stone-100 bg-stone-50/80 px-2.5 py-2 sm:max-h-28">
                 {guessFeed.length === 0 ? (
                   <p className="py-1 text-center text-[11px] font-medium text-stone-400">
-                    在下方輸入歌名搶答！猜錯會顯示在這裡，猜中會自動保密並加分 🎯
+                    {isPicker
+                      ? '大家正在猜你的歌！有人猜中你也能拿分，沒人猜中會扣分喔 👀'
+                      : '在下方輸入歌名搶答！猜錯會顯示在這裡，猜中會自動保密並加分 🎯'}
                   </p>
                 ) : (
                   guessFeed.map((item) => (
@@ -1003,15 +1683,23 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                 <div ref={feedEndRef} />
               </div>
 
-              {/* Private Close / Artist Nudge (only shown locally, never spoils others) */}
-              {localNudge && !mySolve && (
+              {/* Private Close / Artist Nudge */}
+              {localNudge && !mySolve && !isPicker && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-800">
                   {localNudge}
                 </div>
               )}
 
-              {/* Guess Input Bar */}
-              {mySolve ? (
+              {/* Guess Input Bar or DJ Banner */}
+              {isPicker ? (
+                <div className="flex items-center justify-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-extrabold text-violet-900">
+                  <Mic className="h-4 w-4 text-violet-600" />
+                  你是本輪出題者（{solvedCount}/{totalGuessers} 人已猜中）—{' '}
+                  {solvedCount > 0
+                    ? '已確定得分！'
+                    : `目前無人答對，若無人猜中將扣 ${Math.abs(DJ_ZERO_SOLVER_PENALTY)} 分`}
+                </div>
+              ) : mySolve ? (
                 <div className="flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-extrabold text-emerald-800">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                   你已猜中「{stripTrackSubtitles(track.trackName)}」（
@@ -1093,41 +1781,70 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                 </button>
               </div>
 
-              {/* Personal Score Feedback */}
-              <div
-                className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-black ${
-                  myResult?.isCorrect
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                    : 'border-rose-200 bg-rose-50 text-rose-900'
-                }`}
-              >
-                <span>
-                  {myResult?.isCorrect
-                    ? `🎉 猜中了！第 ${myResult.solveRank} 名答對，獲得 +${formatScore(myResult.pointsEarned)} 分`
-                    : '😵 這首沒猜中（+0 分）'}
-                </span>
-                {myResult?.elapsedMs != null && (
-                  <span className="rounded-md bg-white/80 px-2 py-0.5 text-[10px] font-bold text-stone-700">
-                    {formatSeconds(myResult.elapsedMs)}
+              {/* DJ Score/Penalty Banner in Versus Mode */}
+              {isVersus && pickerPlayer && pickerResult && (
+                <div
+                  className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-black ${
+                    pickerResult.pointsEarned > 0
+                      ? 'border-violet-200 bg-violet-50 text-violet-900'
+                      : 'border-rose-300 bg-rose-50 text-rose-900'
+                  }`}
+                >
+                  <span>
+                    {pickerResult.pointsEarned > 0
+                      ? `🎤 出題者 ${pickerPlayer.avatar} ${pickerPlayer.name} 出題成功！獲得 +${formatScore(pickerResult.pointsEarned)} 分`
+                      : `💥 全場沒人答對！出題者 ${pickerPlayer.avatar} ${pickerPlayer.name} 扣 ${pickerResult.pointsEarned} 分！`}
                   </span>
-                )}
-              </div>
+                </div>
+              )}
+
+              {/* Personal Score Feedback (for non-DJ guessers or playlist mode) */}
+              {!isPicker && (
+                <div
+                  className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-black ${
+                    myResult?.isCorrect
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                      : 'border-rose-200 bg-rose-50 text-rose-900'
+                  }`}
+                >
+                  <span>
+                    {myResult?.isCorrect
+                      ? `🎉 猜中了！第 ${myResult.solveRank} 名答對，獲得 +${formatScore(myResult.pointsEarned)} 分`
+                      : '😵 這首沒猜中（+0 分）'}
+                  </span>
+                  {myResult?.elapsedMs != null && (
+                    <span className="rounded-md bg-white/80 px-2 py-0.5 text-[10px] font-bold text-stone-700">
+                      {formatSeconds(myResult.elapsedMs)}
+                    </span>
+                  )}
+                </div>
+              )}
 
               <div className="flex items-center justify-end gap-2">
                 {isHost ? (
                   <button
                     type="button"
                     onClick={() => void handleNext()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 text-xs font-extrabold text-white shadow-md shadow-violet-200 transition hover:brightness-105 active:scale-95 sm:text-sm"
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-extrabold text-white shadow-md transition hover:brightness-105 active:scale-95 sm:text-sm ${
+                      hasTargetWinner
+                        ? 'bg-gradient-to-r from-amber-500 to-rose-500 shadow-amber-200'
+                        : 'bg-gradient-to-r from-violet-500 to-fuchsia-500 shadow-violet-200'
+                    }`}
                   >
-                    {gameState.roundIndex + 1 >= gameState.totalRounds
-                      ? '查看最終排名'
-                      : '下一首歌'}
+                    {isVersus
+                      ? hasTargetWinner
+                        ? `🏆 已達 ${formatScore(targetScore)} 分！查看最終排名`
+                        : `下一輪（換 ${nextPickerPlayer?.name || '下一位'} 出題）`
+                      : gameState.roundIndex + 1 >= gameState.totalRounds
+                        ? '查看最終排名'
+                        : '下一首歌'}
                     <ArrowRight className="h-4 w-4" />
                   </button>
                 ) : (
                   <span className="text-xs font-semibold text-stone-400">
-                    等待房主切換下一首...
+                    {hasTargetWinner
+                      ? '🏆 已有玩家達標！等待房主進入頒獎台...'
+                      : '等待房主切換下一輪...'}
                   </span>
                 )}
               </div>
@@ -1143,49 +1860,86 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           animate={{ opacity: 1, y: 0 }}
           className="rounded-3xl border border-stone-200/80 bg-white/95 p-4 shadow-md"
         >
-          <h3 className="mb-2.5 text-xs font-extrabold text-stone-900 sm:text-sm">
-            本首得分與目前排名
-          </h3>
+          <div className="mb-2.5 flex items-center justify-between">
+            <h3 className="text-xs font-extrabold text-stone-900 sm:text-sm">
+              本輪得分與目前排名
+            </h3>
+            {isVersus && (
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-black text-amber-800">
+                達標結算：{formatScore(targetScore)} 分
+              </span>
+            )}
+          </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {rankedPlayers.slice(0, 6).map((p: PlayerState, idx: number) => {
               const rr = gameState.lastRoundResults?.find(
                 (r) => r.playerId === p.id
               );
+              const pct = isVersus
+                ? Math.min(100, Math.round(((p.score || 0) / targetScore) * 100))
+                : null;
               return (
                 <div
                   key={p.id}
-                  className="flex items-center gap-2.5 rounded-2xl border border-stone-100 bg-stone-50/70 px-3 py-2"
+                  className="rounded-2xl border border-stone-100 bg-stone-50/70 px-3 py-2"
                 >
-                  <span className="w-5 text-center text-xs font-black text-stone-400">
-                    #{idx + 1}
-                  </span>
-                  <span className="text-xl">{p.avatar}</span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-bold text-stone-900">
-                      {p.name}
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-5 text-center text-xs font-black text-stone-400">
+                      #{idx + 1}
+                    </span>
+                    <span className="text-xl">{p.avatar}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1 truncate text-xs font-bold text-stone-900">
+                        <span className="truncate">{p.name}</span>
+                        {rr?.isPicker && (
+                          <span className="rounded bg-violet-100 px-1 text-[9px] font-black text-violet-700">
+                            出題
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-medium text-stone-500">
+                        {rr?.isPicker
+                          ? rr.pointsEarned > 0
+                            ? '🎤 出題得分'
+                            : '💥 無人答對扣分'
+                          : rr?.isCorrect && rr.elapsedMs !== null
+                            ? `✓ 第 ${rr.solveRank} 名（${formatSeconds(rr.elapsedMs)}）`
+                            : '—'}
+                      </div>
                     </div>
-                    <div className="text-[11px] font-medium text-stone-500">
-                      {rr?.isCorrect && rr.elapsedMs !== null
-                        ? `✓ 第 ${rr.solveRank} 名（${formatSeconds(rr.elapsedMs)}）`
-                        : '—'}
+                    <div className="text-right">
+                      <div className="text-xs font-black text-stone-900 tabular-nums">
+                        {formatScore(p.score)}
+                      </div>
+                      <div
+                        className={`text-[10px] font-bold tabular-nums ${
+                          rr && rr.pointsEarned > 0
+                            ? 'text-emerald-600'
+                            : rr && rr.pointsEarned < 0
+                              ? 'text-rose-600'
+                              : 'text-stone-400'
+                        }`}
+                      >
+                        {rr && rr.pointsEarned > 0
+                          ? `+${formatScore(rr.pointsEarned)}`
+                          : rr && rr.pointsEarned < 0
+                            ? `${rr.pointsEarned}`
+                            : '+0'}
+                      </div>
                     </div>
                   </div>
-                  <div className="text-right">
-                    <div className="text-xs font-black text-stone-900 tabular-nums">
-                      {formatScore(p.score)}
+                  {pct !== null && (
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-stone-200/70">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          pct >= 100
+                            ? 'bg-gradient-to-r from-amber-500 to-rose-500'
+                            : 'bg-gradient-to-r from-violet-500 to-fuchsia-500'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
                     </div>
-                    <div
-                      className={`text-[10px] font-bold tabular-nums ${
-                        rr && rr.pointsEarned > 0
-                          ? 'text-emerald-600'
-                          : 'text-stone-400'
-                      }`}
-                    >
-                      {rr && rr.pointsEarned > 0
-                        ? `+${formatScore(rr.pointsEarned)}`
-                        : '+0'}
-                    </div>
-                  </div>
+                  )}
                 </div>
               );
             })}

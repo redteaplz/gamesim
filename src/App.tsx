@@ -109,6 +109,8 @@ export function App() {
   const customQuizVersion = quizSettings?.customVersion ?? 0;
   const musicPlaylistVersion =
     gameId === 'music-quiz' ? musicSettings?.playlistVersion ?? 0 : 0;
+  const musicMode =
+    gameId === 'music-quiz' ? musicSettings?.mode || 'playlist' : 'playlist';
 
   useEffect(() => {
     if (!roomCode || !customBankActive) return;
@@ -124,7 +126,7 @@ export function App() {
   }, [adapter, roomCode, customBankActive, customQuizVersion]);
 
   useEffect(() => {
-    if (!roomCode || gameId !== 'music-quiz') return;
+    if (!roomCode || gameId !== 'music-quiz' || musicMode === 'versus') return;
     let cancelled = false;
     void adapter.loadCustomQuiz<MusicTrack>(roomCode).then((loaded) => {
       if (!cancelled && loaded && loaded.length > 0) {
@@ -134,7 +136,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [adapter, roomCode, gameId, musicPlaylistVersion]);
+  }, [adapter, roomCode, gameId, musicMode, musicPlaylistVersion]);
 
   const handleCreateRoom = async (selectedGameId: string, maxPlayers: number) => {
     setError('');
@@ -161,10 +163,13 @@ export function App() {
 
         const version = Date.now();
         const initialSettings: MusicQuizSettings = {
+          mode: 'playlist',
           playlistId: defaultPreset.id,
           playlistName: defaultPreset.name,
           roundCount: Math.min(10, Math.max(1, initialTracks.length || 10)),
           timeLimitSec: 30,
+          targetScore: 3000,
+          pickTimeLimitSec: 45,
           playlistVersion: version,
           totalAvailable: initialTracks.length,
           trackIds: initialTracks.map((t) => t.id),
