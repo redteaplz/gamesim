@@ -545,23 +545,23 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     ]?.label || '';
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4 pb-8">
+    <div className="mx-auto w-full max-w-4xl space-y-2.5 pb-4 sm:space-y-3.5 sm:pb-6">
       {/* Top Status Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200/80 bg-white/90 px-4 py-3 shadow-sm backdrop-blur">
-        <div className="flex items-center gap-2.5">
-          <span className="rounded-xl bg-rose-100 px-3 py-1 text-xs font-black text-rose-700">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200/80 bg-white/90 px-3 py-2 shadow-sm backdrop-blur sm:px-4 sm:py-2.5">
+        <div className="flex items-center gap-2">
+          <span className="rounded-xl bg-rose-100 px-2.5 py-0.5 text-[11px] font-black text-rose-700 sm:px-3 sm:py-1 sm:text-xs">
             第 {gameState.roundIndex + 1} / {gameState.totalRounds} 題
           </span>
-          <span className="inline-flex items-center gap-1 rounded-xl bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-600">
-            <Users className="h-3.5 w-3.5" />
+          <span className="inline-flex items-center gap-1 rounded-xl bg-stone-100 px-2 py-0.5 text-[11px] font-bold text-stone-600 sm:px-2.5 sm:py-1 sm:text-xs">
+            <Users className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
             {answeredCount} / {players.length} 已作答
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           {!isReveal && (
             <div
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1 text-sm font-black tabular-nums transition ${
+              className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-0.5 text-xs font-black tabular-nums transition sm:px-3 sm:py-1 sm:text-sm ${
                 remainingSec <= 5
                   ? 'animate-pulse bg-rose-500 text-white'
                   : remainingSec <= 10
@@ -569,7 +569,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                     : 'bg-stone-100 text-stone-800'
               }`}
             >
-              <Clock className="h-4 w-4" />
+              <Clock className="h-3.5 w-3.5" />
               {remainingSec}s
             </div>
           )}
@@ -584,7 +584,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
 
       {/* Countdown Bar */}
       {!isReveal && (
-        <div className="h-2.5 w-full overflow-hidden rounded-full bg-stone-200/70">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200/70 sm:h-2">
           <div
             className={`h-full rounded-full transition-all duration-100 ${
               remainingSec <= 5
@@ -612,33 +612,33 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
         correctOptionLabel={correctOptionLabel}
       />
 
-      {/* Question Card */}
+      {/* Question Card (Compact for single-screen mobile fit) */}
       <AnimatePresence mode="wait">
         <motion.div
           key={`${gameState.roundIndex}-${gameState.phase}`}
-          initial={{ opacity: 0, y: 12, scale: 0.985 }}
+          initial={{ opacity: 0, y: 10, scale: 0.99 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -12 }}
-          transition={{ duration: 0.25 }}
-          className="rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-xl shadow-rose-100/50 sm:p-7"
+          exit={{ opacity: 0, y: -10 }}
+          transition={{ duration: 0.22 }}
+          className="rounded-3xl border border-stone-200/80 bg-white/95 p-3.5 shadow-xl shadow-rose-100/50 sm:p-5"
         >
-          <div className="mb-3 flex items-center justify-between text-xs font-semibold text-stone-400">
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] font-semibold text-stone-400">
             <span className="inline-flex items-center gap-1 text-rose-500">
-              <Zap className="h-3.5 w-3.5" /> 越快答對分數越高（最高 1,000 分）
+              <Zap className="h-3 w-3" /> 越快答對分數越高（最高 1,000 分）
             </span>
             {myAction && !isReveal && (
-              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-bold text-emerald-700">
-                已鎖定答案（{formatSeconds(myAction.elapsedMs)}）
+              <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                已鎖定（{formatSeconds(myAction.elapsedMs)}）
               </span>
             )}
           </div>
 
-          <h2 className="text-xl font-black leading-snug text-stone-900 sm:text-2xl">
+          <h2 className="text-sm font-black leading-snug text-stone-900 sm:text-lg">
             {gameState.currentQuestion.prompt}
           </h2>
 
-          {/* Options Grid */}
-          <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {/* Options Grid: 2x2 even on mobile so whole game fits on screen */}
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:gap-2.5">
             {gameState.currentQuestion.options.map((opt, idx) => {
               const style = OPTION_STYLES[idx];
               const isSelected = myAction?.optionIndex === idx;
@@ -651,12 +651,12 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
               let stateClasses: string = style.base;
               if (!isReveal && myAction) {
                 stateClasses = isSelected
-                  ? 'border-stone-900 bg-stone-900 text-white shadow-lg ring-4 ring-stone-200'
+                  ? 'border-stone-900 bg-stone-900 text-white shadow-md ring-2 ring-stone-200'
                   : 'border-stone-200 bg-stone-50 text-stone-400 opacity-60';
               } else if (isReveal) {
                 if (isCorrectOption) {
                   stateClasses =
-                    'border-emerald-500 bg-emerald-50 text-emerald-950 ring-4 ring-emerald-100';
+                    'border-emerald-500 bg-emerald-50 text-emerald-950 ring-2 ring-emerald-100';
                 } else if (isWrongSelected) {
                   stateClasses =
                     'border-rose-400 bg-rose-50 text-rose-900 ring-2 ring-rose-100';
@@ -672,7 +672,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                   whileTap={!isReveal && !myAction ? { scale: 0.97 } : undefined}
                   disabled={isReveal || Boolean(myAction) || remainingMs <= 0}
                   onClick={() => void handleSelectOption(idx)}
-                  className={`relative overflow-hidden rounded-2xl border-2 p-4 text-left transition ${stateClasses}`}
+                  className={`relative overflow-hidden rounded-2xl border-2 px-2.5 py-2.5 text-left transition sm:px-3.5 sm:py-3 ${stateClasses}`}
                 >
                   {isReveal && (
                     <div
@@ -682,9 +682,9 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                       style={{ width: `${votePct}%` }}
                     />
                   )}
-                  <div className="relative flex items-center gap-3">
+                  <div className="relative flex items-center gap-2 sm:gap-2.5">
                     <span
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-black shadow-sm ${
+                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-black shadow-xs sm:h-7 sm:w-7 sm:text-xs ${
                         !isReveal && isSelected
                           ? 'bg-white text-stone-900'
                           : isReveal && isCorrectOption
@@ -694,19 +694,19 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                     >
                       {style.label}
                     </span>
-                    <span className="flex-1 text-sm font-bold sm:text-base">
+                    <span className="min-w-0 flex-1 text-xs font-bold leading-snug sm:text-sm">
                       {opt}
                     </span>
                     {isReveal && (
-                      <div className="flex items-center gap-1.5 text-xs font-black">
+                      <div className="flex shrink-0 items-center gap-1 text-[11px] font-black">
                         {isCorrectOption && (
-                          <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                         )}
                         {isWrongSelected && (
-                          <XCircle className="h-5 w-5 text-rose-500" />
+                          <XCircle className="h-4 w-4 text-rose-500" />
                         )}
                         <span className="tabular-nums text-stone-600">
-                          {voteCount}人
+                          {voteCount}
                         </span>
                       </div>
                     )}
@@ -719,41 +719,41 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
           {/* Reveal Feedback Banner */}
           {isReveal && (
             <motion.div
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              className={`mt-6 rounded-2xl border p-4 ${
+              className={`mt-3 rounded-2xl border p-3 ${
                 myResult?.isCorrect
                   ? 'border-emerald-200 bg-emerald-50/80 text-emerald-950'
                   : 'border-rose-200 bg-rose-50/80 text-rose-950'
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-sm font-black sm:text-base">
+                <div className="flex items-center gap-1.5 text-xs font-black sm:text-sm">
                   {myResult?.isCorrect ? (
                     <>
-                      <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                       答對了！+{formatScore(myResult.pointsEarned)} 分
                     </>
                   ) : myResult?.optionIndex === null ? (
                     <>
-                      <Clock className="h-5 w-5 text-rose-500" />
+                      <Clock className="h-4 w-4 text-rose-500" />
                       時間到未作答（+0 分）
                     </>
                   ) : (
                     <>
-                      <XCircle className="h-5 w-5 text-rose-500" />
+                      <XCircle className="h-4 w-4 text-rose-500" />
                       可惜答錯了（+0 分）
                     </>
                   )}
                 </div>
                 {myResult?.elapsedMs !== null && myResult?.elapsedMs !== undefined && (
-                  <span className="rounded-lg bg-white/80 px-2.5 py-1 text-xs font-bold text-stone-700">
-                    作答時間 {formatSeconds(myResult.elapsedMs)}
+                  <span className="rounded-lg bg-white/80 px-2 py-0.5 text-[11px] font-bold text-stone-700">
+                    {formatSeconds(myResult.elapsedMs)}
                   </span>
                 )}
               </div>
               {gameState.currentQuestion.explanation && (
-                <p className="mt-2 text-xs leading-relaxed text-stone-700 sm:text-sm">
+                <p className="mt-1.5 text-[11px] leading-relaxed text-stone-700 sm:text-xs">
                   💡 {gameState.currentQuestion.explanation}
                 </p>
               )}
@@ -762,18 +762,18 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
 
           {/* Waiting hint after answering */}
           {!isReveal && myAction && (
-            <div className="mt-5 flex items-center justify-center gap-2 rounded-2xl bg-stone-50 px-4 py-3 text-sm font-semibold text-stone-600">
-              <span className="inline-block h-2 w-2 animate-ping rounded-full bg-rose-500" />
+            <div className="mt-2.5 flex items-center justify-center gap-2 rounded-xl bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-600">
+              <span className="inline-block h-1.5 w-1.5 animate-ping rounded-full bg-rose-500" />
               已送出答案，等待其他玩家作答或倒數結束...
             </div>
           )}
 
           {/* Host Controls */}
-          <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
+          <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
             {isHost && !isReveal && (
               <button
                 onClick={() => void handleReveal()}
-                className="rounded-xl border border-stone-200 bg-white px-4 py-2 text-xs font-bold text-stone-700 transition hover:bg-stone-50"
+                className="rounded-xl border border-stone-200 bg-white px-3.5 py-1.5 text-xs font-bold text-stone-700 transition hover:bg-stone-50"
               >
                 提前揭曉答案
               </button>
@@ -781,7 +781,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
             {isHost && isReveal && (
               <button
                 onClick={() => void handleNext()}
-                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-3 text-sm font-extrabold text-white shadow-md shadow-rose-200 transition hover:brightness-105 active:scale-95"
+                className="inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-5 py-2.5 text-xs font-extrabold text-white shadow-md shadow-rose-200 transition hover:brightness-105 active:scale-95 sm:text-sm"
               >
                 {gameState.roundIndex + 1 >= gameState.totalRounds
                   ? '查看最終排名'

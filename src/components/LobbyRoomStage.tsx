@@ -47,9 +47,9 @@ const GREETINGS = ['嗨大家！', '來了！', '準備開玩！', '加入房間
 function generateChairs(count: number, compact: boolean): ChairDef[] {
   const clamped = Math.min(16, Math.max(2, Math.round(count || 8)));
   const cx = 50;
-  const cy = compact ? 53 : 54;
-  const rx = compact ? 29.5 : 27.5;
-  const ry = compact ? 29 : 23.5;
+  const cy = compact ? 54 : 54;
+  const rx = compact ? 32 : 28.5;
+  const ry = compact ? 30 : 24.5;
 
   if (clamped === 2) {
     return [
@@ -534,8 +534,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         onClick={moveSelfToFloor}
         className={`relative w-full overflow-hidden rounded-3xl border-2 border-stone-800/15 bg-[#f7efe6] shadow-lg shadow-stone-900/5 select-none ${
           isPlayingStage
-            ? 'h-[215px] sm:h-[255px]'
-            : 'aspect-[4/3] cursor-pointer sm:aspect-[16/10]'
+            ? 'h-[38dvh] min-h-[260px] max-h-[340px] sm:h-[325px] sm:max-h-none'
+            : 'min-h-[300px] aspect-[5/4] cursor-pointer sm:min-h-[380px] sm:aspect-[16/10]'
         }`}
         style={{
           backgroundImage:
@@ -748,7 +748,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               isWaiting && !isHost && player.ready && isSitting;
 
             const z = Math.round(posY) + 3;
-            const compactBody = isPlayingStage || maxPlayers > 12;
+            const compactBody = maxPlayers > 12;
 
             return (
               <motion.div

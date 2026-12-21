@@ -27,7 +27,8 @@ export interface SuitColorOption {
 export const SUIT_COLOR_OPTIONS: SuitColorOption[] = [
   { id: 'rose', name: '珊瑚紅', body: '#f43f5e', shade: '#be123c' },
   { id: 'orange', name: '活力橘', body: '#f97316', shade: '#c2410c' },
-  { id: 'amber', name: '琥珀黃', body: '#f59e0b', shade: '#b45309' },
+  { id: 'amber', name: '琥珀金', body: '#f59e0b', shade: '#b45309' },
+  { id: 'yellow', name: '亮黃色', body: '#facc15', shade: '#ca8a04' },
   { id: 'lime', name: '嫩芽綠', body: '#84cc16', shade: '#4d7c0f' },
   { id: 'emerald', name: '翡翠綠', body: '#10b981', shade: '#047857' },
   { id: 'teal', name: '湖水青', body: '#14b8a6', shade: '#0f766e' },
