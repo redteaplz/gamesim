@@ -6,7 +6,18 @@ export interface QuizQuestion {
   explanation?: string;
 }
 
+export interface QuestionBank {
+  id: string;
+  name: string;
+  icon: string;
+  description: string;
+  questions: QuizQuestion[];
+  isCustom?: boolean;
+}
+
 export interface QuizSettings {
+  bankId: string;
+  bankName?: string;
   questionCount: number;
   timeLimitSec: number;
   questions: QuizQuestion[];

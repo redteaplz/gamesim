@@ -135,8 +135,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <p className="mt-1 opacity-85">
                     {mode === 'firebase'
-                      ? '已連接雲端資料庫，所有賓客都能用手機掃描/輸入房號一起作答！'
-                      : '適合單機測試：可開兩個分頁輸入同一個房號對戰，或於等待室「加入模擬賓客」立即體驗。'}
+                      ? '已連接雲端資料庫，所有玩家都能用手機輸入房號一起作答！'
+                      : '適合單機測試：可開兩個分頁輸入同一個房號對戰，或於等待室「加入模擬玩家」立即體驗。'}
                   </p>
                 </div>
               </div>
@@ -165,7 +165,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <p className="mt-1.5 text-[11px] text-stone-500">
                   提示：部署到 GitHub Pages 時，建議改用 GitHub Secrets 設定
                   <code className="mx-1 rounded bg-stone-100 px-1">VITE_FIREBASE_*</code>
-                  讓所有賓客打開網址就能直接連線。
+                  讓所有玩家打開網址就能直接連線。
                 </p>
               </div>
 

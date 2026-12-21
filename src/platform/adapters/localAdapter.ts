@@ -96,7 +96,7 @@ export class LocalRoomAdapter implements RoomAdapter {
 
     this.user = {
       id,
-      name: profile?.name?.trim() || this.user?.name || '賓客',
+      name: profile?.name?.trim() || this.user?.name || '玩家',
       avatar: profile?.avatar || this.user?.avatar || '🦊',
     };
     return this.user;

@@ -3,11 +3,11 @@ import type { GameModuleMeta } from './types';
 export const GAME_REGISTRY: GameModuleMeta[] = [
   {
     id: 'quick-quiz',
-    title: '婚禮快問快答',
-    subtitle: '限時搶答・速度計分・頒獎台排名',
+    title: '快問快答就好',
+    subtitle: '多題庫搶答・速度計分・排名頒獎台',
     description:
-      '預設 10 題、每題 30 秒，越快答對分數越高！支援自訂題庫與 JSON 匯入，最適合婚宴與派對暖場。',
-    icon: '💍',
+      '內建常識、動漫、音樂等多分類題庫並支援自訂題目！預設 10 題、每題 30 秒，越快答對分數越高。',
+    icon: '⚡',
     minPlayers: 1,
     maxPlayers: 100,
     durationLabel: '約 5–8 分鐘',

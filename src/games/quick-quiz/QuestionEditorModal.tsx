@@ -4,17 +4,20 @@ import {
   Check,
   Download,
   Plus,
-  RotateCcw,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import type { QuizQuestion } from './types';
-import { DEFAULT_WEDDING_QUESTIONS } from './defaultQuestions';
+import {
+  BUILTIN_QUESTION_BANKS,
+  cloneQuestions,
+} from './questionBanks';
 import { generateId } from '../../platform/utils';
 
 interface QuestionEditorModalProps {
   open: boolean;
+  bankName?: string;
   questions: QuizQuestion[];
   onClose: () => void;
   onSave: (questions: QuizQuestion[]) => void;
@@ -24,6 +27,7 @@ const OPTION_LABELS = ['A', 'B', 'C', 'D'] as const;
 
 export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
   open,
+  bankName,
   questions,
   onClose,
   onSave,
@@ -33,7 +37,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
 
   React.useEffect(() => {
     if (open) {
-      setDraft(questions.map((q) => ({ ...q, options: [...q.options] as [string, string, string, string] })));
+      setDraft(cloneQuestions(questions));
       setError('');
     }
   }, [open, questions]);
@@ -75,6 +79,13 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
     setError('');
   };
 
+  const loadPresetBank = (bankId: string) => {
+    const bank = BUILTIN_QUESTION_BANKS.find((b) => b.id === bankId);
+    if (!bank) return;
+    setDraft(cloneQuestions(bank.questions));
+    setError('');
+  };
+
   const handleExport = () => {
     const blob = new Blob([JSON.stringify(draft, null, 2)], {
       type: 'application/json',
@@ -82,7 +93,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'wedding-quiz-questions.json';
+    a.download = 'quick-quiz-questions.json';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -155,10 +166,10 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
             <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4 sm:px-6">
               <div>
                 <h2 className="text-lg font-extrabold text-stone-900">
-                  編輯題庫（共 {draft.length} 題）
+                  編輯題庫{bankName ? `｜${bankName}` : ''}（共 {draft.length} 題）
                 </h2>
                 <p className="text-xs text-stone-500">
-                  點選選項左側圓圈設定正確答案，支援匯入 / 匯出 JSON
+                  儲存後會同步至「自訂題庫」並保留在瀏覽器中，支援匯入 / 匯出 JSON
                 </p>
               </div>
               <button
@@ -191,20 +202,23 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
               >
                 <Download className="h-3.5 w-3.5" /> 匯出 JSON
               </button>
-              <button
-                onClick={() => {
-                  setDraft(
-                    DEFAULT_WEDDING_QUESTIONS.map((q) => ({
-                      ...q,
-                      options: [...q.options] as [string, string, string, string],
-                    }))
-                  );
-                  setError('');
-                }}
-                className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-stone-500 transition hover:bg-stone-200/60 hover:text-stone-700"
-              >
-                <RotateCcw className="h-3.5 w-3.5" /> 還原預設 10 題
-              </button>
+
+              <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold text-stone-400">
+                  載入範本：
+                </span>
+                {BUILTIN_QUESTION_BANKS.map((bank) => (
+                  <button
+                    key={bank.id}
+                    type="button"
+                    onClick={() => loadPresetBank(bank.id)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-bold text-stone-600 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+                  >
+                    <span>{bank.icon}</span>
+                    {bank.name}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {error && (
@@ -290,7 +304,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                     onChange={(e) =>
                       updateQuestion(qIdx, { explanation: e.target.value })
                     }
-                    placeholder="選填：揭曉答案時顯示的小故事 / 補充說明"
+                    placeholder="選填：揭曉答案時顯示的補充解析"
                     className="mt-2.5 w-full rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs text-stone-600 outline-none focus:border-rose-400"
                   />
                 </div>
@@ -308,7 +322,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
                 onClick={handleSave}
                 className="rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:brightness-105"
               >
-                儲存題庫
+                儲存並套用
               </button>
             </div>
           </motion.div>
