@@ -85,5 +85,7 @@ export interface MusicGameState {
   pickTimeLimitSec?: number;
   /** Versus mode: track IDs already played to avoid duplicates */
   usedTrackIds?: string[];
+  /** Versus mode: canonical title::artist signatures already played */
+  usedTrackSignatures?: string[];
   lastRoundResults: MusicRoundResultItem[] | null;
 }

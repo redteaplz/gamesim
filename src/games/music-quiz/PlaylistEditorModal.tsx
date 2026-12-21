@@ -18,6 +18,7 @@ import {
   PRESET_PLAYLISTS,
   searchItunesTracks,
 } from './itunesApi';
+import { getTrackSignature } from './matching';
 import type { MusicTrack } from './types';
 
 interface PlaylistEditorModalProps {
@@ -125,9 +126,13 @@ export const PlaylistEditorModal: React.FC<PlaylistEditorModalProps> = ({
   };
 
   const draftIds = new Set(draft.map((t) => t.id));
+  const draftSigs = new Set(draft.map((t) => getTrackSignature(t)));
+
+  const isTrackInDraft = (track: MusicTrack) =>
+    draftIds.has(track.id) || draftSigs.has(getTrackSignature(track));
 
   const addTrack = (track: MusicTrack) => {
-    if (draftIds.has(track.id)) return;
+    if (isTrackInDraft(track)) return;
     setDraft((prev) => [...prev, { ...track, aliases: track.aliases || [] }]);
   };
 
@@ -369,7 +374,7 @@ export const PlaylistEditorModal: React.FC<PlaylistEditorModalProps> = ({
                   {/* Search Results */}
                   <div className="space-y-2">
                     {results.map((track) => {
-                      const isAdded = draftIds.has(track.id);
+                      const isAdded = isTrackInDraft(track);
                       const isPlaying = playingId === track.id;
                       return (
                         <div

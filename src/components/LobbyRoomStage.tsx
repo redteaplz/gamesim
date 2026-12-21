@@ -39,6 +39,9 @@ interface LobbyRoomStageProps {
   roundResults?: QuizRoundResultItem[] | null;
   remainingSec?: number;
   correctOptionLabel?: string;
+  tableTheme?: 'default' | 'turntable';
+  isTurntableSpinning?: boolean;
+  turntableArtworkUrl?: string | null;
 }
 
 interface LocalVisualState {
@@ -87,6 +90,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   roundResults = null,
   remainingSec,
   correctOptionLabel,
+  tableTheme = 'default',
+  isTurntableSpinning = false,
+  turntableArtworkUrl = null,
 }) => {
   const isWaiting = stageMode === 'waiting';
   const isPlayingStage = !isWaiting;
@@ -427,9 +433,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             <div className="rounded-lg border border-amber-300/40 bg-stone-900/70 px-2.5 py-0.5 text-center shadow-sm backdrop-blur-xs">
               <span className="font-mono text-[9px] font-black tracking-[0.2em] text-amber-300 sm:text-[11px]">
                 {isPlayingStage
-                  ? stageMode === 'reveal'
-                    ? 'ANSWER REVEAL'
-                    : 'LIVE TABLE'
+                  ? tableTheme === 'turntable'
+                    ? stageMode === 'picking'
+                      ? 'DJ PICKING'
+                      : stageMode === 'reveal'
+                        ? 'NOW REVEALING'
+                        : 'NOW PLAYING'
+                    : stageMode === 'reveal'
+                      ? 'ANSWER REVEAL'
+                      : 'LIVE TABLE'
                   : `ROOM ${roomCode}`}
               </span>
             </div>
@@ -637,7 +649,168 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         >
           <div className="flex h-[82%] w-[88%] items-center justify-center rounded-[999px] border border-amber-100/40 bg-gradient-to-b from-[#e0b282]/55 to-transparent">
             {isPlayingStage ? (
-              stageMode === 'picking' ? (
+              tableTheme === 'turntable' ? (
+                /* ========== DJ VINYL TURNTABLE CENTERPIECE ========== */
+                <div className="relative flex items-center justify-center">
+                  {/* Floating Music Notes when Spinning */}
+                  {isTurntableSpinning && (
+                    <>
+                      <motion.span
+                        animate={{
+                          y: [0, -14, -20],
+                          x: [-2, -7, -10],
+                          opacity: [0, 1, 0],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 2.1,
+                          ease: 'easeOut',
+                        }}
+                        className="absolute -left-2 -top-2 text-[11px] font-black text-violet-600 drop-shadow-xs sm:text-xs"
+                      >
+                        ♪
+                      </motion.span>
+                      <motion.span
+                        animate={{
+                          y: [0, -16, -24],
+                          x: [2, 8, 12],
+                          opacity: [0, 1, 0],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 2.4,
+                          delay: 0.9,
+                          ease: 'easeOut',
+                        }}
+                        className="absolute -right-2 -top-2 text-[11px] font-black text-fuchsia-600 drop-shadow-xs sm:text-xs"
+                      >
+                        ♫
+                      </motion.span>
+                    </>
+                  )}
+
+                  {/* Turntable Deck Plinth */}
+                  <div className="relative flex items-center gap-2 rounded-2xl border-2 border-stone-700/90 bg-gradient-to-b from-stone-800 via-stone-900 to-stone-950 px-2.5 py-1.5 shadow-[0_6px_16px_rgba(0,0,0,0.45)] sm:gap-3 sm:px-4 sm:py-2">
+                    {/* Left Control Strip: LED + Pitch Fader */}
+                    <div className="hidden flex-col items-center justify-between gap-1.5 py-0.5 sm:flex">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          stageMode === 'picking'
+                            ? 'animate-pulse bg-violet-400 shadow-[0_0_6px_#a78bfa]'
+                            : isTurntableSpinning
+                              ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]'
+                              : 'bg-amber-400/80'
+                        }`}
+                      />
+                      <div className="relative flex h-8 w-1.5 items-center justify-center rounded-full bg-stone-700">
+                        <span
+                          className={`h-2 w-2.5 rounded-[2px] border border-stone-500 bg-stone-200 shadow-xs transition-transform duration-500 ${
+                            isTurntableSpinning
+                              ? '-translate-y-1.5'
+                              : 'translate-y-1.5'
+                          }`}
+                        />
+                      </div>
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-500/80" />
+                    </div>
+
+                    {/* Spinning Vinyl Record Platter */}
+                    <div className="relative flex h-[62px] w-[62px] shrink-0 items-center justify-center rounded-full border-2 border-stone-400/60 bg-stone-950 p-[3px] shadow-inner sm:h-[82px] sm:w-[82px]">
+                      {/* Rotating Vinyl Grooves & Sheen */}
+                      <div
+                        className={`relative flex h-full w-full items-center justify-center rounded-full ${
+                          isTurntableSpinning ? 'animate-spin' : ''
+                        }`}
+                        style={{
+                          animationDuration: '3.2s',
+                          backgroundImage:
+                            'repeating-radial-gradient(circle at center, #141417 0px, #141417 2px, #27272a 2.5px, #18181b 4px)',
+                        }}
+                      >
+                        {/* Glossy Vinyl Light Reflection */}
+                        <div
+                          className="pointer-events-none absolute inset-0 rounded-full opacity-55"
+                          style={{
+                            background:
+                              'conic-gradient(from 30deg, transparent 0deg, rgba(255,255,255,0.22) 28deg, transparent 58deg, transparent 180deg, rgba(255,255,255,0.16) 210deg, transparent 242deg)',
+                          }}
+                        />
+
+                        {/* Inner Record Label (spins with album art on reveal!) */}
+                        {stageMode === 'reveal' && turntableArtworkUrl ? (
+                          <div className="relative h-7 w-7 overflow-hidden rounded-full border border-white/60 shadow-sm sm:h-9 sm:w-9">
+                            <img
+                              src={turntableArtworkUrl}
+                              alt=""
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-stone-800 bg-stone-200" />
+                          </div>
+                        ) : (
+                          <div
+                            className={`flex h-7 w-7 items-center justify-center rounded-full border border-white/30 shadow-inner sm:h-9 sm:w-9 ${
+                              stageMode === 'picking'
+                                ? 'bg-gradient-to-br from-violet-500 to-indigo-700'
+                                : stageMode === 'reveal'
+                                  ? 'bg-gradient-to-br from-emerald-400 to-teal-600'
+                                  : 'bg-gradient-to-br from-violet-500 via-fuchsia-500 to-rose-500'
+                            }`}
+                          >
+                            <span className="h-1.5 w-1.5 rounded-full border border-stone-900/60 bg-stone-100" />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Upright Center Readout Overlay (doesn't spin so text stays crisp) */}
+                      {stageMode === 'question' && (
+                        <div
+                          className={`absolute flex h-7 w-7 items-center justify-center rounded-full border text-[10px] font-black tabular-nums shadow-sm sm:h-9 sm:w-9 sm:text-xs ${
+                            (remainingSec ?? 30) <= 5
+                              ? 'animate-pulse border-rose-200 bg-rose-600/95 text-white'
+                              : 'border-violet-200/80 bg-stone-900/85 text-amber-300'
+                          }`}
+                        >
+                          {remainingSec ?? 30}s
+                        </div>
+                      )}
+                      {stageMode === 'picking' && (
+                        <div className="absolute flex h-7 w-7 items-center justify-center rounded-full bg-violet-600/90 text-xs shadow-sm sm:h-9 sm:w-9 sm:text-sm">
+                          🎤
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right Side Pivoting Tonearm */}
+                    <div className="relative h-[58px] w-3.5 shrink-0 sm:h-[76px] sm:w-4.5">
+                      {/* Tonearm Pivot Base */}
+                      <div className="absolute right-0 top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-stone-400 bg-gradient-to-br from-stone-200 to-stone-500 shadow-sm sm:h-4.5 sm:w-4.5">
+                        <span className="h-1.5 w-1.5 rounded-full bg-stone-700" />
+                      </div>
+                      {/* Articulated Arm + Cartridge */}
+                      <div
+                        className="absolute right-[6px] top-2.5 origin-top transition-transform duration-700 ease-in-out sm:right-[8px] sm:top-3"
+                        style={{
+                          transform: isTurntableSpinning
+                            ? 'rotate(24deg)'
+                            : 'rotate(-6deg)',
+                        }}
+                      >
+                        <div className="h-9 w-[2.5px] rounded-full bg-gradient-to-b from-stone-200 via-stone-300 to-stone-400 shadow-xs sm:h-12 sm:w-[3px]" />
+                        <div className="-ml-[2.5px] -mt-0.5 h-2.5 w-2 rounded-xs border border-stone-600 bg-gradient-to-b from-violet-400 to-stone-900 shadow-xs sm:h-3 sm:w-2.5" />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Compact Bottom Status Pill */}
+                  <div className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/25 bg-stone-900/90 px-2.5 py-0.5 text-[9px] font-black tracking-wide text-amber-100 shadow-md tabular-nums sm:text-[10px]">
+                    {stageMode === 'picking'
+                      ? `🎤 挑歌中${remainingSec !== undefined ? `・${remainingSec}s` : ''}`
+                      : stageMode === 'reveal'
+                        ? '🎵 正解揭曉'
+                        : `${answeredPlayerIds.length}/${totalGuessers ?? players.length} 猜中`}
+                  </div>
+                </div>
+              ) : stageMode === 'picking' ? (
                 <div className="flex flex-col items-center">
                   <div className="rounded-xl border-2 border-violet-200 bg-violet-600 px-3 py-1 text-xs font-black text-white shadow-md sm:text-sm">
                     🎤 挑歌出題中

@@ -42,6 +42,18 @@ export function normalizeText(input: string): string {
     .trim();
 }
 
+/**
+ * Canonical signature for deduplicating identical songs across different iTunes track IDs
+ * (e.g., Single vs. Album vs. Greatest Hits editions).
+ */
+export function getTrackSignature(
+  track: Pick<MusicTrack, 'trackName' | 'artistName'>
+): string {
+  const title = normalizeText(stripTrackSubtitles(track.trackName));
+  const artist = normalizeText(stripTrackSubtitles(track.artistName));
+  return `${title}::${artist}`;
+}
+
 function levenshtein(a: string, b: string): number {
   const m = a.length;
   const n = b.length;

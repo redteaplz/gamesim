@@ -34,8 +34,10 @@ import {
   sfx,
 } from '../../platform/utils';
 import {
+  deduplicateTracks,
   DEFAULT_PLAYLIST_ID,
   loadPresetPlaylist,
+  PRESET_PLAYLISTS,
   searchItunesTracks,
   shuffleTracks,
 } from './itunesApi';
@@ -46,6 +48,7 @@ import {
   DJ_ZERO_SOLVER_PENALTY,
   evaluateMusicGuess,
   evaluateMusicRound,
+  getTrackSignature,
   stripTrackSubtitles,
 } from './matching';
 import type {
@@ -132,6 +135,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   const [localNudge, setLocalNudge] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
+  const [hasAudioEnded, setHasAudioEnded] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
   // --- Versus DJ song picker state ---
@@ -149,6 +153,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const pickAudioRef = useRef<HTMLAudioElement | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
+  const playedRoundKeyRef = useRef<string>('');
   const revealingRef = useRef(false);
   const skippingPickRef = useRef(false);
   const lastSoundPhaseRef = useRef('');
@@ -193,6 +198,16 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     () => new Set(gameState?.usedTrackIds || []),
     [gameState?.usedTrackIds]
   );
+  const usedTrackSigSet = useMemo(
+    () => new Set(gameState?.usedTrackSignatures || []),
+    [gameState?.usedTrackSignatures]
+  );
+  const isTrackAlreadyUsed = (t: MusicTrack): boolean => {
+    const sig = getTrackSignature(t);
+    return (
+      usedTrackIdSet.has(t.id) || (Boolean(sig) && usedTrackSigSet.has(sig))
+    );
+  };
 
   const stopPickPreview = () => {
     if (pickAudioRef.current) {
@@ -245,15 +260,22 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     stopPickPreview();
   }, [gameState?.roundIndex, gameState?.phase]);
 
+  // Reset single-play audio lock only when entering a new round
+  useEffect(() => {
+    setHasAudioEnded(false);
+    playedRoundKeyRef.current = '';
+  }, [gameState?.roundIndex]);
+
   // Auto-scroll guess feed
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [guessFeed.length]);
 
-  // Sync round audio playback
+  // Sync round audio playback (plays once per round, never loops or replays)
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
+    audio.loop = false;
 
     if (
       !gameState ||
@@ -267,9 +289,16 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     }
 
     if (gameState.phase === 'question') {
+      const roundKey = `${gameState.roundIndex}_${activeTrack.id}`;
+      if (hasAudioEnded || playedRoundKeyRef.current === roundKey) {
+        return;
+      }
+      playedRoundKeyRef.current = roundKey;
+
       if (audio.src !== activeTrack.previewUrl) {
         audio.src = activeTrack.previewUrl;
       }
+      audio.loop = false;
       audio.muted = muted;
       audio.volume = 0.72;
       const startOffset = Math.min(24, Math.max(0, elapsedMs / 1000));
@@ -341,27 +370,19 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   const handleUnlockAudio = () => {
     const audio = audioRef.current;
-    if (!audio || !activeTrack) return;
+    if (!audio || !activeTrack || hasAudioEnded) return;
     if (audio.src !== activeTrack.previewUrl) {
       audio.src = activeTrack.previewUrl;
     }
+    audio.loop = false;
+    const syncOffset = Math.min(26, Math.max(0, elapsedMs / 1000));
+    try {
+      audio.currentTime = syncOffset;
+    } catch {
+      // ignore
+    }
     audio.muted = false;
     setMuted(false);
-    audio
-      .play()
-      .then(() => {
-        setAutoplayBlocked(false);
-        setIsAudioPlaying(true);
-      })
-      .catch(() => {});
-  };
-
-  const handleReplayPreview = () => {
-    const audio = audioRef.current;
-    if (!audio || !activeTrack) return;
-    audio.src = activeTrack.previewUrl;
-    audio.currentTime = 0;
-    audio.muted = muted;
     audio
       .play()
       .then(() => {
@@ -409,6 +430,10 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   const launchTrackForGuessing = async (chosenTrack: MusicTrack) => {
     if (!gameState || gameState.phase !== 'picking' || submittingPick) return;
+    if (isTrackAlreadyUsed(chosenTrack)) {
+      setPickError('這首歌本局已經播放過了，請改選其他歌曲！');
+      return;
+    }
     setSubmittingPick(true);
     stopPickPreview();
     sfx.submit();
@@ -432,6 +457,10 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     const nextUsed = Array.from(
       new Set([...(gameState.usedTrackIds || []), finalTrack.id])
     );
+    const sig = getTrackSignature(finalTrack);
+    const nextUsedSigs = Array.from(
+      new Set([...(gameState.usedTrackSignatures || []), ...(sig ? [sig] : [])])
+    );
 
     const nextState: MusicGameState = {
       ...gameState,
@@ -440,6 +469,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       trackId: finalTrack.id,
       currentTrack: finalTrack,
       usedTrackIds: nextUsed,
+      usedTrackSignatures: nextUsedSigs,
       lastRoundResults: null,
     };
 
@@ -454,15 +484,25 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     setPickError('');
     setPickSearching(true);
     try {
-      const pool = await loadPresetPlaylist(DEFAULT_PLAYLIST_ID);
-      const unused = pool.filter((t) => !usedTrackIdSet.has(t.id));
-      const candidates = unused.length > 0 ? unused : pool;
-      if (candidates.length === 0) {
-        setPickError('無法載入隨機歌曲，請手動搜尋');
+      const presetOrder = [
+        DEFAULT_PLAYLIST_ID,
+        ...PRESET_PLAYLISTS.map((p) => p.id).filter(
+          (id) => id !== DEFAULT_PLAYLIST_ID
+        ),
+      ];
+      let picked: MusicTrack | null = null;
+      for (const pid of presetOrder) {
+        const pool = await loadPresetPlaylist(pid);
+        const unused = pool.filter((t) => !isTrackAlreadyUsed(t));
+        if (unused.length > 0) {
+          picked = unused[Math.floor(Math.random() * unused.length)];
+          break;
+        }
+      }
+      if (!picked) {
+        setPickError('預設曲庫歌曲本局皆已播過，請手動搜尋其他歌曲');
         return;
       }
-      const picked =
-        candidates[Math.floor(Math.random() * candidates.length)];
       await launchTrackForGuessing(picked);
     } catch {
       setPickError('隨機挑歌失敗，請手動搜尋');
@@ -838,6 +878,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         pickerId: turnOrder[0],
         turnOrder,
         usedTrackIds: [],
+        usedTrackSignatures: [],
         currentTrack: null,
         trackId: null,
         lastRoundResults: null,
@@ -859,10 +900,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       return;
     }
 
+    const uniqueTracks = deduplicateTracks(tracks || []);
     const baseIds =
-      settings.trackIds && settings.trackIds.length > 0
-        ? settings.trackIds
-        : (tracks || []).map((t) => t.id);
+      uniqueTracks.length > 0
+        ? uniqueTracks.map((t) => t.id)
+        : Array.from(new Set(settings.trackIds || []));
     if (baseIds.length === 0) return;
 
     const shuffledIds = shuffleTracks(baseIds);
@@ -931,7 +973,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     <audio
       ref={audioRef}
       preload="auto"
-      onEnded={() => setIsAudioPlaying(false)}
+      loop={false}
+      onEnded={() => {
+        setIsAudioPlaying(false);
+        setHasAudioEnded(true);
+      }}
       className="hidden"
     />
   );
@@ -1201,6 +1247,8 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           stageMode="picking"
           pickerId={pickerId}
           remainingSec={remainingSec}
+          tableTheme="turntable"
+          isTurntableSpinning={false}
         />
 
         {/* Picking Panel */}
@@ -1332,7 +1380,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
               {pickResults.length > 0 && (
                 <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
                   {pickResults.map((t) => {
-                    const alreadyUsed = usedTrackIdSet.has(t.id);
+                    const alreadyUsed = isTrackAlreadyUsed(t);
                     const isSelected = selectedPickTrack?.id === t.id;
                     const isPreview = previewingPickId === t.id;
                     return (
@@ -1395,7 +1443,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                                 : 'bg-stone-900 text-white hover:bg-stone-800'
                           }`}
                         >
-                          {alreadyUsed ? '已出過' : isSelected ? '已選取' : '選這首'}
+                          {alreadyUsed ? '已播過' : isSelected ? '已選取' : '選這首'}
                         </button>
                       </div>
                     );
@@ -1574,6 +1622,9 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         roundResults={gameState.lastRoundResults}
         remainingSec={remainingSec}
         correctOptionLabel="🎵"
+        tableTheme="turntable"
+        isTurntableSpinning={isAudioPlaying}
+        turntableArtworkUrl={isReveal ? track.artworkUrl || null : null}
       />
 
       {/* Gartic-style Music Hint & Live Guess Panel */}
@@ -1586,7 +1637,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           transition={{ duration: 0.2 }}
           className="rounded-2xl border border-stone-200/80 bg-white/95 p-3 shadow-lg shadow-violet-100/40 sm:rounded-3xl sm:p-4"
         >
-          {autoplayBlocked && !isReveal && (
+          {autoplayBlocked && !isReveal && !hasAudioEnded && (
             <button
               type="button"
               onClick={handleUnlockAudio}
@@ -1637,14 +1688,10 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                   </div>
                 </div>
 
-                {!isAudioPlaying && !autoplayBlocked && (
-                  <button
-                    type="button"
-                    onClick={handleReplayPreview}
-                    className="inline-flex items-center gap-1 rounded-xl bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-violet-700 shadow-xs ring-1 ring-violet-200 hover:bg-violet-50"
-                  >
-                    <Play className="h-3 w-3 fill-current" /> 重播片段
-                  </button>
+                {hasAudioEnded && (
+                  <span className="inline-flex items-center gap-1 rounded-xl bg-stone-100 px-2.5 py-1 text-[11px] font-bold text-stone-500">
+                    已播放完畢
+                  </span>
                 )}
               </div>
 
@@ -1772,13 +1819,6 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                     </div>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={handleReplayPreview}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-extrabold text-violet-700 shadow-xs hover:bg-violet-50"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" /> 重播
-                </button>
               </div>
 
               {/* DJ Score/Penalty Banner in Versus Mode */}

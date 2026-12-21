@@ -352,6 +352,15 @@ const BUILTIN_QUESTION_MAP = new Map<string, QuizQuestion>(
   BUILTIN_QUESTION_BANKS.flatMap((b) => b.questions.map((q) => [q.id, q] as const))
 );
 
+export function shuffleIds(ids: string[]): string[] {
+  const unique = Array.from(new Set(ids));
+  for (let i = unique.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [unique[i], unique[j]] = [unique[j], unique[i]];
+  }
+  return unique;
+}
+
 export function buildBankQuestionIds(bankId: string, shuffle = false): string[] {
   if (bankId === MIXED_BANK_ID) {
     const all = BUILTIN_QUESTION_BANKS.flatMap((b) => b.questions);
