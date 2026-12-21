@@ -1,0 +1,834 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  Crown,
+  Flame,
+  Home,
+  RotateCcw,
+  Sparkles,
+  Trophy,
+  Users,
+  XCircle,
+  Zap,
+} from 'lucide-react';
+import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
+import { formatScore, formatSeconds, sfx } from '../../platform/utils';
+import { evaluateRound } from './scoring';
+import type { QuizAnswerAction, QuizGameState, QuizSettings } from './types';
+
+interface QuickQuizViewProps {
+  room: RoomData;
+  currentUserId: string;
+  adapter: RoomAdapter;
+  onBackToLobby: () => void;
+}
+
+const OPTION_STYLES = [
+  {
+    label: 'A',
+    base: 'bg-rose-50 border-rose-200 hover:border-rose-400 hover:bg-rose-100/70 text-rose-950',
+    badge: 'bg-rose-500 text-white',
+    bar: 'bg-rose-500',
+  },
+  {
+    label: 'B',
+    base: 'bg-amber-50 border-amber-200 hover:border-amber-400 hover:bg-amber-100/70 text-amber-950',
+    badge: 'bg-amber-500 text-white',
+    bar: 'bg-amber-500',
+  },
+  {
+    label: 'C',
+    base: 'bg-sky-50 border-sky-200 hover:border-sky-400 hover:bg-sky-100/70 text-sky-950',
+    badge: 'bg-sky-500 text-white',
+    bar: 'bg-sky-500',
+  },
+  {
+    label: 'D',
+    base: 'bg-emerald-50 border-emerald-200 hover:border-emerald-400 hover:bg-emerald-100/70 text-emerald-950',
+    badge: 'bg-emerald-500 text-white',
+    bar: 'bg-emerald-500',
+  },
+] as const;
+
+export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
+  room,
+  currentUserId,
+  adapter,
+  onBackToLobby,
+}) => {
+  const isHost = room.meta.hostId === currentUserId;
+  const gameState = room.state as unknown as QuizGameState | null;
+  const settings = room.meta.settings as unknown as QuizSettings;
+  const players = useMemo(
+    () => Object.values(room.players || {}),
+    [room.players]
+  );
+
+  const [now, setNow] = useState(() => adapter.getServerNow());
+  const revealingRef = useRef(false);
+  const lastSoundPhaseRef = useRef<string>('');
+  const lastUrgentSecRef = useRef<number>(-1);
+
+  const roundBucket = gameState ? `r${gameState.roundIndex}` : '';
+  const roundActions = useMemo(
+    () =>
+      (roundBucket ? room.actions?.[roundBucket] : undefined) as
+        | Record<string, QuizAnswerAction>
+        | undefined,
+    [room.actions, roundBucket]
+  );
+
+  const myAction = roundActions?.[currentUserId];
+  const answeredCount = roundActions ? Object.keys(roundActions).length : 0;
+
+  // High-frequency timer tick during question phase
+  useEffect(() => {
+    if (!gameState || gameState.phase !== 'question') return;
+    const id = window.setInterval(() => {
+      setNow(adapter.getServerNow());
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [gameState?.phase, gameState?.roundIndex, adapter]);
+
+  const elapsedMs = gameState
+    ? Math.max(0, now - gameState.roundStartedAt)
+    : 0;
+  const timeLimitMs = (gameState?.timeLimitSec || 30) * 1000;
+  const remainingMs = Math.max(0, timeLimitMs - elapsedMs);
+  const remainingSec = Math.ceil(remainingMs / 1000);
+  const progressPct = Math.max(0, Math.min(100, (remainingMs / timeLimitMs) * 100));
+
+  // Reset revealing lock on new round
+  useEffect(() => {
+    revealingRef.current = false;
+    lastUrgentSecRef.current = -1;
+  }, [gameState?.roundIndex, gameState?.phase]);
+
+  // Subtle tick in last 5 seconds
+  useEffect(() => {
+    if (!gameState || gameState.phase !== 'question') return;
+    if (remainingSec <= 5 && remainingSec > 0 && remainingSec !== lastUrgentSecRef.current) {
+      lastUrgentSecRef.current = remainingSec;
+      sfx.tickUrgent();
+    }
+  }, [remainingSec, gameState?.phase]);
+
+  // Play reveal / podium sounds once per phase transition
+  useEffect(() => {
+    if (!gameState) return;
+    const key = `${gameState.roundIndex}_${gameState.phase}`;
+    if (key === lastSoundPhaseRef.current) return;
+    lastSoundPhaseRef.current = key;
+
+    if (gameState.phase === 'reveal') {
+      const mine = gameState.lastRoundResults?.find(
+        (r) => r.playerId === currentUserId
+      );
+      if (mine?.isCorrect) sfx.correct();
+      else sfx.wrong();
+    } else if (gameState.phase === 'podium') {
+      sfx.fanfare();
+    }
+  }, [gameState, currentUserId]);
+
+  const handleReveal = async () => {
+    if (!isHost || !gameState || gameState.phase !== 'question') return;
+    if (revealingRef.current) return;
+    revealingRef.current = true;
+
+    const { results, playerPatches } = evaluateRound(
+      room.players,
+      (roundActions || null) as Record<string, unknown> | null,
+      gameState.currentQuestion,
+      gameState.timeLimitSec
+    );
+
+    await Promise.all(
+      Object.entries(playerPatches).map(([pid, patch]) =>
+        adapter.updatePlayer(room.meta.code, pid, patch)
+      )
+    );
+
+    const nextState: QuizGameState = {
+      ...gameState,
+      phase: 'reveal',
+      lastRoundResults: results,
+      lastCorrectIndex: gameState.currentQuestion.correctIndex,
+    };
+    await adapter.setGameState(
+      room.meta.code,
+      nextState as unknown as Record<string, unknown>
+    );
+  };
+
+  // Host auto-reveals when timer expires or all players answered
+  useEffect(() => {
+    if (!isHost || !gameState || gameState.phase !== 'question') return;
+    const allAnswered = players.length > 0 && answeredCount >= players.length;
+    const autoReveal = settings.autoRevealWhenAllAnswered ?? true;
+    if (remainingMs <= 0 || (autoReveal && allAnswered)) {
+      const delay = allAnswered && remainingMs > 0 ? 600 : 0;
+      const t = window.setTimeout(() => {
+        void handleReveal();
+      }, delay);
+      return () => window.clearTimeout(t);
+    }
+  }, [
+    isHost,
+    gameState?.phase,
+    gameState?.roundIndex,
+    remainingMs <= 0,
+    answeredCount,
+    players.length,
+    settings.autoRevealWhenAllAnswered,
+  ]);
+
+  // Simulate bot answers in local mode (run by host)
+  useEffect(() => {
+    if (!isHost || !gameState || gameState.phase !== 'question') return;
+    const bots = players.filter((p) => p.isBot && !roundActions?.[p.id]);
+    if (bots.length === 0) return;
+
+    const timers = bots.map((bot) => {
+      const maxDelay = Math.max(1500, Math.min(12000, timeLimitMs * 0.6));
+      const delay = 1400 + Math.random() * maxDelay;
+      return window.setTimeout(() => {
+        const isSmart = Math.random() < 0.72;
+        const optIdx = isSmart
+          ? gameState.currentQuestion.correctIndex
+          : Math.floor(Math.random() * 4);
+        const action: QuizAnswerAction = {
+          optionIndex: optIdx,
+          answeredAt: adapter.getServerNow(),
+          elapsedMs: Math.round(delay),
+        };
+        void adapter.submitAction(
+          room.meta.code,
+          roundBucket,
+          bot.id,
+          action as unknown as Record<string, unknown>
+        );
+      }, delay);
+    });
+
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t));
+    };
+  }, [isHost, gameState?.roundIndex, gameState?.phase]);
+
+  const handleSelectOption = async (optionIndex: number) => {
+    if (!gameState || gameState.phase !== 'question' || myAction) return;
+    if (remainingMs <= 0) return;
+    sfx.submit();
+    const serverNow = adapter.getServerNow();
+    const action: QuizAnswerAction = {
+      optionIndex,
+      answeredAt: serverNow,
+      elapsedMs: Math.min(timeLimitMs, Math.max(0, serverNow - gameState.roundStartedAt)),
+    };
+    await adapter.submitAction(
+      room.meta.code,
+      roundBucket,
+      currentUserId,
+      action as unknown as Record<string, unknown>
+    );
+  };
+
+  const handleNext = async () => {
+    if (!isHost || !gameState) return;
+    const nextIdx = gameState.roundIndex + 1;
+    const questions = settings.questions || [];
+
+    if (nextIdx >= gameState.totalRounds || !questions[nextIdx]) {
+      const podiumState: QuizGameState = {
+        ...gameState,
+        phase: 'podium',
+      };
+      await adapter.setGameState(
+        room.meta.code,
+        podiumState as unknown as Record<string, unknown>
+      );
+      await adapter.updateMeta(room.meta.code, { status: 'finished' });
+      return;
+    }
+
+    const nextState: QuizGameState = {
+      phase: 'question',
+      roundIndex: nextIdx,
+      totalRounds: gameState.totalRounds,
+      timeLimitSec: gameState.timeLimitSec,
+      roundStartedAt: adapter.getServerNow(),
+      currentQuestion: questions[nextIdx],
+      lastRoundResults: null,
+      lastCorrectIndex: null,
+    };
+    await adapter.setGameState(
+      room.meta.code,
+      nextState as unknown as Record<string, unknown>
+    );
+  };
+
+  const handleReplay = async () => {
+    if (!isHost) return;
+    const questions = settings.questions || [];
+    if (questions.length === 0) return;
+    const totalRounds = Math.min(settings.questionCount || 10, questions.length);
+
+    await Promise.all(
+      players.map((p) =>
+        adapter.updatePlayer(room.meta.code, p.id, {
+          score: 0,
+          correctCount: 0,
+          streak: 0,
+          maxStreak: 0,
+          totalResponseMs: 0,
+        })
+      )
+    );
+    await adapter.clearActions(room.meta.code);
+    const startState: QuizGameState = {
+      phase: 'question',
+      roundIndex: 0,
+      totalRounds,
+      timeLimitSec: settings.timeLimitSec || 30,
+      roundStartedAt: adapter.getServerNow(),
+      currentQuestion: questions[0],
+      lastRoundResults: null,
+      lastCorrectIndex: null,
+    };
+    await adapter.updateMeta(room.meta.code, { status: 'playing' });
+    await adapter.setGameState(
+      room.meta.code,
+      startState as unknown as Record<string, unknown>
+    );
+  };
+
+  const handleReturnToWaiting = async () => {
+    if (!isHost) return;
+    await adapter.clearActions(room.meta.code);
+    await adapter.setGameState(room.meta.code, null);
+    await adapter.updateMeta(room.meta.code, { status: 'waiting' });
+  };
+
+  const rankedPlayers = useMemo(() => {
+    return [...players].sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.correctCount !== a.correctCount) return b.correctCount - a.correctCount;
+      const aAvg = a.correctCount ? a.totalResponseMs / a.correctCount : Infinity;
+      const bAvg = b.correctCount ? b.totalResponseMs / b.correctCount : Infinity;
+      return aAvg - bAvg;
+    });
+  }, [players]);
+
+  if (!gameState) {
+    return (
+      <div className="mx-auto max-w-md rounded-3xl bg-white p-8 text-center shadow-lg">
+        <p className="text-sm font-semibold text-stone-500">正在同步題目狀態...</p>
+      </div>
+    );
+  }
+
+  // ===================== PODIUM VIEW =====================
+  if (gameState.phase === 'podium') {
+    const top3 = [rankedPlayers[1], rankedPlayers[0], rankedPlayers[2]]; // 2nd, 1st, 3rd layout
+
+    return (
+      <div className="mx-auto w-full max-w-3xl space-y-6 pb-10">
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="overflow-hidden rounded-3xl border border-amber-200/70 bg-white/95 p-6 text-center shadow-xl shadow-rose-100/60 sm:p-8"
+        >
+          <div className="mx-auto mb-2 inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3.5 py-1 text-xs font-extrabold text-amber-800">
+            <Trophy className="h-3.5 w-3.5" /> 全部 {gameState.totalRounds} 題完成！
+          </div>
+          <h2 className="text-2xl font-black tracking-tight text-stone-900 sm:text-3xl">
+            最終頒獎台 🏆
+          </h2>
+          <p className="mt-1 text-sm text-stone-500">
+            答對題數越多、反應越快，分數越高！
+          </p>
+
+          {/* Top 3 Podium */}
+          <div className="mt-8 grid grid-cols-3 items-end gap-2 sm:gap-4">
+            {top3.map((player, idx) => {
+              const rank = idx === 0 ? 2 : idx === 1 ? 1 : 3;
+              const heights =
+                rank === 1 ? 'h-36 sm:h-44' : rank === 2 ? 'h-28 sm:h-34' : 'h-22 sm:h-28';
+              const bgClass =
+                rank === 1
+                  ? 'from-amber-400 to-yellow-500 text-amber-950'
+                  : rank === 2
+                    ? 'from-stone-300 to-slate-300 text-stone-800'
+                    : 'from-orange-300 to-amber-600/80 text-orange-950';
+              const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉';
+
+              if (!player) {
+                return <div key={idx} className="h-24" />;
+              }
+
+              return (
+                <motion.div
+                  key={player.id}
+                  initial={{ opacity: 0, y: 36 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    type: 'spring',
+                    stiffness: 220,
+                    damping: 18,
+                    delay: rank === 1 ? 0.35 : rank === 2 ? 0.15 : 0.05,
+                  }}
+                  className="flex flex-col items-center"
+                >
+                  {rank === 1 && (
+                    <Crown className="mb-1 h-6 w-6 text-amber-500 drop-shadow" />
+                  )}
+                  <div className="mb-1 text-3xl sm:text-4xl">{player.avatar}</div>
+                  <div className="max-w-full truncate px-1 text-xs font-extrabold text-stone-900 sm:text-sm">
+                    {player.name}
+                    {player.id === currentUserId ? '（你）' : ''}
+                  </div>
+                  <div className="mb-2 text-xs font-black text-rose-600 tabular-nums sm:text-sm">
+                    {formatScore(player.score)} 分
+                  </div>
+                  <div
+                    className={`flex w-full flex-col items-center justify-start rounded-t-2xl bg-gradient-to-b pt-3 shadow-inner ${heights} ${bgClass}`}
+                  >
+                    <span className="text-2xl sm:text-3xl">{medal}</span>
+                    <span className="mt-1 text-xs font-black opacity-80">
+                      第 {rank} 名
+                    </span>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </div>
+        </motion.div>
+
+        {/* Full Leaderboard Table */}
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2 }}
+          className="rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-lg sm:p-6"
+        >
+          <h3 className="mb-4 flex items-center gap-2 text-base font-extrabold text-stone-900">
+            <Sparkles className="h-4 w-4 text-rose-500" /> 完整成績排行榜
+          </h3>
+          <div className="divide-y divide-stone-100">
+            {rankedPlayers.map((p, i) => {
+              const avgMs = p.correctCount
+                ? p.totalResponseMs / p.correctCount
+                : null;
+              const isMe = p.id === currentUserId;
+              return (
+                <div
+                  key={p.id}
+                  className={`flex items-center gap-3 rounded-2xl px-3 py-3 transition ${
+                    isMe ? 'bg-rose-50/80' : ''
+                  }`}
+                >
+                  <span
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
+                      i === 0
+                        ? 'bg-amber-100 text-amber-800'
+                        : i === 1
+                          ? 'bg-stone-200 text-stone-700'
+                          : i === 2
+                            ? 'bg-orange-100 text-orange-800'
+                            : 'bg-stone-100 text-stone-500'
+                    }`}
+                  >
+                    {i + 1}
+                  </span>
+                  <span className="text-2xl">{p.avatar}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-sm font-bold text-stone-900">
+                        {p.name}
+                      </span>
+                      {isMe && (
+                        <span className="rounded-md bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          你
+                        </span>
+                      )}
+                      {p.isBot && (
+                        <span className="rounded-md bg-stone-200 px-1.5 py-0.5 text-[10px] font-semibold text-stone-600">
+                          模擬
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-medium text-stone-500">
+                      <span>
+                        答對 {p.correctCount}/{gameState.totalRounds} 題
+                      </span>
+                      {avgMs !== null && (
+                        <span>平均 {formatSeconds(avgMs)}</span>
+                      )}
+                      {p.maxStreak >= 2 && (
+                        <span className="inline-flex items-center gap-0.5 text-amber-600">
+                          <Flame className="h-3 w-3" /> 最高 {p.maxStreak} 連對
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-base font-black text-stone-900 tabular-nums">
+                      {formatScore(p.score)}
+                    </div>
+                    <div className="text-[10px] font-semibold text-stone-400">
+                      分
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </motion.div>
+
+        {/* Actions */}
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {isHost && (
+            <>
+              <button
+                onClick={handleReplay}
+                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-95"
+              >
+                <RotateCcw className="h-4 w-4" /> 再玩一局
+              </button>
+              <button
+                onClick={handleReturnToWaiting}
+                className="inline-flex items-center gap-2 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+              >
+                回到等待室調整設定
+              </button>
+            </>
+          )}
+          <button
+            onClick={onBackToLobby}
+            className="inline-flex items-center gap-2 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-sm font-bold text-stone-600 transition hover:bg-stone-50"
+          >
+            <Home className="h-4 w-4" /> 返回大廳
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // ===================== QUESTION & REVEAL VIEW =====================
+  const isReveal = gameState.phase === 'reveal';
+  const myResult = isReveal
+    ? gameState.lastRoundResults?.find((r) => r.playerId === currentUserId)
+    : undefined;
+  const distribution = [0, 0, 0, 0];
+  if (isReveal && gameState.lastRoundResults) {
+    gameState.lastRoundResults.forEach((r) => {
+      if (r.optionIndex !== null && r.optionIndex >= 0 && r.optionIndex <= 3) {
+        distribution[r.optionIndex] += 1;
+      }
+    });
+  }
+  const totalVoters = players.length || 1;
+
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-4 pb-8">
+      {/* Top Status Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200/80 bg-white/90 px-4 py-3 shadow-sm backdrop-blur">
+        <div className="flex items-center gap-2.5">
+          <span className="rounded-xl bg-rose-100 px-3 py-1 text-xs font-black text-rose-700">
+            第 {gameState.roundIndex + 1} / {gameState.totalRounds} 題
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-xl bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-600">
+            <Users className="h-3.5 w-3.5" />
+            {answeredCount} / {players.length} 已作答
+          </span>
+        </div>
+
+        <div className="flex items-center gap-3">
+          {!isReveal && (
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1 text-sm font-black tabular-nums transition ${
+                remainingSec <= 5
+                  ? 'animate-pulse bg-rose-500 text-white'
+                  : remainingSec <= 10
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-stone-100 text-stone-800'
+              }`}
+            >
+              <Clock className="h-4 w-4" />
+              {remainingSec}s
+            </div>
+          )}
+          <div className="hidden items-center gap-1 text-xs font-bold text-stone-500 sm:inline-flex">
+            房號
+            <span className="rounded-lg bg-stone-900 px-2 py-0.5 font-mono text-white">
+              {room.meta.code}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Countdown Bar */}
+      {!isReveal && (
+        <div className="h-2.5 w-full overflow-hidden rounded-full bg-stone-200/70">
+          <div
+            className={`h-full rounded-full transition-all duration-100 ${
+              remainingSec <= 5
+                ? 'bg-rose-500'
+                : remainingSec <= 10
+                  ? 'bg-amber-500'
+                  : 'bg-gradient-to-r from-rose-500 to-amber-500'
+            }`}
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      )}
+
+      {/* Question Card */}
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={`${gameState.roundIndex}-${gameState.phase}`}
+          initial={{ opacity: 0, y: 12, scale: 0.985 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -12 }}
+          transition={{ duration: 0.25 }}
+          className="rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-xl shadow-rose-100/50 sm:p-8"
+        >
+          <div className="mb-3 flex items-center justify-between text-xs font-semibold text-stone-400">
+            <span className="inline-flex items-center gap-1 text-rose-500">
+              <Zap className="h-3.5 w-3.5" /> 越快答對分數越高（最高 1,000 分）
+            </span>
+            {myAction && !isReveal && (
+              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-bold text-emerald-700">
+                已鎖定答案（{formatSeconds(myAction.elapsedMs)}）
+              </span>
+            )}
+          </div>
+
+          <h2 className="text-xl font-black leading-snug text-stone-900 sm:text-2xl">
+            {gameState.currentQuestion.prompt}
+          </h2>
+
+          {/* Options Grid */}
+          <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {gameState.currentQuestion.options.map((opt, idx) => {
+              const style = OPTION_STYLES[idx];
+              const isSelected = myAction?.optionIndex === idx;
+              const isCorrectOption =
+                isReveal && gameState.lastCorrectIndex === idx;
+              const isWrongSelected = isReveal && isSelected && !isCorrectOption;
+              const voteCount = distribution[idx];
+              const votePct = Math.round((voteCount / totalVoters) * 100);
+
+              let stateClasses: string = style.base;
+              if (!isReveal && myAction) {
+                stateClasses = isSelected
+                  ? 'border-stone-900 bg-stone-900 text-white shadow-lg ring-4 ring-stone-200'
+                  : 'border-stone-200 bg-stone-50 text-stone-400 opacity-60';
+              } else if (isReveal) {
+                if (isCorrectOption) {
+                  stateClasses =
+                    'border-emerald-500 bg-emerald-50 text-emerald-950 ring-4 ring-emerald-100';
+                } else if (isWrongSelected) {
+                  stateClasses =
+                    'border-rose-400 bg-rose-50 text-rose-900 ring-2 ring-rose-100';
+                } else {
+                  stateClasses = 'border-stone-200 bg-stone-50 text-stone-400 opacity-70';
+                }
+              }
+
+              return (
+                <motion.button
+                  key={idx}
+                  type="button"
+                  whileTap={!isReveal && !myAction ? { scale: 0.97 } : undefined}
+                  disabled={isReveal || Boolean(myAction) || remainingMs <= 0}
+                  onClick={() => void handleSelectOption(idx)}
+                  className={`relative overflow-hidden rounded-2xl border-2 p-4 text-left transition ${stateClasses}`}
+                >
+                  {isReveal && (
+                    <div
+                      className={`absolute inset-y-0 left-0 opacity-15 transition-all duration-500 ${
+                        isCorrectOption ? 'bg-emerald-500' : style.bar
+                      }`}
+                      style={{ width: `${votePct}%` }}
+                    />
+                  )}
+                  <div className="relative flex items-center gap-3">
+                    <span
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-black shadow-sm ${
+                        !isReveal && isSelected
+                          ? 'bg-white text-stone-900'
+                          : isReveal && isCorrectOption
+                            ? 'bg-emerald-500 text-white'
+                            : style.badge
+                      }`}
+                    >
+                      {style.label}
+                    </span>
+                    <span className="flex-1 text-sm font-bold sm:text-base">
+                      {opt}
+                    </span>
+                    {isReveal && (
+                      <div className="flex items-center gap-1.5 text-xs font-black">
+                        {isCorrectOption && (
+                          <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                        )}
+                        {isWrongSelected && (
+                          <XCircle className="h-5 w-5 text-rose-500" />
+                        )}
+                        <span className="tabular-nums text-stone-600">
+                          {voteCount}人
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </motion.button>
+              );
+            })}
+          </div>
+
+          {/* Reveal Feedback Banner */}
+          {isReveal && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className={`mt-6 rounded-2xl border p-4 ${
+                myResult?.isCorrect
+                  ? 'border-emerald-200 bg-emerald-50/80 text-emerald-950'
+                  : 'border-rose-200 bg-rose-50/80 text-rose-950'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-black sm:text-base">
+                  {myResult?.isCorrect ? (
+                    <>
+                      <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                      答對了！+{formatScore(myResult.pointsEarned)} 分
+                    </>
+                  ) : myResult?.optionIndex === null ? (
+                    <>
+                      <Clock className="h-5 w-5 text-rose-500" />
+                      時間到未作答（+0 分）
+                    </>
+                  ) : (
+                    <>
+                      <XCircle className="h-5 w-5 text-rose-500" />
+                      可惜答錯了（+0 分）
+                    </>
+                  )}
+                </div>
+                {myResult?.elapsedMs !== null && myResult?.elapsedMs !== undefined && (
+                  <span className="rounded-lg bg-white/80 px-2.5 py-1 text-xs font-bold text-stone-700">
+                    作答時間 {formatSeconds(myResult.elapsedMs)}
+                  </span>
+                )}
+              </div>
+              {gameState.currentQuestion.explanation && (
+                <p className="mt-2 text-xs leading-relaxed text-stone-700 sm:text-sm">
+                  💡 {gameState.currentQuestion.explanation}
+                </p>
+              )}
+            </motion.div>
+          )}
+
+          {/* Waiting hint after answering */}
+          {!isReveal && myAction && (
+            <div className="mt-5 flex items-center justify-center gap-2 rounded-2xl bg-stone-50 px-4 py-3 text-sm font-semibold text-stone-600">
+              <span className="inline-block h-2 w-2 animate-ping rounded-full bg-rose-500" />
+              已送出答案，等待其他賓客作答或倒數結束...
+            </div>
+          )}
+
+          {/* Host Controls */}
+          <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
+            {isHost && !isReveal && (
+              <button
+                onClick={() => void handleReveal()}
+                className="rounded-xl border border-stone-200 bg-white px-4 py-2 text-xs font-bold text-stone-700 transition hover:bg-stone-50"
+              >
+                提前揭曉答案
+              </button>
+            )}
+            {isHost && isReveal && (
+              <button
+                onClick={() => void handleNext()}
+                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-3 text-sm font-extrabold text-white shadow-md shadow-rose-200 transition hover:brightness-105 active:scale-95"
+              >
+                {gameState.roundIndex + 1 >= gameState.totalRounds
+                  ? '查看最終排名'
+                  : '下一題'}
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
+            {!isHost && isReveal && (
+              <span className="text-xs font-semibold text-stone-400">
+                等待房主切換下一題...
+              </span>
+            )}
+          </div>
+        </motion.div>
+      </AnimatePresence>
+
+      {/* Round Ranking Strip */}
+      {isReveal && gameState.lastRoundResults && (
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-md"
+        >
+          <h3 className="mb-3 text-sm font-extrabold text-stone-900">
+            本題得分與目前排名
+          </h3>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {rankedPlayers.slice(0, 6).map((p: PlayerState, idx: number) => {
+              const rr = gameState.lastRoundResults?.find(
+                (r) => r.playerId === p.id
+              );
+              return (
+                <div
+                  key={p.id}
+                  className="flex items-center gap-2.5 rounded-2xl border border-stone-100 bg-stone-50/70 px-3 py-2"
+                >
+                  <span className="w-5 text-center text-xs font-black text-stone-400">
+                    #{idx + 1}
+                  </span>
+                  <span className="text-xl">{p.avatar}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-xs font-bold text-stone-900">
+                      {p.name}
+                    </div>
+                    <div className="text-[11px] font-medium text-stone-500">
+                      {rr?.isCorrect && rr.elapsedMs !== null
+                        ? `✓ ${formatSeconds(rr.elapsedMs)}`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-xs font-black text-stone-900 tabular-nums">
+                      {formatScore(p.score)}
+                    </div>
+                    <div
+                      className={`text-[10px] font-bold tabular-nums ${
+                        rr && rr.pointsEarned > 0
+                          ? 'text-emerald-600'
+                          : 'text-stone-400'
+                      }`}
+                    >
+                      {rr && rr.pointsEarned > 0
+                        ? `+${formatScore(rr.pointsEarned)}`
+                        : '+0'}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </motion.div>
+      )}
+    </div>
+  );
+};

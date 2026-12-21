@@ -1,0 +1,298 @@
+import type {
+  PlayerProfile,
+  PlayerState,
+  RoomAdapter,
+  RoomData,
+  RoomMeta,
+} from '../types';
+import { generateId, generateRoomCode } from '../utils';
+
+const ROOMS_PREFIX = 'partyhub_room_v1_';
+const USER_KEY = 'partyhub_local_user_id_v1';
+const CHANNEL_NAME = 'partyhub_realtime_v1';
+
+export class LocalRoomAdapter implements RoomAdapter {
+  readonly mode = 'local' as const;
+  private user: PlayerProfile | null = null;
+  private channel: BroadcastChannel | null = null;
+  private listeners = new Map<string, Set<(room: RoomData | null) => void>>();
+
+  constructor() {
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        this.channel = new BroadcastChannel(CHANNEL_NAME);
+        this.channel.onmessage = (event) => {
+          const code = event.data?.code as string | undefined;
+          if (code) {
+            this.emit(code);
+          }
+        };
+      } catch {
+        this.channel = null;
+      }
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', (event) => {
+        if (event.key?.startsWith(ROOMS_PREFIX)) {
+          const code = event.key.slice(ROOMS_PREFIX.length);
+          this.emit(code);
+        }
+      });
+    }
+  }
+
+  private getRoomKey(code: string): string {
+    return `${ROOMS_PREFIX}${code.toUpperCase()}`;
+  }
+
+  private readRoom(code: string): RoomData | null {
+    try {
+      const raw = localStorage.getItem(this.getRoomKey(code));
+      if (!raw) return null;
+      return JSON.parse(raw) as RoomData;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeRoom(code: string, room: RoomData | null) {
+    const upper = code.toUpperCase();
+    try {
+      if (!room) {
+        localStorage.removeItem(this.getRoomKey(upper));
+      } else {
+        localStorage.setItem(this.getRoomKey(upper), JSON.stringify(room));
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+    this.emit(upper);
+    try {
+      this.channel?.postMessage({ code: upper });
+    } catch {
+      // ignore
+    }
+  }
+
+  private emit(code: string) {
+    const upper = code.toUpperCase();
+    const subs = this.listeners.get(upper);
+    if (!subs || subs.size === 0) return;
+    const room = this.readRoom(upper);
+    subs.forEach((cb) => cb(room));
+  }
+
+  async ensureUser(profile?: Partial<PlayerProfile>): Promise<PlayerProfile> {
+    let id = '';
+    try {
+      id = sessionStorage.getItem(USER_KEY) || '';
+      if (!id) {
+        id = generateId('u');
+        sessionStorage.setItem(USER_KEY, id);
+      }
+    } catch {
+      id = this.user?.id || generateId('u');
+    }
+
+    this.user = {
+      id,
+      name: profile?.name?.trim() || this.user?.name || '賓客',
+      avatar: profile?.avatar || this.user?.avatar || '🦊',
+    };
+    return this.user;
+  }
+
+  getCurrentUser(): PlayerProfile | null {
+    return this.user;
+  }
+
+  async createRoom(
+    gameId: string,
+    profile: PlayerProfile,
+    settings: Record<string, unknown>
+  ): Promise<RoomData> {
+    const user = await this.ensureUser(profile);
+    let code = generateRoomCode(4);
+    while (this.readRoom(code)) {
+      code = generateRoomCode(4);
+    }
+
+    const now = this.getServerNow();
+    const player: PlayerState = {
+      ...user,
+      score: 0,
+      online: true,
+      ready: true,
+      joinedAt: now,
+      correctCount: 0,
+      streak: 0,
+      maxStreak: 0,
+      totalResponseMs: 0,
+    };
+
+    const room: RoomData = {
+      meta: {
+        code,
+        hostId: user.id,
+        gameId,
+        status: 'waiting',
+        createdAt: now,
+        settings,
+      },
+      players: {
+        [user.id]: player,
+      },
+      state: null,
+      actions: null,
+    };
+
+    this.writeRoom(code, room);
+    return room;
+  }
+
+  async joinRoom(code: string, profile: PlayerProfile): Promise<RoomData> {
+    const upper = code.trim().toUpperCase();
+    const room = this.readRoom(upper);
+    if (!room) {
+      throw new Error(`找不到房間「${upper}」，請確認房號是否正確`);
+    }
+    const user = await this.ensureUser(profile);
+    const existing = room.players[user.id];
+    const now = this.getServerNow();
+
+    room.players[user.id] = existing
+      ? { ...existing, name: user.name, avatar: user.avatar, online: true }
+      : {
+          ...user,
+          score: 0,
+          online: true,
+          ready: true,
+          joinedAt: now,
+          correctCount: 0,
+          streak: 0,
+          maxStreak: 0,
+          totalResponseMs: 0,
+        };
+
+    this.writeRoom(upper, room);
+    return room;
+  }
+
+  async leaveRoom(code: string, playerId: string): Promise<void> {
+    const upper = code.toUpperCase();
+    const room = this.readRoom(upper);
+    if (!room) return;
+    delete room.players[playerId];
+    const remaining = Object.values(room.players).filter((p) => !p.isBot);
+    if (remaining.length === 0) {
+      this.writeRoom(upper, null);
+      return;
+    }
+    if (room.meta.hostId === playerId) {
+      remaining.sort((a, b) => a.joinedAt - b.joinedAt);
+      room.meta.hostId = remaining[0].id;
+    }
+    this.writeRoom(upper, room);
+  }
+
+  subscribeRoom(
+    code: string,
+    onUpdate: (room: RoomData | null) => void
+  ): () => void {
+    const upper = code.toUpperCase();
+    let set = this.listeners.get(upper);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(upper, set);
+    }
+    set.add(onUpdate);
+    onUpdate(this.readRoom(upper));
+    return () => {
+      set?.delete(onUpdate);
+      if (set && set.size === 0) {
+        this.listeners.delete(upper);
+      }
+    };
+  }
+
+  async updateMeta(code: string, patch: Partial<RoomMeta>): Promise<void> {
+    const room = this.readRoom(code);
+    if (!room) return;
+    room.meta = { ...room.meta, ...patch };
+    this.writeRoom(code, room);
+  }
+
+  async updateSettings(
+    code: string,
+    settings: Record<string, unknown>
+  ): Promise<void> {
+    const room = this.readRoom(code);
+    if (!room) return;
+    room.meta = { ...room.meta, settings };
+    this.writeRoom(code, room);
+  }
+
+  async updatePlayer(
+    code: string,
+    playerId: string,
+    patch: Partial<PlayerState>
+  ): Promise<void> {
+    const room = this.readRoom(code);
+    if (!room || !room.players[playerId]) return;
+    room.players[playerId] = { ...room.players[playerId], ...patch };
+    this.writeRoom(code, room);
+  }
+
+  async addBotPlayer(code: string, bot: PlayerState): Promise<void> {
+    const room = this.readRoom(code);
+    if (!room) return;
+    room.players[bot.id] = bot;
+    this.writeRoom(code, room);
+  }
+
+  async removePlayer(code: string, playerId: string): Promise<void> {
+    const room = this.readRoom(code);
+    if (!room) return;
+    delete room.players[playerId];
+    this.writeRoom(code, room);
+  }
+
+  async setGameState(
+    code: string,
+    state: Record<string, unknown> | null
+  ): Promise<void> {
+    const room = this.readRoom(code);
+    if (!room) return;
+    room.state = state;
+    this.writeRoom(code, room);
+  }
+
+  async submitAction(
+    code: string,
+    bucket: string,
+    playerId: string,
+    payload: Record<string, unknown>
+  ): Promise<void> {
+    const room = this.readRoom(code);
+    if (!room) return;
+    if (!room.actions) room.actions = {};
+    if (!room.actions[bucket]) room.actions[bucket] = {};
+    room.actions[bucket][playerId] = payload;
+    this.writeRoom(code, room);
+  }
+
+  async clearActions(code: string, bucket?: string): Promise<void> {
+    const room = this.readRoom(code);
+    if (!room) return;
+    if (!bucket) {
+      room.actions = null;
+    } else if (room.actions) {
+      delete room.actions[bucket];
+    }
+    this.writeRoom(code, room);
+  }
+
+  getServerNow(): number {
+    return Date.now();
+  }
+}
