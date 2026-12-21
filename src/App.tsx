@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Database, Laptop, Settings } from 'lucide-react';
+import { Database, Laptop } from 'lucide-react';
 import { LobbyView } from './components/LobbyView';
-import { SettingsModal } from './components/SettingsModal';
 import { WaitingRoomView } from './components/WaitingRoomView';
 import {
   buildBankQuestions,
@@ -10,7 +9,7 @@ import {
 } from './games/quick-quiz/questionBanks';
 import { QuickQuizView } from './games/quick-quiz/QuickQuizView';
 import type { QuizSettings } from './games/quick-quiz/types';
-import { getRoomAdapter, resetRoomAdapter } from './platform/roomService';
+import { getRoomAdapter } from './platform/roomService';
 import type { RoomAdapter, RoomData } from './platform/types';
 import { loadSavedProfile, saveProfile } from './platform/utils';
 
@@ -18,12 +17,12 @@ function readRoomCodeFromUrl(): string {
   if (typeof window === 'undefined') return '';
   const searchParams = new URLSearchParams(window.location.search);
   const queryCode = searchParams.get('room');
-  if (queryCode) return queryCode.trim().toUpperCase().slice(0, 6);
+  if (queryCode) return queryCode.replace(/\D/g, '').slice(0, 4);
 
   const hash = window.location.hash.replace(/^#/, '');
   const hashParams = new URLSearchParams(hash);
   const hashCode = hashParams.get('room');
-  if (hashCode) return hashCode.trim().toUpperCase().slice(0, 6);
+  if (hashCode) return hashCode.replace(/\D/g, '').slice(0, 4);
   return '';
 }
 
@@ -32,7 +31,7 @@ function syncRoomCodeToUrl(code: string | null) {
   try {
     const url = new URL(window.location.href);
     if (code) {
-      url.searchParams.set('room', code.toUpperCase());
+      url.searchParams.set('room', code);
     } else {
       url.searchParams.delete('room');
     }
@@ -47,14 +46,13 @@ export function App() {
   const [name, setName] = useState(initialProfile.name);
   const [avatar, setAvatar] = useState(initialProfile.avatar);
   const [color, setColor] = useState(initialProfile.color);
-  const [adapter, setAdapter] = useState<RoomAdapter>(() => getRoomAdapter());
+  const [adapter] = useState<RoomAdapter>(() => getRoomAdapter());
   const [currentUserId, setCurrentUserId] = useState<string>('');
   const [inviteCode, setInviteCode] = useState<string>(() => readRoomCodeFromUrl());
   const [roomCode, setRoomCode] = useState<string | null>(null);
   const [room, setRoom] = useState<RoomData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Persist profile locally
   useEffect(() => {
@@ -156,14 +154,6 @@ export function App() {
     syncRoomCodeToUrl(null);
   };
 
-  const handleConfigChanged = () => {
-    setRoomCode(null);
-    setRoom(null);
-    setCurrentUserId('');
-    syncRoomCodeToUrl(null);
-    setAdapter(resetRoomAdapter());
-  };
-
   return (
     <div className="min-h-dvh px-3 py-2.5 sm:px-6 sm:py-5">
       {/* Top Bar */}
@@ -176,28 +166,31 @@ export function App() {
           className="flex items-center gap-2 rounded-2xl bg-white/80 px-3 py-1.5 text-sm font-black text-stone-900 shadow-sm ring-1 ring-stone-200/70 backdrop-blur transition hover:bg-white"
         >
           <span className="text-lg">🎉</span>
-          <span>PartyHub</span>
+          <span>遊戲大廳</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setSettingsOpen(true)}
-          className={`inline-flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold shadow-sm ring-1 backdrop-blur transition hover:brightness-95 ${
+        {/* Simple read-only connection status indicator */}
+        <div
+          className={`inline-flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold shadow-sm ring-1 backdrop-blur ${
             adapter.mode === 'firebase'
               ? 'bg-emerald-50/90 text-emerald-800 ring-emerald-200'
               : 'bg-amber-50/90 text-amber-800 ring-amber-200'
           }`}
         >
+          <span
+            className={`h-2 w-2 rounded-full ${
+              adapter.mode === 'firebase' ? 'bg-emerald-500' : 'bg-amber-500'
+            }`}
+          />
           {adapter.mode === 'firebase' ? (
             <Database className="h-3.5 w-3.5" />
           ) : (
             <Laptop className="h-3.5 w-3.5" />
           )}
-          <span className="hidden sm:inline">
-            {adapter.mode === 'firebase' ? 'Firebase 連線' : '本機模擬模式'}
+          <span>
+            {adapter.mode === 'firebase' ? 'Firebase 已連線' : '本機模式'}
           </span>
-          <Settings className="h-3.5 w-3.5 opacity-70" />
-        </button>
+        </div>
       </header>
 
       {/* Error Toast */}
@@ -245,13 +238,6 @@ export function App() {
           />
         )}
       </main>
-
-      <SettingsModal
-        open={settingsOpen}
-        mode={adapter.mode}
-        onClose={() => setSettingsOpen(false)}
-        onConfigChanged={handleConfigChanged}
-      />
     </div>
   );
 }

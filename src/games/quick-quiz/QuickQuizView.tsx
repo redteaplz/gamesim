@@ -495,30 +495,39 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
           </div>
         </motion.div>
 
-        {/* Actions */}
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          {isHost && (
-            <>
-              <button
-                onClick={handleReplay}
-                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-95"
-              >
-                <RotateCcw className="h-4 w-4" /> 再玩一局
-              </button>
-              <button
-                onClick={handleReturnToWaiting}
-                className="inline-flex items-center gap-2 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
-              >
-                回到等待室調整設定
-              </button>
-            </>
+        {/* End-of-game waiting hint & Actions */}
+        <div className="space-y-3">
+          {!isHost && (
+            <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-center text-xs font-bold text-amber-900 shadow-sm sm:text-sm">
+              <span className="inline-block h-2 w-2 shrink-0 animate-ping rounded-full bg-amber-500" />
+              <span>等待房主重開房間，重開後將自動進入新一局...</span>
+            </div>
           )}
-          <button
-            onClick={onBackToLobby}
-            className="inline-flex items-center gap-2 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-sm font-bold text-stone-600 transition hover:bg-stone-50"
-          >
-            <Home className="h-4 w-4" /> 返回大廳
-          </button>
+
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            {isHost && (
+              <>
+                <button
+                  onClick={handleReplay}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-95"
+                >
+                  <RotateCcw className="h-4 w-4" /> 再玩一局
+                </button>
+                <button
+                  onClick={handleReturnToWaiting}
+                  className="inline-flex items-center gap-2 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+                >
+                  回到等待室調整設定
+                </button>
+              </>
+            )}
+            <button
+              onClick={onBackToLobby}
+              className="inline-flex items-center gap-2 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-sm font-bold text-stone-600 transition hover:bg-stone-50"
+            >
+              <Home className="h-4 w-4" /> 返回大廳
+            </button>
+          </div>
         </div>
       </div>
     );

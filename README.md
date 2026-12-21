@@ -1,8 +1,8 @@
-# PartyHub 派對遊戲模擬器
+# 派對遊戲
 
 以 **GitHub Pages（前端靜態託管）+ Firebase Spark 免費計畫（Auth + Realtime Database）** 打造的可擴充派對 / 桌遊即時連線平台。
 
-首發主打遊戲：**⚡ 快問快答就好**
+首發主打遊戲：**⚡ 快問快答**
 - 內建多分類題庫：**🧠 常識（10 題）**、**⚡ 動漫（10 題）**、**🎵 音樂（10 題）**、**🎲 綜合隨機（30 題）**，並支援 **✏️ 自訂題庫**
 - 預設 **10 題**、每題 **30 秒**作答（房主可在等待大廳自由切換題庫、調整題數與秒數）
 - **速度計分**：答錯 / 逾時 0 分；答對獲得 `500` 基本分 + 最多 `500` 速度加分（越快作答分數越高，最高 `1,000` 分/題）
@@ -72,14 +72,14 @@ src/
 │   ├── types.ts                 # 平台共用型別
 │   └── utils.ts                 # 房號產生、音效回饋、格式化
 ├── games/
-│   └── quick-quiz/              # 快問快答就好模組
+│   └── quick-quiz/              # 快問快答模組
 │       ├── questionBanks.ts     # 常識 / 動漫 / 音樂（各 10 題）、綜合隨機與自訂題庫
 │       ├── scoring.ts           # 速度加分與結算邏輯
 │       ├── QuestionEditorModal.tsx
 │       ├── QuickQuizView.tsx
 │       └── types.ts
 └── components/
-    ├── LobbyView.tsx            # 整合式大廳（遊戲 ID、模式與開房 / 加入）
-    ├── WaitingRoomView.tsx      # 等待大廳（頭像選擇、題庫與規則設定）
-    └── SettingsModal.tsx
+    ├── LobbyView.tsx            # 整合式大廳（遊戲 ID、模式、人數上限與開房 / 加入）
+    ├── LobbyRoomStage.tsx       # 2.5D 互動圓桌休息室（飲水機、街機、掉落與答題動畫）
+    └── WaitingRoomView.tsx      # 等待大廳（頭像/顏色、題庫與規則設定）
 ```

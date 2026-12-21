@@ -169,7 +169,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     if (!canNativeShare) return;
     try {
       await navigator.share({
-        title: `PartyHub｜${gameMeta.title}`,
+        title: `派對遊戲｜${gameMeta.title}`,
         text: `快來加入我的「${gameMeta.title}」房間（房號：${room.meta.code}）！`,
         url: inviteUrl,
       });
