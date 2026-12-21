@@ -17,12 +17,24 @@ import {
 import { LobbyRoomStage } from '../../components/LobbyRoomStage';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import { formatScore, formatSeconds, sfx } from '../../platform/utils';
+import {
+  buildBankQuestionIds,
+  MIXED_BANK_ID,
+  resolveQuestionById,
+  resolveQuestionsFromSettings,
+} from './questionBanks';
 import { evaluateRound } from './scoring';
-import type { QuizAnswerAction, QuizGameState, QuizSettings } from './types';
+import type {
+  QuizAnswerAction,
+  QuizGameState,
+  QuizQuestion,
+  QuizSettings,
+} from './types';
 
 interface QuickQuizViewProps {
   room: RoomData;
   currentUserId: string;
+  customQuestions: QuizQuestion[] | null;
   adapter: RoomAdapter;
   onBackToLobby: () => void;
 }
@@ -57,6 +69,7 @@ const OPTION_STYLES = [
 export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   room,
   currentUserId,
+  customQuestions,
   adapter,
   onBackToLobby,
 }) => {
@@ -67,6 +80,22 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     () => Object.values(room.players || {}),
     [room.players]
   );
+
+  const resolvedAllQuestions = useMemo(
+    () => resolveQuestionsFromSettings(settings, customQuestions),
+    [settings, customQuestions]
+  );
+
+  // Resolve current question locally from compact questionId (falls back to inline currentQuestion if present)
+  const currentQuestion = useMemo<QuizQuestion | null>(() => {
+    if (!gameState) return null;
+    if (gameState.questionId) {
+      const byId = resolveQuestionById(gameState.questionId, customQuestions);
+      if (byId) return byId;
+    }
+    if (gameState.currentQuestion) return gameState.currentQuestion;
+    return resolvedAllQuestions[gameState.roundIndex] || null;
+  }, [gameState, customQuestions, resolvedAllQuestions]);
 
   const [now, setNow] = useState(() => adapter.getServerNow());
   const revealingRef = useRef(false);
@@ -100,7 +129,10 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   const timeLimitMs = (gameState?.timeLimitSec || 30) * 1000;
   const remainingMs = Math.max(0, timeLimitMs - elapsedMs);
   const remainingSec = Math.ceil(remainingMs / 1000);
-  const progressPct = Math.max(0, Math.min(100, (remainingMs / timeLimitMs) * 100));
+  const progressPct = Math.max(
+    0,
+    Math.min(100, (remainingMs / timeLimitMs) * 100)
+  );
 
   // Reset revealing lock on new round
   useEffect(() => {
@@ -111,7 +143,11 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   // Subtle tick in last 5 seconds
   useEffect(() => {
     if (!gameState || gameState.phase !== 'question') return;
-    if (remainingSec <= 5 && remainingSec > 0 && remainingSec !== lastUrgentSecRef.current) {
+    if (
+      remainingSec <= 5 &&
+      remainingSec > 0 &&
+      remainingSec !== lastUrgentSecRef.current
+    ) {
       lastUrgentSecRef.current = remainingSec;
       sfx.tickUrgent();
     }
@@ -135,34 +171,37 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     }
   }, [gameState, currentUserId]);
 
+  // Single atomic multi-path write for reveal (1 write instead of N+1!)
   const handleReveal = async () => {
-    if (!isHost || !gameState || gameState.phase !== 'question') return;
+    if (!isHost || !gameState || !currentQuestion || gameState.phase !== 'question')
+      return;
     if (revealingRef.current) return;
     revealingRef.current = true;
 
     const { results, playerPatches } = evaluateRound(
       room.players,
       (roundActions || null) as Record<string, unknown> | null,
-      gameState.currentQuestion,
+      currentQuestion,
       gameState.timeLimitSec
-    );
-
-    await Promise.all(
-      Object.entries(playerPatches).map(([pid, patch]) =>
-        adapter.updatePlayer(room.meta.code, pid, patch)
-      )
     );
 
     const nextState: QuizGameState = {
       ...gameState,
       phase: 'reveal',
       lastRoundResults: results,
-      lastCorrectIndex: gameState.currentQuestion.correctIndex,
+      lastCorrectIndex: currentQuestion.correctIndex,
     };
-    await adapter.setGameState(
-      room.meta.code,
-      nextState as unknown as Record<string, unknown>
-    );
+
+    const updates: Record<string, unknown> = {
+      state: nextState,
+    };
+    for (const [pid, patch] of Object.entries(playerPatches)) {
+      for (const [field, val] of Object.entries(patch)) {
+        updates[`players/${pid}/${field}`] = val;
+      }
+    }
+
+    await adapter.patchRoom(room.meta.code, updates);
   };
 
   // Host auto-reveals when timer expires or all players answered
@@ -189,7 +228,8 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
 
   // Simulate bot answers in local mode (run by host)
   useEffect(() => {
-    if (!isHost || !gameState || gameState.phase !== 'question') return;
+    if (!isHost || !gameState || !currentQuestion || gameState.phase !== 'question')
+      return;
     const bots = players.filter((p) => p.isBot && !roundActions?.[p.id]);
     if (bots.length === 0) return;
 
@@ -199,7 +239,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       return window.setTimeout(() => {
         const isSmart = Math.random() < 0.72;
         const optIdx = isSmart
-          ? gameState.currentQuestion.correctIndex
+          ? currentQuestion.correctIndex
           : Math.floor(Math.random() * 4);
         const action: QuizAnswerAction = {
           optionIndex: optIdx,
@@ -228,7 +268,10 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     const action: QuizAnswerAction = {
       optionIndex,
       answeredAt: serverNow,
-      elapsedMs: Math.min(timeLimitMs, Math.max(0, serverNow - gameState.roundStartedAt)),
+      elapsedMs: Math.min(
+        timeLimitMs,
+        Math.max(0, serverNow - gameState.roundStartedAt)
+      ),
     };
     await adapter.submitAction(
       room.meta.code,
@@ -238,21 +281,26 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     );
   };
 
+  // Single atomic multi-path write for next round + prune previous round's actions
   const handleNext = async () => {
     if (!isHost || !gameState) return;
+    const prevBucket = `r${gameState.roundIndex}`;
     const nextIdx = gameState.roundIndex + 1;
-    const questions = settings.questions || [];
+    const orderedIds =
+      settings.questionIds && settings.questionIds.length > 0
+        ? settings.questionIds
+        : resolvedAllQuestions.map((q) => q.id);
 
-    if (nextIdx >= gameState.totalRounds || !questions[nextIdx]) {
+    if (nextIdx >= gameState.totalRounds || !orderedIds[nextIdx]) {
       const podiumState: QuizGameState = {
         ...gameState,
         phase: 'podium',
       };
-      await adapter.setGameState(
-        room.meta.code,
-        podiumState as unknown as Record<string, unknown>
-      );
-      await adapter.updateMeta(room.meta.code, { status: 'finished' });
+      await adapter.patchRoom(room.meta.code, {
+        [`actions/${prevBucket}`]: null,
+        'meta/status': 'finished',
+        state: podiumState,
+      });
       return;
     }
 
@@ -262,74 +310,91 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       totalRounds: gameState.totalRounds,
       timeLimitSec: gameState.timeLimitSec,
       roundStartedAt: adapter.getServerNow(),
-      currentQuestion: questions[nextIdx],
+      questionId: orderedIds[nextIdx],
       lastRoundResults: null,
       lastCorrectIndex: null,
     };
-    await adapter.setGameState(
-      room.meta.code,
-      nextState as unknown as Record<string, unknown>
-    );
+
+    await adapter.patchRoom(room.meta.code, {
+      [`actions/${prevBucket}`]: null,
+      state: nextState,
+    });
   };
 
+  // Single atomic multi-path write for replay
   const handleReplay = async () => {
     if (!isHost) return;
-    const questions = settings.questions || [];
-    if (questions.length === 0) return;
-    const totalRounds = Math.min(settings.questionCount || 10, questions.length);
+    const orderedIds =
+      settings.bankId === MIXED_BANK_ID
+        ? buildBankQuestionIds(MIXED_BANK_ID, true)
+        : settings.questionIds && settings.questionIds.length > 0
+          ? settings.questionIds
+          : resolvedAllQuestions.map((q) => q.id);
 
-    await Promise.all(
-      players.map((p) =>
-        adapter.updatePlayer(room.meta.code, p.id, {
-          score: 0,
-          correctCount: 0,
-          streak: 0,
-          maxStreak: 0,
-          totalResponseMs: 0,
-        })
-      )
-    );
-    await adapter.clearActions(room.meta.code);
+    if (orderedIds.length === 0) return;
+    const totalRounds = Math.min(settings.questionCount || 10, orderedIds.length);
+
     const startState: QuizGameState = {
       phase: 'question',
       roundIndex: 0,
       totalRounds,
       timeLimitSec: settings.timeLimitSec || 30,
       roundStartedAt: adapter.getServerNow(),
-      currentQuestion: questions[0],
+      questionId: orderedIds[0],
       lastRoundResults: null,
       lastCorrectIndex: null,
     };
-    await adapter.updateMeta(room.meta.code, { status: 'playing' });
-    await adapter.setGameState(
-      room.meta.code,
-      startState as unknown as Record<string, unknown>
-    );
+
+    const updates: Record<string, unknown> = {
+      'meta/status': 'playing',
+      'meta/settings/questionIds': orderedIds,
+      actions: null,
+      state: startState,
+    };
+    for (const p of players) {
+      updates[`players/${p.id}/score`] = 0;
+      updates[`players/${p.id}/correctCount`] = 0;
+      updates[`players/${p.id}/streak`] = 0;
+      updates[`players/${p.id}/maxStreak`] = 0;
+      updates[`players/${p.id}/totalResponseMs`] = 0;
+    }
+
+    await adapter.patchRoom(room.meta.code, updates);
   };
 
+  // Single atomic multi-path write to return to waiting room
   const handleReturnToWaiting = async () => {
     if (!isHost) return;
-    await Promise.all(
-      players
-        .filter((p) => p.id !== room.meta.hostId && !p.isBot)
-        .map((p) => adapter.updatePlayer(room.meta.code, p.id, { ready: false }))
-    );
-    await adapter.clearActions(room.meta.code);
-    await adapter.setGameState(room.meta.code, null);
-    await adapter.updateMeta(room.meta.code, { status: 'waiting' });
+    const updates: Record<string, unknown> = {
+      actions: null,
+      state: null,
+      'meta/status': 'waiting',
+      [`players/${room.meta.hostId}/pos/em`]: null,
+    };
+    for (const p of players) {
+      if (p.id !== room.meta.hostId && !p.isBot) {
+        updates[`players/${p.id}/ready`] = false;
+      }
+    }
+    await adapter.patchRoom(room.meta.code, updates);
   };
 
   const rankedPlayers = useMemo(() => {
     return [...players].sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
-      if (b.correctCount !== a.correctCount) return b.correctCount - a.correctCount;
-      const aAvg = a.correctCount ? a.totalResponseMs / a.correctCount : Infinity;
-      const bAvg = b.correctCount ? b.totalResponseMs / b.correctCount : Infinity;
+      if (b.correctCount !== a.correctCount)
+        return b.correctCount - a.correctCount;
+      const aAvg = a.correctCount
+        ? a.totalResponseMs / a.correctCount
+        : Infinity;
+      const bAvg = b.correctCount
+        ? b.totalResponseMs / b.correctCount
+        : Infinity;
       return aAvg - bAvg;
     });
   }, [players]);
 
-  if (!gameState) {
+  if (!gameState || (!currentQuestion && gameState.phase !== 'podium')) {
     return (
       <div className="mx-auto max-w-md rounded-3xl bg-white p-8 text-center shadow-lg">
         <p className="text-sm font-semibold text-stone-500">正在同步題目狀態...</p>
@@ -339,7 +404,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
 
   // ===================== PODIUM VIEW =====================
   if (gameState.phase === 'podium') {
-    const top3 = [rankedPlayers[1], rankedPlayers[0], rankedPlayers[2]]; // 2nd, 1st, 3rd layout
+    const top3 = [rankedPlayers[1], rankedPlayers[0], rankedPlayers[2]];
 
     return (
       <div className="mx-auto w-full max-w-3xl space-y-6 pb-10">
@@ -363,7 +428,11 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
             {top3.map((player, idx) => {
               const rank = idx === 0 ? 2 : idx === 1 ? 1 : 3;
               const heights =
-                rank === 1 ? 'h-36 sm:h-44' : rank === 2 ? 'h-28 sm:h-34' : 'h-22 sm:h-28';
+                rank === 1
+                  ? 'h-36 sm:h-44'
+                  : rank === 2
+                    ? 'h-28 sm:h-34'
+                    : 'h-22 sm:h-28';
               const bgClass =
                 rank === 1
                   ? 'from-amber-400 to-yellow-500 text-amber-950'
@@ -471,9 +540,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                       <span>
                         答對 {p.correctCount}/{gameState.totalRounds} 題
                       </span>
-                      {avgMs !== null && (
-                        <span>平均 {formatSeconds(avgMs)}</span>
-                      )}
+                      {avgMs !== null && <span>平均 {formatSeconds(avgMs)}</span>}
                       {p.maxStreak >= 2 && (
                         <span className="inline-flex items-center gap-0.5 text-amber-600">
                           <Flame className="h-3 w-3" /> 最高 {p.maxStreak} 連對
@@ -508,13 +575,13 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
             {isHost && (
               <>
                 <button
-                  onClick={handleReplay}
+                  onClick={() => void handleReplay()}
                   className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-95"
                 >
                   <RotateCcw className="h-4 w-4" /> 再玩一局
                 </button>
                 <button
-                  onClick={handleReturnToWaiting}
+                  onClick={() => void handleReturnToWaiting()}
                   className="inline-flex items-center gap-2 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
                 >
                   回到等待室調整設定
@@ -534,6 +601,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   }
 
   // ===================== QUESTION & REVEAL VIEW =====================
+  const activeQuestion = currentQuestion!;
   const isReveal = gameState.phase === 'reveal';
   const myResult = isReveal
     ? gameState.lastRoundResults?.find((r) => r.playerId === currentUserId)
@@ -549,9 +617,8 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   const totalVoters = players.length || 1;
   const answeredPlayerIds = roundActions ? Object.keys(roundActions) : [];
   const correctOptionLabel =
-    OPTION_STYLES[
-      gameState.lastCorrectIndex ?? gameState.currentQuestion.correctIndex
-    ]?.label || '';
+    OPTION_STYLES[gameState.lastCorrectIndex ?? activeQuestion.correctIndex]
+      ?.label || '';
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-2 pb-3 sm:space-y-3 sm:pb-5">
@@ -646,12 +713,12 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
           </div>
 
           <h2 className="text-xs font-black leading-snug text-stone-900 sm:text-base">
-            {gameState.currentQuestion.prompt}
+            {activeQuestion.prompt}
           </h2>
 
           {/* Compact 2x2 Options Grid */}
           <div className="mt-2 grid grid-cols-2 gap-1.5 sm:mt-3 sm:gap-2">
-            {gameState.currentQuestion.options.map((opt, idx) => {
+            {activeQuestion.options.map((opt, idx) => {
               const style = OPTION_STYLES[idx];
               const isSelected = myAction?.optionIndex === idx;
               const isCorrectOption =
@@ -673,7 +740,8 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                   stateClasses =
                     'border-rose-400 bg-rose-50 text-rose-900 ring-1 ring-rose-100';
                 } else {
-                  stateClasses = 'border-stone-200 bg-stone-50 text-stone-400 opacity-70';
+                  stateClasses =
+                    'border-stone-200 bg-stone-50 text-stone-400 opacity-70';
                 }
               }
 
@@ -758,15 +826,16 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                     </>
                   )}
                 </div>
-                {myResult?.elapsedMs !== null && myResult?.elapsedMs !== undefined && (
-                  <span className="rounded-md bg-white/80 px-2 py-0.5 text-[10px] font-bold text-stone-700">
-                    {formatSeconds(myResult.elapsedMs)}
-                  </span>
-                )}
+                {myResult?.elapsedMs !== null &&
+                  myResult?.elapsedMs !== undefined && (
+                    <span className="rounded-md bg-white/80 px-2 py-0.5 text-[10px] font-bold text-stone-700">
+                      {formatSeconds(myResult.elapsedMs)}
+                    </span>
+                  )}
               </div>
-              {gameState.currentQuestion.explanation && (
+              {activeQuestion.explanation && (
                 <p className="mt-1 text-[11px] leading-snug text-stone-700">
-                  💡 {gameState.currentQuestion.explanation}
+                  💡 {activeQuestion.explanation}
                 </p>
               )}
             </motion.div>
@@ -815,9 +884,9 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          className="rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-md"
+          className="rounded-3xl border border-stone-200/80 bg-white/95 p-4 shadow-md"
         >
-          <h3 className="mb-3 text-sm font-extrabold text-stone-900">
+          <h3 className="mb-2.5 text-xs font-extrabold text-stone-900 sm:text-sm">
             本題得分與目前排名
           </h3>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

@@ -20,7 +20,14 @@ export interface QuizSettings {
   bankName?: string;
   questionCount: number;
   timeLimitSec: number;
-  questions: QuizQuestion[];
+  /** Compact ID list for built-in/mixed banks so question text is never sent over RTDB */
+  questionIds?: string[];
+  /** Version counter for custom quiz stored in separate roomQuizzes/{code} node */
+  customVersion?: number;
+  /** Total available questions in the selected bank */
+  totalAvailable?: number;
+  /** Legacy fallback if an older room stored questions inline */
+  questions?: QuizQuestion[];
   autoRevealWhenAllAnswered: boolean;
 }
 
@@ -38,8 +45,6 @@ export interface QuizRoundResultItem {
   isCorrect: boolean;
   elapsedMs: number | null;
   pointsEarned: number;
-  newScore: number;
-  newStreak: number;
 }
 
 export interface QuizGameState {
@@ -48,7 +53,10 @@ export interface QuizGameState {
   totalRounds: number;
   timeLimitSec: number;
   roundStartedAt: number;
-  currentQuestion: QuizQuestion;
+  /** Compact ID reference for built-in or custom question */
+  questionId?: string;
+  /** Legacy / fallback inline question if custom lookup misses */
+  currentQuestion?: QuizQuestion | null;
   lastRoundResults: QuizRoundResultItem[] | null;
   lastCorrectIndex: number | null;
 }

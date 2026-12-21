@@ -2,6 +2,17 @@ export type TransportMode = 'firebase' | 'local';
 
 export type RoomStatus = 'waiting' | 'playing' | 'finished';
 
+export type RoomPropId = 'water' | 'arcade' | 'coffee' | 'jukebox';
+
+export interface PlayerLobbyPose {
+  x: number;
+  y: number;
+  c?: number | null; // synced chair index
+  pr?: RoomPropId | null; // synced interactive prop id
+  em?: string | null; // synced interaction emote
+  t: number; // timestamp
+}
+
 export interface FirebaseClientConfig {
   apiKey: string;
   authDomain: string;
@@ -25,6 +36,7 @@ export interface PlayerState extends PlayerProfile {
   online: boolean;
   ready: boolean;
   joinedAt: number;
+  pos?: PlayerLobbyPose | null;
   // Game-specific stats (kept compact for RTDB free tier)
   correctCount: number;
   streak: number;
@@ -78,6 +90,7 @@ export interface RoomAdapter {
     code: string,
     onUpdate: (room: RoomData | null) => void
   ): () => void;
+  patchRoom(code: string, updates: Record<string, unknown>): Promise<void>;
   updateMeta(code: string, patch: Partial<RoomMeta>): Promise<void>;
   updateSettings(code: string, settings: Record<string, unknown>): Promise<void>;
   updatePlayer(
@@ -95,5 +108,7 @@ export interface RoomAdapter {
     payload: Record<string, unknown>
   ): Promise<void>;
   clearActions(code: string, bucket?: string): Promise<void>;
+  saveCustomQuiz(code: string, questions: unknown[]): Promise<void>;
+  loadCustomQuiz<T = unknown>(code: string): Promise<T[] | null>;
   getServerNow(): number;
 }
