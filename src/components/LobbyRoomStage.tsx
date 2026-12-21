@@ -18,6 +18,7 @@ import type {
 } from '../platform/types';
 import { formatScore, sfx } from '../platform/utils';
 import { CrewmateBody } from './CrewmateAvatar';
+import { SpaceViewport } from './SpaceViewport';
 
 export type StageMode = 'waiting' | 'picking' | 'question' | 'reveal';
 
@@ -37,6 +38,8 @@ interface LobbyRoomStageProps {
   wardrobeLockOwner?: PlayerState | null;
   /** Called when local player clicks the wardrobe prop */
   onWardrobeClick?: (prop: RoomPropDef) => void;
+  /** Called when local player clicks the arcade machine (opens game settings) */
+  onArcadeClick?: (prop: RoomPropDef) => void;
   // Game-in-progress props
   pickerId?: string | null;
   totalGuessers?: number;
@@ -93,6 +96,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   onMovePose,
   wardrobeLockOwner = null,
   onWardrobeClick,
+  onArcadeClick,
   pickerId = null,
   totalGuessers,
   answeredPlayerIds = [],
@@ -378,7 +382,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
   const interactSelfWithProp = (prop: RoomPropDef, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!isWaiting || isCurrentLockedReady || hostStarting) return;
+    if (!isWaiting || hostStarting) return;
+    if (prop.id === 'arcade') {
+      onArcadeClick?.(prop);
+      return;
+    }
+    if (isCurrentLockedReady) return;
     if (prop.id === 'wardrobe') {
       onWardrobeClick?.(prop);
       return;
@@ -421,8 +430,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             <span className="hidden items-center gap-1 text-[11px] font-medium text-stone-400 sm:inline-flex">
               <MousePointerClick className="h-3 w-3" />
               {isCurrentLockedReady
-                ? '已準備入座，取消準備可自由走動或使用衣櫥'
-                : '點「衣櫥」換顏色/頭飾、點「點唱機」熱舞！'}
+                ? '已準備入座（仍可點「遊戲機」查看設定）'
+                : '點「衣櫥」換裝、「遊戲機」設定、「咖啡吧」發光、「點唱機」熱舞！'}
             </span>
             {canAddBot && onAddBot && players.length < maxPlayers && (
               <button
@@ -444,7 +453,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         className={`relative isolate z-0 w-full overflow-hidden rounded-3xl border-2 border-stone-800/15 bg-[#f7efe6] shadow-lg shadow-stone-900/5 select-none ${
           isPlayingStage
             ? 'h-[46dvh] min-h-[300px] max-h-[420px] sm:h-[400px] sm:max-h-none'
-            : 'min-h-[360px] aspect-[4/3] cursor-pointer sm:min-h-[460px] sm:aspect-[16/10]'
+            : 'min-h-[370px] aspect-[4/3] cursor-pointer sm:min-h-[500px] sm:aspect-[16/10]'
         }`}
         style={{
           backgroundImage:
@@ -452,16 +461,16 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           backgroundSize: '34px 34px',
         }}
       >
-        {/* Top Back Wall */}
+        {/* Top Back Wall with Scenic Space Viewports */}
         <div
           className={`pointer-events-none absolute inset-x-0 top-0 border-b-4 border-[#d6c2ae] bg-gradient-to-b from-[#3b3348] via-[#4a405a] to-[#584c6b] ${
-            isPlayingStage ? 'h-[13%]' : 'h-[16%]'
+            isPlayingStage ? 'h-[13.5%]' : 'h-[16.5%]'
           }`}
           style={{ zIndex: 2 }}
         >
-          <div className="flex h-full items-center justify-between px-5 sm:px-9">
-            <div className="h-4 w-12 rounded-md border border-[#7b6e91] bg-gradient-to-b from-sky-200/30 to-indigo-300/20 sm:h-6 sm:w-16" />
-            <div className="rounded-lg border border-amber-300/40 bg-stone-900/70 px-2.5 py-0.5 text-center shadow-sm backdrop-blur-xs">
+          <div className="flex h-full items-center justify-between px-3 sm:px-7">
+            <SpaceViewport side="left" />
+            <div className="rounded-lg border border-amber-300/40 bg-stone-900/75 px-2.5 py-0.5 text-center shadow-sm backdrop-blur-xs">
               <span className="font-mono text-[9px] font-black tracking-[0.2em] text-amber-300 sm:text-[11px]">
                 {isPlayingStage
                   ? tableTheme === 'turntable'
@@ -476,7 +485,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                   : `ROOM ${roomCode}`}
               </span>
             </div>
-            <div className="h-4 w-12 rounded-md border border-[#7b6e91] bg-gradient-to-b from-sky-200/30 to-indigo-300/20 sm:h-6 sm:w-16" />
+            <SpaceViewport side="right" />
           </div>
           <div className="absolute inset-x-0 bottom-0 h-1 bg-[#ead9c8]" />
         </div>
@@ -496,20 +505,29 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               Boolean(
                 wardrobeLockOwner && wardrobeLockOwner.id !== currentUserId
               );
+            const disableProp =
+              hostStarting ||
+              (prop.id !== 'arcade' && isCurrentLockedReady);
             return (
               <button
                 key={prop.id}
                 type="button"
-                disabled={isCurrentLockedReady || hostStarting}
+                disabled={disableProp}
                 onClick={(e) => interactSelfWithProp(prop, e)}
                 title={
                   prop.id === 'wardrobe'
                     ? isWardrobeBusyByOther
                       ? `${wardrobeLockOwner?.name} 正在使用衣櫥`
                       : '點擊開啟衣櫥更換顏色與頭飾'
-                    : prop.id === 'jukebox'
-                      ? '點擊前往點唱機跟著音樂熱舞！'
-                      : `點擊前往「${prop.label}」互動`
+                    : prop.id === 'arcade'
+                      ? currentUserId === hostId
+                        ? '點擊開啟遊戲設定（房主可調整）'
+                        : '點擊觀看遊戲設定'
+                      : prop.id === 'jukebox'
+                        ? '點擊前往點唱機跟著音樂熱舞！'
+                        : prop.id === 'coffee'
+                          ? '點擊前往咖啡吧發光 5 秒！'
+                          : `點擊前往「${prop.label}」互動`
                 }
                 style={{ left: `${prop.x}%`, top: `${prop.y}%`, zIndex: 12 }}
                 className={`group absolute -translate-x-1/2 -translate-y-1/2 transition hover:scale-105 disabled:cursor-default ${
@@ -562,7 +580,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
                 {prop.id === 'arcade' && (
                   <div className="relative flex flex-col items-center">
-                    <div className="flex h-12 w-9 flex-col items-center rounded-t-lg rounded-b-md border-2 border-indigo-950 bg-gradient-to-b from-indigo-600 via-purple-700 to-indigo-900 p-1 shadow-md sm:h-14 sm:w-11">
+                    <div
+                      className={`relative flex h-12 w-9 flex-col items-center rounded-t-lg rounded-b-md border-2 bg-gradient-to-b from-indigo-600 via-purple-700 to-indigo-900 p-1 shadow-md sm:h-14 sm:w-11 ${
+                        isActive
+                          ? 'border-cyan-300 ring-2 ring-cyan-300/75'
+                          : 'border-indigo-950 group-hover:border-cyan-300'
+                      }`}
+                    >
                       <div className="h-1.5 w-full rounded-xs bg-gradient-to-r from-amber-300 via-rose-400 to-cyan-300" />
                       <motion.div
                         animate={
@@ -586,9 +610,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                           <span className="h-1 w-1 rounded-full bg-emerald-400" />
                         </div>
                       </div>
+                      <span className="pointer-events-none absolute -left-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-indigo-600 text-[8px] shadow-xs sm:h-4.5 sm:w-4.5 sm:text-[9px]">
+                        ⚙️
+                      </span>
                     </div>
-                    <span className="mt-0.5 rounded bg-white/85 px-1 text-[8px] font-extrabold text-stone-600 shadow-2xs sm:text-[9px]">
-                      遊戲機
+                    <span className="mt-0.5 rounded bg-white/90 px-1.5 text-[8px] font-extrabold text-stone-700 shadow-2xs sm:text-[9px]">
+                      遊戲設定
                     </span>
                   </div>
                 )}
