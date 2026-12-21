@@ -3,15 +3,17 @@ import { Database, Laptop } from 'lucide-react';
 import { LobbyView } from './components/LobbyView';
 import { WaitingRoomView } from './components/WaitingRoomView';
 import {
-  buildBankQuestions,
+  buildBankQuestionIds,
+  CUSTOM_BANK_ID,
   DEFAULT_BANK_ID,
   getBankById,
 } from './games/quick-quiz/questionBanks';
 import { QuickQuizView } from './games/quick-quiz/QuickQuizView';
-import type { QuizSettings } from './games/quick-quiz/types';
+import type { QuizQuestion, QuizSettings } from './games/quick-quiz/types';
 import { getRoomAdapter } from './platform/roomService';
 import type { RoomAdapter, RoomData } from './platform/types';
 import { loadSavedProfile, saveProfile } from './platform/utils';
+import { APP_VERSION } from './platform/version';
 
 function readRoomCodeFromUrl(): string {
   if (typeof window === 'undefined') return '';
@@ -51,6 +53,9 @@ export function App() {
   const [inviteCode, setInviteCode] = useState<string>(() => readRoomCodeFromUrl());
   const [roomCode, setRoomCode] = useState<string | null>(null);
   const [room, setRoom] = useState<RoomData | null>(null);
+  const [customQuestions, setCustomQuestions] = useState<QuizQuestion[] | null>(
+    null
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -63,12 +68,14 @@ export function App() {
   useEffect(() => {
     if (!roomCode) {
       setRoom(null);
+      setCustomQuestions(null);
       return;
     }
     const unsub = adapter.subscribeRoom(roomCode, (nextRoom) => {
       if (!nextRoom) {
         setRoom(null);
         setRoomCode(null);
+        setCustomQuestions(null);
         syncRoomCodeToUrl(null);
         setError('房間已關閉');
         return;
@@ -77,6 +84,26 @@ export function App() {
     });
     return () => unsub();
   }, [adapter, roomCode]);
+
+  // Fetch custom quiz out-of-band (one-time get) only when custom bank is active or updated
+  const roomSettings = room?.meta.settings as unknown as
+    | QuizSettings
+    | undefined;
+  const customBankActive = roomSettings?.bankId === CUSTOM_BANK_ID;
+  const customVersion = roomSettings?.customVersion ?? 0;
+
+  useEffect(() => {
+    if (!roomCode || !customBankActive) return;
+    let cancelled = false;
+    void adapter.loadCustomQuiz<QuizQuestion>(roomCode).then((loaded) => {
+      if (!cancelled && loaded && loaded.length > 0) {
+        setCustomQuestions(loaded);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [adapter, roomCode, customBankActive, customVersion]);
 
   const handleCreateRoom = async (gameId: string, maxPlayers: number) => {
     setError('');
@@ -90,13 +117,15 @@ export function App() {
       });
       setCurrentUserId(user.id);
       const bank = getBankById(DEFAULT_BANK_ID);
-      const questions = buildBankQuestions(DEFAULT_BANK_ID);
+      const questionIds = buildBankQuestionIds(DEFAULT_BANK_ID);
+      // Only compact IDs are stored in RTDB — zero built-in question text synced!
       const defaultSettings: QuizSettings = {
         bankId: bank.id,
         bankName: bank.name,
-        questionCount: Math.min(10, questions.length),
+        questionCount: Math.min(10, questionIds.length),
+        totalAvailable: questionIds.length,
         timeLimitSec: 30,
-        questions,
+        questionIds,
         autoRevealWhenAllAnswered: true,
       };
       const created = await adapter.createRoom(
@@ -107,6 +136,7 @@ export function App() {
       );
       setRoom(created);
       setRoomCode(created.meta.code);
+      setCustomQuestions(null);
       setInviteCode('');
       syncRoomCodeToUrl(created.meta.code);
     } catch (err) {
@@ -150,6 +180,7 @@ export function App() {
     }
     setRoomCode(null);
     setRoom(null);
+    setCustomQuestions(null);
     setInviteCode('');
     syncRoomCodeToUrl(null);
   };
@@ -169,7 +200,7 @@ export function App() {
           <span>遊戲大廳</span>
         </button>
 
-        {/* Simple read-only connection status indicator */}
+        {/* Simple read-only connection status + version indicator */}
         <div
           className={`inline-flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold shadow-sm ring-1 backdrop-blur ${
             adapter.mode === 'firebase'
@@ -189,6 +220,9 @@ export function App() {
           )}
           <span>
             {adapter.mode === 'firebase' ? 'Firebase 已連線' : '本機模式'}
+          </span>
+          <span className="ml-0.5 rounded-md bg-black/5 px-1.5 py-0.5 font-mono text-[10px] font-bold opacity-80">
+            {APP_VERSION}
           </span>
         </div>
       </header>
@@ -224,6 +258,8 @@ export function App() {
             currentUserId={currentUserId}
             currentAvatar={avatar}
             currentColor={color}
+            customQuestions={customQuestions}
+            onCustomQuestionsLoaded={setCustomQuestions}
             onAvatarChange={setAvatar}
             onColorChange={setColor}
             adapter={adapter}
@@ -233,6 +269,7 @@ export function App() {
           <QuickQuizView
             room={room}
             currentUserId={currentUserId}
+            customQuestions={customQuestions}
             adapter={adapter}
             onBackToLobby={() => void handleLeaveRoom()}
           />

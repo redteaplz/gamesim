@@ -18,15 +18,15 @@ import {
   Users,
 } from 'lucide-react';
 import {
-  buildBankQuestions,
+  buildBankQuestionIds,
   CUSTOM_BANK_ID,
   DEFAULT_BANK_ID,
   getAllQuestionBanks,
   getBankById,
   loadCustomQuestions,
   MIXED_BANK_ID,
+  resolveQuestionsFromSettings,
   saveCustomQuestions,
-  shuffleQuestions,
 } from '../games/quick-quiz/questionBanks';
 import { QuestionEditorModal } from '../games/quick-quiz/QuestionEditorModal';
 import type {
@@ -35,7 +35,12 @@ import type {
   QuizSettings,
 } from '../games/quick-quiz/types';
 import { getGameMeta } from '../platform/gameRegistry';
-import type { RoomAdapter, RoomData } from '../platform/types';
+import { pickSeatForPlayer, randomFloorSpot } from '../platform/roomGeometry';
+import type {
+  PlayerLobbyPose,
+  RoomAdapter,
+  RoomData,
+} from '../platform/types';
 import {
   AVATAR_OPTIONS,
   generateId,
@@ -50,6 +55,8 @@ interface WaitingRoomViewProps {
   currentUserId: string;
   currentAvatar: string;
   currentColor: string;
+  customQuestions: QuizQuestion[] | null;
+  onCustomQuestionsLoaded: (questions: QuizQuestion[] | null) => void;
   onAvatarChange: (avatar: string) => void;
   onColorChange: (color: string) => void;
   adapter: RoomAdapter;
@@ -83,6 +90,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   currentUserId,
   currentAvatar,
   currentColor,
+  customQuestions,
+  onCustomQuestionsLoaded,
   onAvatarChange,
   onColorChange,
   adapter,
@@ -91,9 +100,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const isHost = room.meta.hostId === currentUserId;
   const gameMeta = getGameMeta(room.meta.gameId);
   const maxPlayers = room.meta.maxPlayers || 8;
-  const players = Object.values(room.players || {}).sort(
-    (a, b) => a.joinedAt - b.joinedAt
-  );
+  const players = Object.values(room.players || {}).sort((a, b) => {
+    if (a.joinedAt !== b.joinedAt) return a.joinedAt - b.joinedAt;
+    return a.id.localeCompare(b.id);
+  });
   const me = room.players?.[currentUserId];
   const myAvatar = me?.avatar || currentAvatar;
   const myColor = me?.color || currentColor;
@@ -125,6 +135,17 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const activeBankId = settings.bankId || DEFAULT_BANK_ID;
   const activeBank = getBankById(activeBankId);
   const activeBankLabel = settings.bankName || activeBank.name;
+
+  const resolvedQuestions = useMemo(
+    () => resolveQuestionsFromSettings(settings, customQuestions),
+    [settings, customQuestions]
+  );
+
+  const maxQuestionCount =
+    settings.totalAvailable ||
+    settings.questionIds?.length ||
+    resolvedQuestions.length ||
+    10;
 
   const copyText = async (text: string) => {
     try {
@@ -190,14 +211,34 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     await adapter.updatePlayer(room.meta.code, currentUserId, { color: colorId });
   };
 
+  const handleMovePose = (pose: PlayerLobbyPose) => {
+    void adapter.updatePlayer(room.meta.code, currentUserId, { pos: pose });
+  };
+
   const handleToggleReady = async () => {
     if (isHost) return;
     const nextReady = !myReady;
-    if (nextReady) sfx.ready();
-    else sfx.click();
-    await adapter.updatePlayer(room.meta.code, currentUserId, {
-      ready: nextReady,
-    });
+    if (nextReady) {
+      sfx.ready();
+      // Pick a synced seat so ALL players see the exact same chair occupied
+      const seat = pickSeatForPlayer(currentUserId, players, maxPlayers);
+      await adapter.updatePlayer(room.meta.code, currentUserId, {
+        ready: true,
+        pos: {
+          x: seat.x,
+          y: Math.round((seat.y - 1.5) * 10) / 10,
+          c: seat.id,
+          pr: null,
+          em: null,
+          t: adapter.getServerNow(),
+        },
+      });
+    } else {
+      sfx.click();
+      await adapter.updatePlayer(room.meta.code, currentUserId, {
+        ready: false,
+      });
+    }
   };
 
   const handleUpdateSettings = async (patch: Partial<QuizSettings>) => {
@@ -206,6 +247,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       ...settings,
       ...patch,
     };
+    // Ensure legacy inline questions array is not kept in RTDB
+    delete next.questions;
     await adapter.updateSettings(
       room.meta.code,
       next as unknown as Record<string, unknown>
@@ -221,32 +264,41 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         setEditorOpen(true);
         return;
       }
+      await adapter.saveCustomQuiz(room.meta.code, savedCustom);
+      onCustomQuestionsLoaded(savedCustom);
       await handleUpdateSettings({
         bankId: CUSTOM_BANK_ID,
         bankName: '自訂題庫',
-        questions: savedCustom,
+        questionIds: savedCustom.map((q) => q.id),
+        totalAvailable: savedCustom.length,
+        customVersion: Date.now(),
         questionCount: Math.min(10, savedCustom.length),
       });
       return;
     }
 
     const bank = getBankById(bankId);
-    const nextQuestions = buildBankQuestions(bankId);
+    const nextIds = buildBankQuestionIds(bankId, bankId === MIXED_BANK_ID);
     await handleUpdateSettings({
       bankId,
       bankName: bank.name,
-      questions: nextQuestions,
-      questionCount: Math.min(10, nextQuestions.length),
+      questionIds: nextIds,
+      totalAvailable: nextIds.length,
+      questionCount: Math.min(10, nextIds.length),
     });
   };
 
   const handleSaveQuestions = async (questions: QuizQuestion[]) => {
     saveCustomQuestions(questions);
     setCustomVersion((v) => v + 1);
+    onCustomQuestionsLoaded(questions);
+    await adapter.saveCustomQuiz(room.meta.code, questions);
     await handleUpdateSettings({
       bankId: CUSTOM_BANK_ID,
       bankName: '自訂題庫',
-      questions,
+      questionIds: questions.map((q) => q.id),
+      totalAvailable: questions.length,
+      customVersion: Date.now(),
       questionCount:
         Math.min(settings.questionCount || 10, questions.length) ||
         questions.length,
@@ -266,8 +318,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       SUIT_COLOR_OPTIONS[Math.floor(Math.random() * SUIT_COLOR_OPTIONS.length)]
         .id;
     const botId = generateId('bot');
+    const spawn = randomFloorSpot();
+    const now = adapter.getServerNow();
 
-    await adapter.addBotPlayer(room.meta.code, {
+    const botState = {
       id: botId,
       name: pickName,
       avatar,
@@ -276,55 +330,73 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       score: 0,
       online: true,
       ready: false,
-      joinedAt: adapter.getServerNow(),
+      joinedAt: now,
+      pos: { x: spawn.x, y: spawn.y, c: null, pr: null, em: null, t: now },
       correctCount: 0,
       streak: 0,
       maxStreak: 0,
       totalResponseMs: 0,
-    });
+    };
 
-    // Let bot drop in and bounce clearly before walking over to sit ready
+    await adapter.addBotPlayer(room.meta.code, botState);
+
+    // Let bot drop in and bounce, then walk to a synced free seat and mark Ready
     window.setTimeout(() => {
-      void adapter.updatePlayer(room.meta.code, botId, { ready: true });
-    }, 1850);
+      const seat = pickSeatForPlayer(
+        botId,
+        [...players, botState],
+        maxPlayers
+      );
+      void adapter.updatePlayer(room.meta.code, botId, {
+        ready: true,
+        pos: {
+          x: seat.x,
+          y: Math.round((seat.y - 1.5) * 10) / 10,
+          c: seat.id,
+          pr: null,
+          em: null,
+          t: adapter.getServerNow(),
+        },
+      });
+    }, 1600);
   };
 
   const handleStartGame = async () => {
     if (!isHost || !allOthersReady || hostStarting) return;
-    const baseQuestions = settings.questions || [];
-    if (baseQuestions.length === 0) return;
+    if (resolvedQuestions.length === 0) return;
 
     sfx.submit();
     setHostStarting(true);
 
-    // Wait briefly for the host's sit-down animation in the lobby stage
+    // Sync host sitting down on a free chair so ALL players see the host sit in that exact seat
+    const hostSeat = pickSeatForPlayer(currentUserId, players, maxPlayers);
+    await adapter.updatePlayer(room.meta.code, currentUserId, {
+      pos: {
+        x: hostSeat.x,
+        y: Math.round((hostSeat.y - 1.5) * 10) / 10,
+        c: hostSeat.id,
+        pr: null,
+        em: '開始囉！🚀',
+        t: adapter.getServerNow(),
+      },
+    });
+
+    // Let everyone enjoy the host's sit-down animation before starting round 1
     await new Promise((resolve) => window.setTimeout(resolve, 720));
 
-    const orderedQuestions =
-      activeBankId === MIXED_BANK_ID
-        ? shuffleQuestions(baseQuestions)
-        : baseQuestions;
-    const totalRounds = Math.min(
-      settings.questionCount || 10,
-      orderedQuestions.length
-    );
-
+    let orderedIds: string[];
     if (activeBankId === MIXED_BANK_ID) {
-      await handleUpdateSettings({ questions: orderedQuestions });
+      orderedIds = buildBankQuestionIds(MIXED_BANK_ID, true);
+    } else if (settings.questionIds && settings.questionIds.length > 0) {
+      orderedIds = settings.questionIds;
+    } else {
+      orderedIds = resolvedQuestions.map((q) => q.id);
     }
 
-    await Promise.all(
-      players.map((p) =>
-        adapter.updatePlayer(room.meta.code, p.id, {
-          score: 0,
-          correctCount: 0,
-          streak: 0,
-          maxStreak: 0,
-          totalResponseMs: 0,
-        })
-      )
+    const totalRounds = Math.min(
+      settings.questionCount || 10,
+      orderedIds.length
     );
-    await adapter.clearActions(room.meta.code);
 
     const startState: QuizGameState = {
       phase: 'question',
@@ -332,19 +404,29 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       totalRounds,
       timeLimitSec: settings.timeLimitSec || 30,
       roundStartedAt: adapter.getServerNow(),
-      currentQuestion: orderedQuestions[0],
+      questionId: orderedIds[0],
       lastRoundResults: null,
       lastCorrectIndex: null,
     };
-    await adapter.updateMeta(room.meta.code, { status: 'playing' });
-    await adapter.setGameState(
-      room.meta.code,
-      startState as unknown as Record<string, unknown>
-    );
+
+    // Single atomic multi-path write: reset scores + clear actions + set playing status + round 1 state
+    const updates: Record<string, unknown> = {
+      'meta/status': 'playing',
+      'meta/settings/questionIds': orderedIds,
+      actions: null,
+      state: startState,
+    };
+    for (const p of players) {
+      updates[`players/${p.id}/score`] = 0;
+      updates[`players/${p.id}/correctCount`] = 0;
+      updates[`players/${p.id}/streak`] = 0;
+      updates[`players/${p.id}/maxStreak`] = 0;
+      updates[`players/${p.id}/totalResponseMs`] = 0;
+    }
+
+    await adapter.patchRoom(room.meta.code, updates);
     setHostStarting(false);
   };
-
-  const maxQuestionCount = settings.questions?.length || 10;
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-5 pb-10">
@@ -432,7 +514,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       </motion.div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Main Visual Room Stage + Avatar/Color Customization + Compact Roster */}
+        {/* Main Visual Room Stage + Appearance Picker + Compact Roster */}
         <div className="space-y-4 lg:col-span-7 xl:col-span-8">
           <LobbyRoomStage
             roomCode={room.meta.code}
@@ -444,6 +526,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             hostStarting={hostStarting}
             canAddBot={isHost && adapter.mode === 'local'}
             onAddBot={() => void handleAddBot()}
+            onMovePose={handleMovePose}
           />
 
           {/* In-Room Appearance Picker: Color + Avatar */}
@@ -716,7 +799,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                 className="flex w-full items-center justify-center gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-2.5 text-xs font-extrabold text-stone-800 transition hover:border-rose-300 hover:bg-rose-50/50"
               >
                 <Edit3 className="h-3.5 w-3.5 text-rose-500" />
-                自訂 / 編輯目前題庫（{settings.questions?.length || 0} 題）
+                自訂 / 編輯目前題庫（{maxQuestionCount} 題）
               </button>
             )}
           </div>
@@ -760,7 +843,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
               <p className="text-center text-[11px] font-semibold text-stone-400">
                 {myReady
                   ? '已坐好等待房主開始遊戲'
-                  : '按下後角色會自動坐到椅子上並顯示 READY'}
+                  : '按下後角色會自動坐到椅子上並同步顯示 READY'}
               </p>
             </div>
           )}
@@ -770,7 +853,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       <QuestionEditorModal
         open={editorOpen}
         bankName={activeBankLabel}
-        questions={settings.questions || []}
+        questions={resolvedQuestions}
         onClose={() => setEditorOpen(false)}
         onSave={(qs) => void handleSaveQuestions(qs)}
       />

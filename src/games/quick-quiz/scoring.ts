@@ -60,8 +60,6 @@ export function evaluateRound(
       isCorrect,
       elapsedMs,
       pointsEarned,
-      newScore,
-      newStreak,
     });
 
     playerPatches[player.id] = {

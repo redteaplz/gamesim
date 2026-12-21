@@ -1,0 +1,232 @@
+import type { PlayerState, RoomPropId } from './types';
+
+export interface ChairDef {
+  id: number;
+  x: number; // %
+  y: number; // %
+}
+
+export interface RoomPropDef {
+  id: RoomPropId;
+  label: string;
+  x: number;
+  y: number;
+  standX: number;
+  standY: number;
+  facing: 'left' | 'right';
+  emotes: string[];
+}
+
+export const ROOM_PROPS: RoomPropDef[] = [
+  {
+    id: 'water',
+    label: '飲水機',
+    x: 10,
+    y: 28,
+    standX: 18,
+    standY: 32,
+    facing: 'left',
+    emotes: ['💧 咕嚕咕嚕～', '🥤 喝口水！', '💦 清涼解渴'],
+  },
+  {
+    id: 'arcade',
+    label: '街機遊戲機',
+    x: 90,
+    y: 28,
+    standX: 82,
+    standY: 32,
+    facing: 'right',
+    emotes: ['🕹️ 破紀錄啦！', '⚡ 連擊 Combo!', '🎮 再玩一局！'],
+  },
+  {
+    id: 'coffee',
+    label: '零食咖啡吧',
+    x: 10,
+    y: 81,
+    standX: 18.5,
+    standY: 81,
+    facing: 'left',
+    emotes: ['☕ 提神一下！', '🍩 偷吃甜甜圈', '🍿 好香喔～'],
+  },
+  {
+    id: 'jukebox',
+    label: '復古點唱機',
+    x: 90,
+    y: 81,
+    standX: 81.5,
+    standY: 81,
+    facing: 'right',
+    emotes: ['🎵 換首歌！', '🎶 搖起來～', '💃 跟著節奏！'],
+  },
+];
+
+export function generateChairs(count: number, compact = false): ChairDef[] {
+  const clamped = Math.min(16, Math.max(2, Math.round(count || 8)));
+  const cx = 50;
+  const cy = compact ? 54 : 55;
+  const rx = compact ? 31 : 27.5;
+  const ry = compact ? 29.5 : 24.5;
+
+  if (clamped === 2) {
+    return [
+      { id: 0, x: cx - rx, y: cy },
+      { id: 1, x: cx + rx, y: cy },
+    ];
+  }
+
+  const chairs: ChairDef[] = [];
+  for (let i = 0; i < clamped; i++) {
+    const theta = -Math.PI / 2 + (2 * Math.PI * i) / clamped;
+    chairs.push({
+      id: i,
+      x: Math.round((cx + Math.cos(theta) * rx) * 10) / 10,
+      y: Math.round((cy + Math.sin(theta) * ry) * 10) / 10,
+    });
+  }
+  return chairs;
+}
+
+export function isInsideTable(x: number, y: number): boolean {
+  const dx = (x - 50) / 25.5;
+  const dy = (y - 55) / 21.5;
+  return dx * dx + dy * dy < 1;
+}
+
+export function isInsideCornerProp(x: number, y: number): boolean {
+  return ROOM_PROPS.some((p) => Math.hypot(x - p.x, y - p.y) < 10);
+}
+
+export function pushOutsideObstacles(
+  x: number,
+  y: number
+): { x: number; y: number } {
+  let nx = Math.min(91, Math.max(9, x));
+  let ny = Math.min(87, Math.max(24, y));
+  if (isInsideTable(nx, ny)) {
+    const angle = Math.atan2((ny - 55) / 21.5, (nx - 50) / 25.5);
+    nx = Math.min(91, Math.max(9, 50 + Math.cos(angle) * 29));
+    ny = Math.min(87, Math.max(24, 55 + Math.sin(angle) * 24.5));
+  }
+  return {
+    x: Math.round(nx * 10) / 10,
+    y: Math.round(ny * 10) / 10,
+  };
+}
+
+export function randomFloorSpot(): { x: number; y: number } {
+  for (let i = 0; i < 30; i++) {
+    const x = 14 + Math.random() * 72;
+    const y = 26 + Math.random() * 58;
+    if (!isInsideTable(x, y) && !isInsideCornerProp(x, y)) {
+      return {
+        x: Math.round(x * 10) / 10,
+        y: Math.round(y * 10) / 10,
+      };
+    }
+  }
+  return { x: 24, y: 78 };
+}
+
+export function distance2D(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  return Math.hypot(bx - ax, by - ay);
+}
+
+/**
+ * Deterministic chair assignment so EVERY client sees the exact same seating order:
+ * 1. Players sorted deterministically by (joinedAt, id) claim their synced `pos.c` if valid & free.
+ * 2. Any remaining player (or rare simultaneous conflict) deterministically gets the lowest free chair ID.
+ */
+export function resolveSeatAssignments(
+  players: PlayerState[],
+  maxPlayers: number
+): Map<string, number> {
+  const seatCount = Math.min(16, Math.max(2, Math.round(maxPlayers || 8)));
+  const sorted = [...players].sort((a, b) => {
+    if (a.joinedAt !== b.joinedAt) return a.joinedAt - b.joinedAt;
+    return a.id.localeCompare(b.id);
+  });
+
+  const seatMap = new Map<string, number>();
+  const used = new Set<number>();
+
+  // First pass: honor synced chair choices
+  for (const p of sorted) {
+    const preferred = p.pos?.c;
+    if (
+      typeof preferred === 'number' &&
+      preferred >= 0 &&
+      preferred < seatCount &&
+      !used.has(preferred)
+    ) {
+      seatMap.set(p.id, preferred);
+      used.add(preferred);
+    }
+  }
+
+  // Second pass: deterministically assign free chairs to anyone not yet seated
+  for (const p of sorted) {
+    if (seatMap.has(p.id)) continue;
+    for (let i = 0; i < seatCount; i++) {
+      if (!used.has(i)) {
+        seatMap.set(p.id, i);
+        used.add(i);
+        break;
+      }
+    }
+  }
+
+  return seatMap;
+}
+
+/**
+ * Pick an unoccupied chair for a player who is sitting down (e.g. clicking Ready or Host starting).
+ */
+export function pickSeatForPlayer(
+  playerId: string,
+  players: PlayerState[],
+  maxPlayers: number
+): ChairDef {
+  const chairs = generateChairs(maxPlayers, false);
+  const me = players.find((p) => p.id === playerId);
+  const occupiedByOthers = new Set<number>();
+
+  for (const p of players) {
+    if (p.id === playerId) continue;
+    const c = p.pos?.c;
+    if (typeof c === 'number' && c >= 0 && c < chairs.length) {
+      occupiedByOthers.add(c);
+    }
+  }
+
+  // Keep current chair if already seated and nobody else took it
+  const currentChair = me?.pos?.c;
+  if (
+    typeof currentChair === 'number' &&
+    currentChair >= 0 &&
+    currentChair < chairs.length &&
+    !occupiedByOthers.has(currentChair)
+  ) {
+    return chairs[currentChair];
+  }
+
+  // Otherwise pick the nearest free chair
+  const fromX = me?.pos?.x ?? 50;
+  const fromY = me?.pos?.y ?? 55;
+  let best: ChairDef | null = null;
+  let bestDist = Infinity;
+  for (const c of chairs) {
+    if (occupiedByOthers.has(c.id)) continue;
+    const d = distance2D(fromX, fromY, c.x, c.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = c;
+    }
+  }
+
+  return best || chairs[0];
+}

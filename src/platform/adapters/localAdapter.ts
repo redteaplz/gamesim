@@ -1,3 +1,4 @@
+import { randomFloorSpot } from '../roomGeometry';
 import type {
   PlayerProfile,
   PlayerState,
@@ -8,8 +9,32 @@ import type {
 import { generateId, generateRoomCode } from '../utils';
 
 const ROOMS_PREFIX = 'partyhub_room_v1_';
+const QUIZZES_PREFIX = 'partyhub_quiz_v1_';
 const USER_KEY = 'partyhub_local_user_id_v1';
 const CHANNEL_NAME = 'partyhub_realtime_v1';
+
+function applyPathPatch(root: Record<string, unknown>, path: string, value: unknown) {
+  const parts = path.split('/').filter(Boolean);
+  if (parts.length === 0) return;
+
+  let cursor: Record<string, unknown> = root;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const key = parts[i];
+    const next = cursor[key];
+    if (!next || typeof next !== 'object' || Array.isArray(next)) {
+      if (value === null || value === undefined) return;
+      cursor[key] = {};
+    }
+    cursor = cursor[key] as Record<string, unknown>;
+  }
+
+  const last = parts[parts.length - 1];
+  if (value === null || value === undefined) {
+    delete cursor[last];
+  } else {
+    cursor[last] = value;
+  }
+}
 
 export class LocalRoomAdapter implements RoomAdapter {
   readonly mode = 'local' as const;
@@ -45,6 +70,10 @@ export class LocalRoomAdapter implements RoomAdapter {
     return `${ROOMS_PREFIX}${code.toUpperCase()}`;
   }
 
+  private getQuizKey(code: string): string {
+    return `${QUIZZES_PREFIX}${code.toUpperCase()}`;
+  }
+
   private readRoom(code: string): RoomData | null {
     try {
       const raw = localStorage.getItem(this.getRoomKey(code));
@@ -60,6 +89,7 @@ export class LocalRoomAdapter implements RoomAdapter {
     try {
       if (!room) {
         localStorage.removeItem(this.getRoomKey(upper));
+        localStorage.removeItem(this.getQuizKey(upper));
       } else {
         localStorage.setItem(this.getRoomKey(upper), JSON.stringify(room));
       }
@@ -121,12 +151,14 @@ export class LocalRoomAdapter implements RoomAdapter {
 
     const clampedMax = Math.min(16, Math.max(2, Math.round(maxPlayers)));
     const now = this.getServerNow();
+    const spawn = randomFloorSpot();
     const player: PlayerState = {
       ...user,
       score: 0,
       online: true,
       ready: true,
       joinedAt: now,
+      pos: { x: spawn.x, y: spawn.y, c: null, pr: null, em: null, t: now },
       correctCount: 0,
       streak: 0,
       maxStreak: 0,
@@ -167,6 +199,7 @@ export class LocalRoomAdapter implements RoomAdapter {
       throw new Error(`房間「${upper}」人數已滿（上限 ${limit} 人）`);
     }
     const now = this.getServerNow();
+    const spawn = randomFloorSpot();
 
     room.players[user.id] = existing
       ? {
@@ -182,6 +215,7 @@ export class LocalRoomAdapter implements RoomAdapter {
           online: true,
           ready: false,
           joinedAt: now,
+          pos: { x: spawn.x, y: spawn.y, c: null, pr: null, em: null, t: now },
           correctCount: 0,
           streak: 0,
           maxStreak: 0,
@@ -227,6 +261,16 @@ export class LocalRoomAdapter implements RoomAdapter {
         this.listeners.delete(upper);
       }
     };
+  }
+
+  async patchRoom(code: string, updates: Record<string, unknown>): Promise<void> {
+    const room = this.readRoom(code);
+    if (!room) return;
+    const target = room as unknown as Record<string, unknown>;
+    for (const [path, val] of Object.entries(updates)) {
+      applyPathPatch(target, path, val);
+    }
+    this.writeRoom(code, room);
   }
 
   async updateMeta(code: string, patch: Partial<RoomMeta>): Promise<void> {
@@ -304,6 +348,24 @@ export class LocalRoomAdapter implements RoomAdapter {
       delete room.actions[bucket];
     }
     this.writeRoom(code, room);
+  }
+
+  async saveCustomQuiz(code: string, questions: unknown[]): Promise<void> {
+    try {
+      localStorage.setItem(this.getQuizKey(code), JSON.stringify(questions));
+    } catch {
+      // ignore
+    }
+  }
+
+  async loadCustomQuiz<T = unknown>(code: string): Promise<T[] | null> {
+    try {
+      const raw = localStorage.getItem(this.getQuizKey(code));
+      if (!raw) return null;
+      return JSON.parse(raw) as T[];
+    } catch {
+      return null;
+    }
   }
 
   getServerNow(): number {

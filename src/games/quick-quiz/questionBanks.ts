@@ -347,3 +347,68 @@ export function buildBankQuestions(bankId: string, customQuestions?: QuizQuestio
   // Fallback to default bank if custom bank has not been created yet
   return cloneQuestions(BUILTIN_QUESTION_BANKS[0].questions);
 }
+
+const BUILTIN_QUESTION_MAP = new Map<string, QuizQuestion>(
+  BUILTIN_QUESTION_BANKS.flatMap((b) => b.questions.map((q) => [q.id, q] as const))
+);
+
+export function buildBankQuestionIds(bankId: string, shuffle = false): string[] {
+  if (bankId === MIXED_BANK_ID) {
+    const all = BUILTIN_QUESTION_BANKS.flatMap((b) => b.questions);
+    const list = shuffle ? shuffleQuestions(all) : all;
+    return list.map((q) => q.id);
+  }
+  const bank = BUILTIN_QUESTION_BANKS.find((b) => b.id === bankId) || BUILTIN_QUESTION_BANKS[0];
+  const list = shuffle ? shuffleQuestions(bank.questions) : bank.questions;
+  return list.map((q) => q.id);
+}
+
+export function resolveQuestionById(
+  questionId: string | undefined,
+  customQuestions?: QuizQuestion[] | null
+): QuizQuestion | null {
+  if (!questionId) return null;
+  const builtin = BUILTIN_QUESTION_MAP.get(questionId);
+  if (builtin) return builtin;
+  if (customQuestions) {
+    const custom = customQuestions.find((q) => q.id === questionId);
+    if (custom) return custom;
+  }
+  return null;
+}
+
+export function resolveQuestionsFromSettings(
+  settings: {
+    bankId?: string;
+    questionIds?: string[];
+    questions?: QuizQuestion[];
+  },
+  customQuestions?: QuizQuestion[] | null
+): QuizQuestion[] {
+  // Custom bank loaded out-of-band from roomQuizzes/{code}
+  if (settings.bankId === CUSTOM_BANK_ID) {
+    if (customQuestions && customQuestions.length > 0) {
+      return customQuestions;
+    }
+    if (settings.questions && settings.questions.length > 0) {
+      return settings.questions;
+    }
+    return loadCustomQuestions();
+  }
+
+  // Built-in / mixed bank resolved purely from compact questionIds (zero text synced!)
+  if (settings.questionIds && settings.questionIds.length > 0) {
+    const resolved = settings.questionIds
+      .map((id) => resolveQuestionById(id, customQuestions))
+      .filter((q): q is QuizQuestion => Boolean(q));
+    if (resolved.length > 0) return resolved;
+  }
+
+  // Legacy inline fallback
+  if (settings.questions && settings.questions.length > 0) {
+    return settings.questions;
+  }
+
+  return buildBankQuestions(settings.bankId || DEFAULT_BANK_ID);
+}
+

@@ -2,7 +2,20 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Bot, Check, Crown, MousePointerClick } from 'lucide-react';
 import type { QuizRoundResultItem } from '../games/quick-quiz/types';
-import type { PlayerState } from '../platform/types';
+import {
+  distance2D,
+  generateChairs,
+  pushOutsideObstacles,
+  resolveSeatAssignments,
+  ROOM_PROPS,
+  type ChairDef,
+  type RoomPropDef,
+} from '../platform/roomGeometry';
+import type {
+  PlayerLobbyPose,
+  PlayerState,
+  RoomPropId,
+} from '../platform/types';
 import { formatScore, getSuitColor, sfx } from '../platform/utils';
 
 export type StageMode = 'waiting' | 'question' | 'reveal';
@@ -17,6 +30,8 @@ interface LobbyRoomStageProps {
   hostStarting?: boolean;
   canAddBot?: boolean;
   onAddBot?: () => void;
+  /** Strategy B: only called when the local player clicks floor, chair, or prop */
+  onMovePose?: (pose: PlayerLobbyPose) => void;
   // Game-in-progress props
   answeredPlayerIds?: string[];
   roundResults?: QuizRoundResultItem[] | null;
@@ -24,166 +39,33 @@ interface LobbyRoomStageProps {
   correctOptionLabel?: string;
 }
 
-interface ChairDef {
-  id: number;
-  x: number; // %
-  y: number; // %
-}
-
-type PropId = 'water' | 'arcade' | 'coffee' | 'jukebox';
-
-interface RoomPropDef {
-  id: PropId;
-  label: string;
-  x: number; // % position of prop
-  y: number; // % position of prop
-  standX: number; // % where character stands to interact
-  standY: number;
-  facing: 'left' | 'right';
-  emotes: string[];
-}
-
-interface ActorSim {
+interface LocalVisualState {
   x: number;
   y: number;
-  chairIndex: number | null;
-  propId: PropId | null;
-  status: 'dropping' | 'idle' | 'walking' | 'sitting' | 'interacting';
   facing: 'left' | 'right';
   moveDuration: number;
-  nextDecisionAt: number;
+  arrivesAt: number;
   droppedAt: number;
-  bubbleText?: string;
+  greeting?: string;
+  lastPoseTs: number;
 }
 
 const GREETINGS = ['嗨大家！', '空降報到！', '準備開玩！', '加入房間！', '哈囉～'];
 
-const ROOM_PROPS: RoomPropDef[] = [
-  {
-    id: 'water',
-    label: '飲水機',
-    x: 10,
-    y: 28,
-    standX: 18,
-    standY: 32,
-    facing: 'left',
-    emotes: ['💧 咕嚕咕嚕～', '🥤 喝口水！', '💦 清涼解渴'],
-  },
-  {
-    id: 'arcade',
-    label: '街機遊戲機',
-    x: 90,
-    y: 28,
-    standX: 82,
-    standY: 32,
-    facing: 'right',
-    emotes: ['🕹️ 破紀錄啦！', '⚡ 連擊 Combo!', '🎮 再玩一局！'],
-  },
-  {
-    id: 'coffee',
-    label: '零食咖啡吧',
-    x: 10,
-    y: 81,
-    standX: 18.5,
-    standY: 81,
-    facing: 'left',
-    emotes: ['☕ 提神一下！', '🍩 偷吃甜甜圈', '🍿 好香喔～'],
-  },
-  {
-    id: 'jukebox',
-    label: '復古點唱機',
-    x: 90,
-    y: 81,
-    standX: 81.5,
-    standY: 81,
-    facing: 'right',
-    emotes: ['🎵 換首歌！', '🎶 搖起來～', '💃 跟著節奏！'],
-  },
-];
-
-function generateChairs(count: number, compact: boolean): ChairDef[] {
-  const clamped = Math.min(16, Math.max(2, Math.round(count || 8)));
-  const cx = 50;
-  const cy = compact ? 54 : 55;
-  const rx = compact ? 31 : 27.5;
-  const ry = compact ? 29.5 : 24.5;
-
-  if (clamped === 2) {
-    return [
-      { id: 0, x: cx - rx, y: cy },
-      { id: 1, x: cx + rx, y: cy },
-    ];
-  }
-
-  const chairs: ChairDef[] = [];
-  for (let i = 0; i < clamped; i++) {
-    const theta = -Math.PI / 2 + (2 * Math.PI * i) / clamped;
-    chairs.push({
-      id: i,
-      x: cx + Math.cos(theta) * rx,
-      y: cy + Math.sin(theta) * ry,
-    });
-  }
-  return chairs;
-}
-
-function isInsideTable(x: number, y: number): boolean {
-  const dx = (x - 50) / 25.5;
-  const dy = (y - 55) / 21.5;
-  return dx * dx + dy * dy < 1;
-}
-
-function isInsideCornerProp(x: number, y: number): boolean {
-  return ROOM_PROPS.some((p) => Math.hypot(x - p.x, y - p.y) < 10);
-}
-
-function pushOutsideObstacles(x: number, y: number): { x: number; y: number } {
-  let nx = Math.min(91, Math.max(9, x));
-  let ny = Math.min(87, Math.max(24, y));
-  if (isInsideTable(nx, ny)) {
-    const angle = Math.atan2((ny - 55) / 21.5, (nx - 50) / 25.5);
-    nx = Math.min(91, Math.max(9, 50 + Math.cos(angle) * 29));
-    ny = Math.min(87, Math.max(24, 55 + Math.sin(angle) * 24.5));
-  }
-  return { x: nx, y: ny };
-}
-
-function randomFloorSpot(): { x: number; y: number } {
-  for (let i = 0; i < 30; i++) {
-    const x = 14 + Math.random() * 72;
-    const y = 26 + Math.random() * 58;
-    if (!isInsideTable(x, y) && !isInsideCornerProp(x, y)) {
-      return { x, y };
-    }
-  }
-  return { x: 24, y: 78 };
-}
-
-function distance(ax: number, ay: number, bx: number, by: number): number {
-  return Math.hypot(bx - ax, by - ay);
-}
-
-function findNearestFreeChair(
-  x: number,
-  y: number,
-  chairs: ChairDef[],
-  occupied: Set<number>
-): ChairDef | null {
-  let best: ChairDef | null = null;
-  let bestDist = Infinity;
-  for (const c of chairs) {
-    if (occupied.has(c.id)) continue;
-    const d = distance(x, y, c.x, c.y);
-    if (d < bestDist) {
-      bestDist = d;
-      best = c;
-    }
-  }
-  return best;
-}
-
 function pickEmote(prop: RoomPropDef): string {
   return prop.emotes[Math.floor(Math.random() * prop.emotes.length)];
+}
+
+function deterministicFallbackSpot(playerId: string): { x: number; y: number } {
+  let hash = 0;
+  for (let i = 0; i < playerId.length; i++) {
+    hash = (hash * 31 + playerId.charCodeAt(i)) >>> 0;
+  }
+  const angle = ((hash % 360) * Math.PI) / 180;
+  return pushOutsideObstacles(
+    50 + Math.cos(angle) * 32,
+    55 + Math.sin(angle) * 26
+  );
 }
 
 export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
@@ -196,6 +78,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   hostStarting = false,
   canAddBot,
   onAddBot,
+  onMovePose,
   answeredPlayerIds = [],
   roundResults = null,
   remainingSec,
@@ -205,7 +88,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const isPlayingStage = !isWaiting;
   const stageRef = useRef<HTMLDivElement>(null);
   const seenPlayerIdsRef = useRef<Set<string>>(new Set());
-  const [actors, setActors] = useState<Record<string, ActorSim>>({});
+  const lastMoveSentAtRef = useRef<number>(0);
+
+  const [visuals, setVisuals] = useState<Record<string, LocalVisualState>>({});
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const [clickPing, setClickPing] = useState<{
     x: number;
     y: number;
@@ -229,19 +115,33 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   }, [roundResults]);
 
   const sortedPlayers = useMemo(
-    () => [...players].sort((a, b) => a.joinedAt - b.joinedAt),
+    () =>
+      [...players].sort((a, b) => {
+        if (a.joinedAt !== b.joinedAt) return a.joinedAt - b.joinedAt;
+        return a.id.localeCompare(b.id);
+      }),
     [players]
   );
 
-  const readySignature = useMemo(
-    () =>
-      sortedPlayers
-        .map((p) => `${p.id}:${p.id === hostId ? 'H' : p.ready ? 'R' : 'W'}`)
-        .join('|'),
-    [sortedPlayers, hostId]
+  // Deterministic seat mapping used in playing stage so ALL clients see identical seating order
+  const playingSeatMap = useMemo(
+    () => resolveSeatAssignments(sortedPlayers, maxPlayers),
+    [sortedPlayers, maxPlayers]
   );
 
-  // Sync players, drop-in from above, ready seating, and host-starting sit animation
+  // Signature of synced player poses to react immediately whenever anyone moves/sits/interacts
+  const poseSignature = useMemo(
+    () =>
+      sortedPlayers
+        .map(
+          (p) =>
+            `${p.id}:${p.pos?.x ?? ''},${p.pos?.y ?? ''},${p.pos?.c ?? ''},${p.pos?.pr ?? ''},${p.pos?.t ?? ''}`
+        )
+        .join('|'),
+    [sortedPlayers]
+  );
+
+  // Sync incoming player.pos updates into local tween visual states (zero RTDB writes)
   useEffect(() => {
     if (!isWaiting) return;
     const now = Date.now();
@@ -263,321 +163,137 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       sfx.dropIn();
     }
 
-    setActors((prev) => {
-      const next: Record<string, ActorSim> = {};
-      for (const [id, sim] of Object.entries(prev)) {
-        if (activeIds.has(id)) {
-          const validChair =
-            sim.chairIndex !== null && sim.chairIndex < chairs.length
-              ? sim.chairIndex
-              : null;
-          next[id] = { ...sim, chairIndex: validChair };
-        }
-      }
-
-      const occupied = new Set<number>();
-      for (const sim of Object.values(next)) {
-        if (sim.chairIndex !== null) occupied.add(sim.chairIndex);
-      }
+    setVisuals((prev) => {
+      const next: Record<string, LocalVisualState> = {};
 
       for (const p of sortedPlayers) {
-        const isHost = p.id === hostId;
-        const mustSit = (!isHost && p.ready) || (isHost && hostStarting);
+        const chairIdx =
+          typeof p.pos?.c === 'number' && p.pos.c >= 0 && p.pos.c < chairs.length
+            ? p.pos.c
+            : null;
+        const propDef = p.pos?.pr
+          ? ROOM_PROPS.find((rp) => rp.id === p.pos?.pr)
+          : undefined;
+        const fallback = deterministicFallbackSpot(p.id);
 
-        if (!next[p.id]) {
-          const spot = randomFloorSpot();
+        const targetX =
+          chairIdx !== null
+            ? chairs[chairIdx].x
+            : propDef
+              ? propDef.standX
+              : typeof p.pos?.x === 'number'
+                ? p.pos.x
+                : fallback.x;
+        const targetY =
+          chairIdx !== null
+            ? chairs[chairIdx].y - 1.5
+            : propDef
+              ? propDef.standY
+              : typeof p.pos?.y === 'number'
+                ? p.pos.y
+                : fallback.y;
+        const poseTs = p.pos?.t ?? 0;
+
+        const existing = prev[p.id];
+        if (!existing) {
+          // Brand new arrival: drops from ceiling directly onto synced target
           next[p.id] = {
-            x: spot.x,
-            y: spot.y,
-            chairIndex: null,
-            propId: null,
-            status: 'dropping',
-            facing: spot.x < 50 ? 'right' : 'left',
-            moveDuration: 0.4,
-            nextDecisionAt: now + 1250 + Math.random() * 900,
+            x: targetX,
+            y: targetY,
+            facing: propDef
+              ? propDef.facing
+              : targetX < 50
+                ? 'right'
+                : 'left',
+            moveDuration: 0.35,
+            arrivesAt: now + 780,
             droppedAt: now,
-            bubbleText: GREETINGS[Math.floor(Math.random() * GREETINGS.length)],
+            greeting: GREETINGS[Math.floor(Math.random() * GREETINGS.length)],
+            lastPoseTs: poseTs,
           };
+          continue;
         }
 
-        const sim = next[p.id];
-        if (mustSit) {
-          const targetChair =
-            sim.chairIndex !== null && sim.chairIndex < chairs.length
-              ? chairs[sim.chairIndex]
-              : findNearestFreeChair(sim.x, sim.y, chairs, occupied);
-
-          if (targetChair) {
-            occupied.add(targetChair.id);
-            const targetX = targetChair.x;
-            const targetY = targetChair.y - 1.5;
-            const alreadyAtSeat =
-              sim.chairIndex === targetChair.id &&
-              distance(sim.x, sim.y, targetX, targetY) < 1;
-
-            if (!alreadyAtSeat || sim.status !== 'sitting') {
-              const dist = distance(sim.x, sim.y, targetX, targetY);
-              const speed = isHost && hostStarting ? 42 : 28;
-              const dur = Math.min(
-                isHost && hostStarting ? 0.52 : 1.5,
-                Math.max(0.28, dist / speed)
-              );
-              next[p.id] = {
-                ...sim,
-                x: targetX,
-                y: targetY,
-                chairIndex: targetChair.id,
-                propId: null,
-                status: dist < 1 ? 'sitting' : 'walking',
-                facing: targetX < 50 ? 'right' : 'left',
-                moveDuration: dur,
-                nextDecisionAt: now + dur * 1000 + 80,
-                bubbleText: isHost && hostStarting ? '開始囉！🚀' : sim.bubbleText,
-              };
-            }
-          }
+        const movedDist = distance2D(existing.x, existing.y, targetX, targetY);
+        if (movedDist > 0.5 || poseTs !== existing.lastPoseTs) {
+          const speed = p.id === hostId && hostStarting ? 42 : 28;
+          const dur =
+            movedDist > 0.5
+              ? Math.min(1.8, Math.max(0.32, movedDist / speed))
+              : 0.2;
+          next[p.id] = {
+            ...existing,
+            x: targetX,
+            y: targetY,
+            facing: propDef
+              ? propDef.facing
+              : movedDist > 0.5
+                ? targetX >= existing.x
+                  ? 'right'
+                  : 'left'
+                : chairIdx !== null
+                  ? targetX < 50
+                    ? 'right'
+                    : 'left'
+                  : existing.facing,
+            moveDuration: dur,
+            arrivesAt: now + dur * 1000,
+            lastPoseTs: poseTs,
+          };
+        } else {
+          next[p.id] = existing;
         }
       }
+
       return next;
     });
-  }, [isWaiting, readySignature, hostStarting, chairs, hostId, sortedPlayers]);
+    setClockNow(now);
+  }, [isWaiting, poseSignature, chairs, hostId, hostStarting, sortedPlayers]);
 
-  // Autonomous roaming, sitting, and prop-interaction loop (waiting mode only)
+  // Lightweight local animation clock (only updates while someone is walking or showing drop greeting)
   useEffect(() => {
     if (!isWaiting) return;
-    const interval = window.setInterval(() => {
-      const now = Date.now();
-      const playerMap = new Map(sortedPlayers.map((p) => [p.id, p]));
+    const hasActiveTransition = Object.values(visuals).some(
+      (v) =>
+        clockNow < v.arrivesAt + 120 ||
+        (v.greeting && clockNow - v.droppedAt < 2700)
+    );
+    if (!hasActiveTransition) return;
 
-      setActors((prev) => {
-        let changed = false;
-        const next: Record<string, ActorSim> = { ...prev };
-        const occupiedChairs = new Set<number>();
-        const occupiedProps = new Set<PropId>();
+    const timer = window.setInterval(() => {
+      setClockNow(Date.now());
+    }, 180);
+    return () => window.clearInterval(timer);
+  }, [isWaiting, visuals, clockNow]);
 
-        for (const sim of Object.values(next)) {
-          if (sim.chairIndex !== null) occupiedChairs.add(sim.chairIndex);
-          if (sim.propId !== null) occupiedProps.add(sim.propId);
-        }
-
-        for (const [id, sim] of Object.entries(next)) {
-          const p = playerMap.get(id);
-          if (!p) continue;
-          const isHost = id === hostId;
-          const isLockedSeated = (!isHost && p.ready) || (isHost && hostStarting);
-
-          // Clear temporary greeting bubble (keep interaction emote while interacting)
-          if (
-            sim.bubbleText &&
-            sim.status !== 'interacting' &&
-            !hostStarting &&
-            now - sim.droppedAt > 2600
-          ) {
-            next[id] = { ...sim, bubbleText: undefined };
-            changed = true;
-          }
-
-          if (now < sim.nextDecisionAt) continue;
-
-          const current = next[id];
-
-          // Locked seated (Ready or Host starting)
-          if (isLockedSeated) {
-            if (current.status !== 'sitting') {
-              const chair =
-                current.chairIndex !== null ? chairs[current.chairIndex] : null;
-              next[id] = {
-                ...current,
-                propId: null,
-                status: 'sitting',
-                facing: chair && chair.x < 50 ? 'right' : 'left',
-                nextDecisionAt: now + 60_000,
-              };
-              changed = true;
-            }
-            continue;
-          }
-
-          changed = true;
-
-          if (current.status === 'dropping') {
-            next[id] = {
-              ...current,
-              status: 'idle',
-              nextDecisionAt: now + 700 + Math.random() * 1200,
-            };
-            continue;
-          }
-
-          if (current.status === 'walking') {
-            if (current.chairIndex !== null) {
-              const chair = chairs[current.chairIndex];
-              next[id] = {
-                ...current,
-                status: 'sitting',
-                facing: chair && chair.x < 50 ? 'right' : 'left',
-                nextDecisionAt: now + 3800 + Math.random() * 3800,
-              };
-            } else if (current.propId !== null) {
-              const prop = ROOM_PROPS.find((rp) => rp.id === current.propId);
-              next[id] = {
-                ...current,
-                status: 'interacting',
-                facing: prop?.facing || current.facing,
-                bubbleText: prop ? pickEmote(prop) : undefined,
-                nextDecisionAt: now + 3500 + Math.random() * 2800,
-              };
-            } else {
-              next[id] = {
-                ...current,
-                status: 'idle',
-                nextDecisionAt: now + 1500 + Math.random() * 2000,
-              };
-            }
-            continue;
-          }
-
-          if (current.status === 'interacting') {
-            if (current.propId !== null) {
-              occupiedProps.delete(current.propId);
-            }
-            const target = randomFloorSpot();
-            const dist = distance(current.x, current.y, target.x, target.y);
-            const dur = Math.min(2.4, Math.max(0.75, dist / 22));
-            next[id] = {
-              ...current,
-              x: target.x,
-              y: target.y,
-              propId: null,
-              chairIndex: null,
-              bubbleText: undefined,
-              status: 'walking',
-              facing: target.x >= current.x ? 'right' : 'left',
-              moveDuration: dur,
-              nextDecisionAt: now + dur * 1000 + 180,
-            };
-            continue;
-          }
-
-          if (current.status === 'sitting') {
-            if (Math.random() < 0.48) {
-              next[id] = {
-                ...current,
-                nextDecisionAt: now + 3000 + Math.random() * 3400,
-              };
-            } else {
-              if (current.chairIndex !== null) {
-                occupiedChairs.delete(current.chairIndex);
-              }
-              const target = randomFloorSpot();
-              const dist = distance(current.x, current.y, target.x, target.y);
-              const dur = Math.min(2.5, Math.max(0.75, dist / 22));
-              next[id] = {
-                ...current,
-                x: target.x,
-                y: target.y,
-                chairIndex: null,
-                propId: null,
-                status: 'walking',
-                facing: target.x >= current.x ? 'right' : 'left',
-                moveDuration: dur,
-                nextDecisionAt: now + dur * 1000 + 180,
-              };
-            }
-            continue;
-          }
-
-          // Idle -> choose between interacting with a prop (36%), sitting (34%), or strolling (30%)
-          const roll = Math.random();
-          const freeProps = ROOM_PROPS.filter((rp) => !occupiedProps.has(rp.id));
-          const freeChairs = chairs.filter((c) => !occupiedChairs.has(c.id));
-
-          if (freeProps.length > 0 && roll < 0.36) {
-            const pick =
-              freeProps[Math.floor(Math.random() * freeProps.length)];
-            occupiedProps.add(pick.id);
-            const dist = distance(current.x, current.y, pick.standX, pick.standY);
-            const dur = Math.min(2.6, Math.max(0.7, dist / 22));
-            next[id] = {
-              ...current,
-              x: pick.standX,
-              y: pick.standY,
-              chairIndex: null,
-              propId: pick.id,
-              bubbleText: undefined,
-              status: 'walking',
-              facing: pick.standX >= current.x ? 'right' : 'left',
-              moveDuration: dur,
-              nextDecisionAt: now + dur * 1000 + 150,
-            };
-          } else if (freeChairs.length > 0 && roll < 0.7) {
-            const pick =
-              freeChairs[Math.floor(Math.random() * freeChairs.length)];
-            occupiedChairs.add(pick.id);
-            const targetX = pick.x;
-            const targetY = pick.y - 1.5;
-            const dist = distance(current.x, current.y, targetX, targetY);
-            const dur = Math.min(2.4, Math.max(0.7, dist / 22));
-            next[id] = {
-              ...current,
-              x: targetX,
-              y: targetY,
-              chairIndex: pick.id,
-              propId: null,
-              bubbleText: undefined,
-              status: 'walking',
-              facing: targetX >= current.x ? 'right' : 'left',
-              moveDuration: dur,
-              nextDecisionAt: now + dur * 1000 + 160,
-            };
-          } else {
-            const target = randomFloorSpot();
-            const dist = distance(current.x, current.y, target.x, target.y);
-            const dur = Math.min(2.5, Math.max(0.75, dist / 22));
-            next[id] = {
-              ...current,
-              x: target.x,
-              y: target.y,
-              chairIndex: null,
-              propId: null,
-              bubbleText: undefined,
-              status: 'walking',
-              facing: target.x >= current.x ? 'right' : 'left',
-              moveDuration: dur,
-              nextDecisionAt: now + dur * 1000 + 180,
-            };
-          }
-        }
-
-        return changed ? next : prev;
-      });
-    }, 500);
-
-    return () => window.clearInterval(interval);
-  }, [isWaiting, sortedPlayers, hostId, hostStarting, chairs]);
-
-  // Occupied chairs & active props
+  // Occupied chairs derived directly from synced poses (in waiting) or deterministic map (in playing)
   const occupiedChairIds = useMemo(() => {
     const set = new Set<number>();
     if (isPlayingStage) {
-      sortedPlayers.forEach((_, idx) => {
-        if (idx < chairs.length) set.add(chairs[idx].id);
-      });
+      playingSeatMap.forEach((seatId) => set.add(seatId));
     } else {
-      Object.values(actors).forEach((a) => {
-        if (a.chairIndex !== null) set.add(a.chairIndex);
+      sortedPlayers.forEach((p) => {
+        const c = p.pos?.c;
+        if (typeof c === 'number' && c >= 0 && c < chairs.length) {
+          set.add(c);
+        }
       });
     }
     return set;
-  }, [isPlayingStage, sortedPlayers, chairs, actors]);
+  }, [isPlayingStage, playingSeatMap, sortedPlayers, chairs.length]);
 
+  // Active props derived directly from synced poses (once arrived)
   const activePropIds = useMemo(() => {
-    const set = new Set<PropId>();
-    Object.values(actors).forEach((a) => {
-      if (a.propId && a.status === 'interacting') set.add(a.propId);
+    const set = new Set<RoomPropId>();
+    sortedPlayers.forEach((p) => {
+      const pr = p.pos?.pr;
+      const vis = visuals[p.id];
+      if (pr && vis && clockNow >= vis.arrivesAt - 80) {
+        set.add(pr);
+      }
     });
     return set;
-  }, [actors]);
+  }, [sortedPlayers, visuals, clockNow]);
 
   const currentPlayer = sortedPlayers.find((p) => p.id === currentUserId);
   const isCurrentLockedReady =
@@ -586,9 +302,17 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     currentUserId !== hostId &&
     Boolean(currentPlayer?.ready);
 
+  const emitThrottledPose = (pose: PlayerLobbyPose) => {
+    if (!onMovePose) return;
+    const now = Date.now();
+    if (now - lastMoveSentAtRef.current < 280) return;
+    lastMoveSentAtRef.current = now;
+    onMovePose(pose);
+  };
+
   const moveSelfToFloor = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!isWaiting || isCurrentLockedReady || hostStarting) return;
-    if (!stageRef.current || !actors[currentUserId]) return;
+    if (!isWaiting || isCurrentLockedReady || hostStarting || !onMovePose) return;
+    if (!stageRef.current) return;
     const rect = stageRef.current.getBoundingClientRect();
     const rawX = ((e.clientX - rect.left) / rect.width) * 100;
     const rawY = ((e.clientY - rect.top) / rect.height) * 100;
@@ -596,88 +320,44 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     const now = Date.now();
 
     setClickPing({ x: target.x, y: target.y, key: now });
-
-    setActors((prev) => {
-      const me = prev[currentUserId];
-      if (!me) return prev;
-      const dist = distance(me.x, me.y, target.x, target.y);
-      const dur = Math.min(1.9, Math.max(0.4, dist / 28));
-      return {
-        ...prev,
-        [currentUserId]: {
-          ...me,
-          x: target.x,
-          y: target.y,
-          chairIndex: null,
-          propId: null,
-          bubbleText: undefined,
-          status: 'walking',
-          facing: target.x >= me.x ? 'right' : 'left',
-          moveDuration: dur,
-          nextDecisionAt: now + dur * 1000 + 3500,
-        },
-      };
+    emitThrottledPose({
+      x: target.x,
+      y: target.y,
+      c: null,
+      pr: null,
+      em: null,
+      t: now,
     });
   };
 
   const sitSelfOnChair = (chair: ChairDef, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!isWaiting || isCurrentLockedReady || hostStarting) return;
-    if (occupiedChairIds.has(chair.id) || !actors[currentUserId]) return;
+    if (!isWaiting || isCurrentLockedReady || hostStarting || !onMovePose) return;
+    if (occupiedChairIds.has(chair.id)) return;
+    sfx.click();
     const now = Date.now();
-    const targetX = chair.x;
-    const targetY = chair.y - 1.5;
-
-    setActors((prev) => {
-      const me = prev[currentUserId];
-      if (!me) return prev;
-      const dist = distance(me.x, me.y, targetX, targetY);
-      const dur = Math.min(1.9, Math.max(0.4, dist / 28));
-      return {
-        ...prev,
-        [currentUserId]: {
-          ...me,
-          x: targetX,
-          y: targetY,
-          chairIndex: chair.id,
-          propId: null,
-          bubbleText: undefined,
-          status: 'walking',
-          facing: targetX >= me.x ? 'right' : 'left',
-          moveDuration: dur,
-          nextDecisionAt: now + dur * 1000 + 160,
-        },
-      };
+    emitThrottledPose({
+      x: chair.x,
+      y: Math.round((chair.y - 1.5) * 10) / 10,
+      c: chair.id,
+      pr: null,
+      em: null,
+      t: now,
     });
   };
 
   const interactSelfWithProp = (prop: RoomPropDef, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!isWaiting || isCurrentLockedReady || hostStarting) return;
-    if (!actors[currentUserId]) return;
+    if (!isWaiting || isCurrentLockedReady || hostStarting || !onMovePose) return;
     sfx.click();
     const now = Date.now();
-
-    setActors((prev) => {
-      const me = prev[currentUserId];
-      if (!me) return prev;
-      const dist = distance(me.x, me.y, prop.standX, prop.standY);
-      const dur = Math.min(1.9, Math.max(0.4, dist / 28));
-      return {
-        ...prev,
-        [currentUserId]: {
-          ...me,
-          x: prop.standX,
-          y: prop.standY,
-          chairIndex: null,
-          propId: prop.id,
-          bubbleText: undefined,
-          status: 'walking',
-          facing: prop.standX >= me.x ? 'right' : 'left',
-          moveDuration: dur,
-          nextDecisionAt: now + dur * 1000 + 140,
-        },
-      };
+    emitThrottledPose({
+      x: prop.standX,
+      y: prop.standY,
+      c: null,
+      pr: prop.id,
+      em: pickEmote(prop),
+      t: now,
     });
   };
 
@@ -701,7 +381,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               <MousePointerClick className="h-3 w-3" />
               {isCurrentLockedReady
                 ? '已準備入座，取消準備可自由走動'
-                : '點擊地板、椅子或飲水機/街機可互動'}
+                : '點擊地板、椅子或飲水機/街機，大家都會即時看到'}
             </span>
             {canAddBot && onAddBot && players.length < maxPlayers && (
               <button
@@ -760,7 +440,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           style={{ zIndex: 3 }}
         />
 
-        {/* Interactive Waiting Room Props (Water Dispenser, Arcade, Coffee Bar, Jukebox) */}
+        {/* Interactive Waiting Room Props */}
         {isWaiting &&
           ROOM_PROPS.map((prop) => {
             const isActive = activePropIds.has(prop.id);
@@ -778,11 +458,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               >
                 {prop.id === 'water' && (
                   <div className="relative flex flex-col items-center">
-                    {/* Water Jug */}
                     <div className="h-5 w-5 rounded-t-lg rounded-b-sm border-2 border-sky-700/60 bg-gradient-to-b from-sky-200 to-sky-400 shadow-inner sm:h-6 sm:w-6">
                       <div className="mx-auto mt-1 h-2 w-2.5 rounded-full bg-white/55" />
                     </div>
-                    {/* Cooler Body */}
                     <div className="flex h-7 w-7 flex-col items-center justify-between rounded-md border-2 border-stone-500/50 bg-white p-1 shadow-md sm:h-9 sm:w-8">
                       <div className="flex w-full justify-center gap-1">
                         <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
@@ -807,7 +485,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
                 {prop.id === 'arcade' && (
                   <div className="relative flex flex-col items-center">
-                    {/* Retro Arcade Cabinet */}
                     <div className="flex h-12 w-9 flex-col items-center rounded-t-lg rounded-b-md border-2 border-indigo-950 bg-gradient-to-b from-indigo-600 via-purple-700 to-indigo-900 p-1 shadow-md sm:h-14 sm:w-11">
                       <div className="h-1.5 w-full rounded-xs bg-gradient-to-r from-amber-300 via-rose-400 to-cyan-300" />
                       <motion.div
@@ -825,7 +502,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       >
                         👾
                       </motion.div>
-                      {/* Joystick + buttons */}
                       <div className="mt-1 flex w-full items-center justify-between px-0.5">
                         <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
                         <div className="flex gap-0.5">
@@ -948,7 +624,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           style={{ zIndex: 16 }}
         />
 
-        {/* Central Large Party Table (z=18, ALWAYS below characters & nameplates so IDs are NEVER occluded) */}
+        {/* Central Large Party Table (z=18, ALWAYS below characters & nameplates) */}
         <div
           className={`pointer-events-none absolute left-1/2 top-[54.5%] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-[999px] border-4 border-[#9a6b43] bg-gradient-to-b from-[#d8a472] via-[#c78d58] to-[#b57a45] shadow-lg ${
             isPlayingStage ? 'h-[33%] w-[41%]' : 'h-[29%] w-[39%]'
@@ -1002,9 +678,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           )}
         </div>
 
-        {/* Animated Characters (z = 40 + y, always above table/chairs/props so IDs are NEVER covered) */}
+        {/* Animated Characters (z = 40 + y, synced positions & identical seating order across all clients) */}
         <AnimatePresence>
-          {sortedPlayers.map((player, index) => {
+          {sortedPlayers.map((player) => {
             const suit = getSuitColor(player.color, player.id);
             const isHost = player.id === hostId;
             const isMe = player.id === currentUserId;
@@ -1016,29 +692,45 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             let isSitting = false;
             let isInteracting = false;
             let isDropping = false;
-            let activeProp: PropId | null = null;
+            let activeProp: RoomPropId | null = null;
             let facing: 'left' | 'right' = 'right';
             let bubbleText: string | undefined;
 
             if (isPlayingStage) {
-              const chair = chairs[index % chairs.length];
+              const seatId = playingSeatMap.get(player.id) ?? 0;
+              const chair = chairs[seatId % chairs.length];
               posX = chair.x;
               posY = chair.y - 2;
               isSitting = true;
               facing = chair.x < 50 ? 'right' : 'left';
             } else {
-              const sim = actors[player.id];
-              if (!sim) return null;
-              posX = sim.x;
-              posY = sim.y;
-              moveDur = sim.moveDuration;
-              isWalking = sim.status === 'walking';
-              isSitting = sim.status === 'sitting';
-              isInteracting = sim.status === 'interacting';
-              isDropping = sim.status === 'dropping';
-              activeProp = sim.propId;
-              facing = sim.facing;
-              bubbleText = sim.bubbleText;
+              const vis = visuals[player.id];
+              if (!vis) return null;
+              posX = vis.x;
+              posY = vis.y;
+              moveDur = vis.moveDuration;
+              facing = vis.facing;
+
+              const sinceDrop = clockNow - vis.droppedAt;
+              isDropping = sinceDrop < 850;
+              const arrived = clockNow >= vis.arrivesAt - 60;
+              isWalking = !isDropping && !arrived;
+
+              const hasChair =
+                typeof player.pos?.c === 'number' &&
+                player.pos.c >= 0 &&
+                player.pos.c < chairs.length;
+              const propId = player.pos?.pr || null;
+
+              isSitting = arrived && hasChair;
+              isInteracting = arrived && Boolean(propId);
+              activeProp = isInteracting ? propId : null;
+
+              if (player.pos?.em && arrived) {
+                bubbleText = player.pos.em;
+              } else if (vis.greeting && sinceDrop < 2600) {
+                bubbleText = vis.greeting;
+              }
             }
 
             const hasAnswered = answeredSet.has(player.id);
@@ -1140,7 +832,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 >
                   {/* Floating Status / Emote Badges */}
                   <AnimatePresence mode="popLayout">
-                    {/* Waiting Mode: Greeting / Prop Interaction / GO bubble */}
                     {isWaiting && bubbleText && (
                       <motion.div
                         key={`bubble-${bubbleText}`}
@@ -1154,7 +845,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       </motion.div>
                     )}
 
-                    {/* Waiting Mode: READY badge */}
                     {showReadyBadge && !bubbleText && (
                       <motion.div
                         key="ready"
@@ -1167,7 +857,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       </motion.div>
                     )}
 
-                    {/* Question Mode: Answered vs Thinking */}
                     {stageMode === 'question' && hasAnswered && (
                       <motion.div
                         key="answered"
@@ -1195,7 +884,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       </motion.div>
                     )}
 
-                    {/* Reveal Mode: Correct (+points) vs Wrong (dizzy X) */}
                     {isCorrectReveal && roundResult && (
                       <motion.div
                         key="correct"
@@ -1229,7 +917,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     <Crown className="mb-0.5 h-3.5 w-3.5 text-amber-500 drop-shadow sm:h-4 sm:w-4" />
                   )}
 
-                  {/* Cute Among Us-style Character Body with Reaction & Prop Animations */}
+                  {/* Cute Among Us-style Character Body */}
                   <motion.div
                     key={`${player.avatar}-${player.color || ''}-${stageMode}-${hasAnswered ? 'a' : 'w'}-${isCorrectReveal ? 'c' : isWrongReveal ? 'x' : 'n'}-${isInteracting ? activeProp : 'none'}`}
                     initial={
@@ -1352,7 +1040,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     )}
                   </motion.div>
 
-                  {/* Nameplate (never blocked by table or chairs) */}
+                  {/* Nameplate */}
                   <div
                     className={`mt-0.5 flex items-center gap-1 rounded-full px-1.5 py-0.5 font-black shadow-sm ${
                       compactBody
