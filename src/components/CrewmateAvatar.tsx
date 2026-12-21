@@ -1,0 +1,617 @@
+import React from 'react';
+import { motion } from 'framer-motion';
+import { getHatOption, getSuitColor } from '../platform/utils';
+
+interface CrewmateHatProps {
+  hat?: string | null;
+  scale?: number;
+}
+
+/**
+ * Cute headwear perched cleanly on top of the crewmate's head.
+ */
+export const CrewmateHat: React.FC<CrewmateHatProps> = ({ hat, scale = 1 }) => {
+  if (!hat || hat === 'none') return null;
+
+  const baseStyle: React.CSSProperties = {
+    transform: `scale(${scale})`,
+    transformOrigin: 'bottom center',
+  };
+
+  // Custom crisp SVG headwear for maximum Among Us charm
+  switch (hat) {
+    case 'crown':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-3.5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="26" height="18" viewBox="0 0 26 18" fill="none">
+            <path
+              d="M3 15L1.5 5L8 9.5L13 2.5L18 9.5L24.5 5L23 15H3Z"
+              fill="#FACC15"
+              stroke="#78350F"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            <circle cx="13" cy="11.5" r="1.6" fill="#EF4444" />
+            <circle cx="7.5" cy="12" r="1.2" fill="#38BDF8" />
+            <circle cx="18.5" cy="12" r="1.2" fill="#38BDF8" />
+          </svg>
+        </div>
+      );
+    case 'tophat':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-4 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="28" height="20" viewBox="0 0 28 20" fill="none">
+            <rect
+              x="6"
+              y="2"
+              width="16"
+              height="13"
+              rx="2.5"
+              fill="#1E293B"
+              stroke="#0F172A"
+              strokeWidth="1.5"
+            />
+            <rect x="6" y="11" width="16" height="3" fill="#EF4444" />
+            <rect
+              x="2"
+              y="14"
+              width="24"
+              height="3.5"
+              rx="1.75"
+              fill="#1E293B"
+              stroke="#0F172A"
+              strokeWidth="1.5"
+            />
+          </svg>
+        </div>
+      );
+    case 'cap':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-2.5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="30" height="16" viewBox="0 0 30 16" fill="none">
+            <path
+              d="M4 12C4 6.5 8.5 3 14.5 3C20.5 3 24 6.5 24 12H4Z"
+              fill="#2563EB"
+              stroke="#1E3A8A"
+              strokeWidth="1.5"
+            />
+            <path
+              d="M15 11.5H28C28.5 11.5 28.5 14 26 14H14.5L15 11.5Z"
+              fill="#1D4ED8"
+              stroke="#1E3A8A"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            <circle cx="14.5" cy="2.8" r="1.5" fill="#FACC15" />
+          </svg>
+        </div>
+      );
+    case 'bow':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-3 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="28" height="16" viewBox="0 0 28 16" fill="none">
+            <path
+              d="M14 8L4 3C2.5 5 2.5 11 4 13L14 8Z"
+              fill="#F43F5E"
+              stroke="#881337"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M14 8L24 3C25.5 5 25.5 11 24 13L14 8Z"
+              fill="#F43F5E"
+              stroke="#881337"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            <circle
+              cx="14"
+              cy="8"
+              r="3"
+              fill="#FDA4AF"
+              stroke="#881337"
+              strokeWidth="1.4"
+            />
+          </svg>
+        </div>
+      );
+    case 'cat_ears':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-3 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="30" height="16" viewBox="0 0 30 16" fill="none">
+            <path
+              d="M3 14L6 2.5L13 11.5Z"
+              fill="#334155"
+              stroke="#0F172A"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+            <path d="M5.5 12L7 5.5L10.5 10.5Z" fill="#FDA4AF" />
+            <path
+              d="M27 14L24 2.5L17 11.5Z"
+              fill="#334155"
+              stroke="#0F172A"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+            <path d="M24.5 12L23 5.5L19.5 10.5Z" fill="#FDA4AF" />
+          </svg>
+        </div>
+      );
+    case 'bunny_ears':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="26" height="24" viewBox="0 0 26 24" fill="none">
+            <ellipse
+              cx="8"
+              cy="11"
+              rx="3.5"
+              ry="9.5"
+              transform="rotate(-10 8 11)"
+              fill="#FFFFFF"
+              stroke="#475569"
+              strokeWidth="1.5"
+            />
+            <ellipse
+              cx="8"
+              cy="11.5"
+              rx="1.6"
+              ry="6"
+              transform="rotate(-10 8 11.5)"
+              fill="#FDA4AF"
+            />
+            <ellipse
+              cx="18"
+              cy="11"
+              rx="3.5"
+              ry="9.5"
+              transform="rotate(10 18 11)"
+              fill="#FFFFFF"
+              stroke="#475569"
+              strokeWidth="1.5"
+            />
+            <ellipse
+              cx="18"
+              cy="11.5"
+              rx="1.6"
+              ry="6"
+              transform="rotate(10 18 11.5)"
+              fill="#FDA4AF"
+            />
+          </svg>
+        </div>
+      );
+    case 'sprout':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-3.5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="24" height="18" viewBox="0 0 24 18" fill="none">
+            <path
+              d="M12 16V8"
+              stroke="#15803D"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            <path
+              d="M12 9C12 4.5 7 2 3.5 4.5C4.5 9 8.5 10.5 12 9Z"
+              fill="#4ADE80"
+              stroke="#15803D"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M12 9C12 4.5 17 2 20.5 4.5C19.5 9 15.5 10.5 12 9Z"
+              fill="#22C55E"
+              stroke="#15803D"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      );
+    case 'headphones':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-2.5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="36" height="22" viewBox="0 0 36 22" fill="none">
+            <path
+              d="M5 14C5 6.5 10.5 2.5 18 2.5C25.5 2.5 31 6.5 31 14"
+              stroke="#1E293B"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+            <rect
+              x="2"
+              y="11"
+              width="6"
+              height="9"
+              rx="2.5"
+              fill="#A855F7"
+              stroke="#1E293B"
+              strokeWidth="1.5"
+            />
+            <rect
+              x="28"
+              y="11"
+              width="6"
+              height="9"
+              rx="2.5"
+              fill="#A855F7"
+              stroke="#1E293B"
+              strokeWidth="1.5"
+            />
+          </svg>
+        </div>
+      );
+    case 'halo':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-3.5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="28" height="12" viewBox="0 0 28 12" fill="none">
+            <ellipse
+              cx="14"
+              cy="6"
+              rx="10.5"
+              ry="3.5"
+              stroke="#FACC15"
+              strokeWidth="2.8"
+            />
+            <ellipse
+              cx="14"
+              cy="6"
+              rx="10.5"
+              ry="3.5"
+              stroke="#FEF08A"
+              strokeWidth="1"
+            />
+          </svg>
+        </div>
+      );
+    case 'devil_horns':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-3 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="30" height="16" viewBox="0 0 30 16" fill="none">
+            <path
+              d="M11 13C7 12.5 4 9 3.5 3C6.5 5 9.5 6.5 12 10Z"
+              fill="#DC2626"
+              stroke="#7F1D1D"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M19 13C23 12.5 26 9 26.5 3C23.5 5 20.5 6.5 18 10Z"
+              fill="#DC2626"
+              stroke="#7F1D1D"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      );
+    case 'party_hat':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-4.5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="24" height="22" viewBox="0 0 24 22" fill="none">
+            <path
+              d="M4 19L12 3L20 19H4Z"
+              fill="#EC4899"
+              stroke="#831843"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+            <path d="M8.5 10L15.5 10" stroke="#FACC15" strokeWidth="2" />
+            <path d="M6.5 14.5L17.5 14.5" stroke="#38BDF8" strokeWidth="2" />
+            <circle cx="12" cy="2.5" r="2.2" fill="#FACC15" />
+          </svg>
+        </div>
+      );
+    case 'chef':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-4.5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="28" height="22" viewBox="0 0 28 22" fill="none">
+            <path
+              d="M6 14C3.5 13 3 9 5.5 7.5C6.5 4.5 10 3.5 14 4.5C18 3.5 21.5 4.5 22.5 7.5C25 9 24.5 13 22 14V18H6V14Z"
+              fill="#FFFFFF"
+              stroke="#64748B"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+            <line x1="6.5" y1="15" x2="21.5" y2="15" stroke="#CBD5E1" strokeWidth="1.4" />
+          </svg>
+        </div>
+      );
+    case 'wizard':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-4.5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="30" height="22" viewBox="0 0 30 22" fill="none">
+            <path
+              d="M6 17L15 2L22 17H6Z"
+              fill="#6D28D9"
+              stroke="#3B0764"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+            <ellipse
+              cx="15"
+              cy="17.5"
+              rx="13"
+              ry="3"
+              fill="#7C3AED"
+              stroke="#3B0764"
+              strokeWidth="1.4"
+            />
+            <circle cx="14" cy="10" r="1.4" fill="#FACC15" />
+            <circle cx="17" cy="13.5" r="1" fill="#FDE047" />
+          </svg>
+        </div>
+      );
+    case 'flower':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-3 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="24" height="18" viewBox="0 0 24 18" fill="none">
+            <circle cx="12" cy="5" r="3.5" fill="#F9A8D4" stroke="#BE185D" strokeWidth="1.2" />
+            <circle cx="7.5" cy="8.5" r="3.5" fill="#F9A8D4" stroke="#BE185D" strokeWidth="1.2" />
+            <circle cx="16.5" cy="8.5" r="3.5" fill="#F9A8D4" stroke="#BE185D" strokeWidth="1.2" />
+            <circle cx="9.5" cy="12.5" r="3.5" fill="#F9A8D4" stroke="#BE185D" strokeWidth="1.2" />
+            <circle cx="14.5" cy="12.5" r="3.5" fill="#F9A8D4" stroke="#BE185D" strokeWidth="1.2" />
+            <circle cx="12" cy="9" r="2.8" fill="#FACC15" stroke="#B45309" strokeWidth="1.1" />
+          </svg>
+        </div>
+      );
+    case 'beret':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-3 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="28" height="16" viewBox="0 0 28 16" fill="none">
+            <path
+              d="M3 12C3 6.5 8 4 15 4.5C21.5 5 25.5 7.5 25 11.5C24.5 14 19 13.5 14 13.5C8 13.5 3 14.5 3 12Z"
+              fill="#E11D48"
+              stroke="#881337"
+              strokeWidth="1.5"
+            />
+            <path d="M14 4.5L15.5 1.8" stroke="#881337" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+        </div>
+      );
+    default: {
+      // Crisp emoji headwear fallback (grad_cap, cowboy, pirate)
+      const opt = getHatOption(hat);
+      if (!opt) return null;
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-3.5 left-1/2 z-20 -translate-x-1/2 text-base leading-none drop-shadow-xs select-none"
+        >
+          {opt.icon}
+        </div>
+      );
+    }
+  }
+};
+
+interface CrewmateBodyProps {
+  color?: string;
+  hat?: string | null;
+  seed: string;
+  facing?: 'left' | 'right';
+  sitting?: boolean;
+  compact?: boolean;
+  dancing?: boolean;
+  size?: 'stage' | 'preview';
+}
+
+/**
+ * Full Among Us-style crewmate character with glossy visor, backpack, animated legs, and perched hat.
+ */
+export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
+  color,
+  hat,
+  seed,
+  facing = 'right',
+  sitting = false,
+  compact = false,
+  dancing = false,
+  size = 'stage',
+}) => {
+  const suit = getSuitColor(color, seed);
+  const isPreview = size === 'preview';
+
+  const torsoClass = isPreview
+    ? 'h-20 w-16 rounded-t-full rounded-b-2xl border-[3px]'
+    : compact
+      ? 'h-7 w-6.5 rounded-t-full rounded-b-xl border-2 sm:h-8.5 sm:w-7.5'
+      : 'h-9 w-8 rounded-t-full rounded-b-xl border-2 sm:h-11 sm:w-9';
+
+  const visorClass = isPreview
+    ? 'h-7 w-11 -mt-3 rounded-full border-[2.5px]'
+    : compact
+      ? 'h-3 w-4.5 -mt-1.5 rounded-full border'
+      : 'h-3.5 w-5.5 -mt-2 rounded-full border-[1.5px] sm:h-4.5 sm:w-6.5';
+
+  const backpackClass = isPreview
+    ? 'top-6 h-10 w-4 rounded-lg border-[2.5px]'
+    : compact
+      ? 'top-2 h-4 w-2 rounded-md border'
+      : 'top-2.5 h-5 w-2.5 rounded-md border sm:top-3 sm:h-6';
+
+  const hatScale = isPreview ? 1.85 : compact ? 0.85 : 1;
+
+  return (
+    <div className="relative flex flex-col items-center">
+      {/* Headwear perched on top */}
+      <CrewmateHat hat={hat} scale={hatScale} />
+
+      {/* Backpack */}
+      <div
+        className={`absolute border-stone-900/75 ${backpackClass}`}
+        style={{
+          backgroundColor: suit.shade,
+          left: facing === 'right' ? (isPreview ? '-9px' : '-4px') : 'auto',
+          right: facing === 'left' ? (isPreview ? '-9px' : '-4px') : 'auto',
+        }}
+      />
+
+      {/* Main Bean Torso */}
+      <div
+        className={`relative flex items-center justify-center border-stone-900/85 shadow-sm ${torsoClass}`}
+        style={{
+          background: `linear-gradient(155deg, ${suit.body} 55%, ${suit.shade} 100%)`,
+        }}
+      >
+        {/* Classic Glossy Sky-Blue Glass Visor */}
+        <div
+          className={`relative overflow-hidden border-stone-900/75 bg-gradient-to-b from-sky-200 via-cyan-300 to-sky-500 shadow-inner ${visorClass}`}
+          style={{
+            transform:
+              facing === 'right'
+                ? isPreview
+                  ? 'translateX(5px)'
+                  : 'translateX(2.5px)'
+                : isPreview
+                  ? 'translateX(-5px)'
+                  : 'translateX(-2.5px)',
+          }}
+        >
+          {/* Specular Reflection Highlight */}
+          <span
+            className={`absolute left-1 top-0.5 rounded-full bg-white/85 ${
+              isPreview ? 'h-2 w-5' : 'h-1 w-2.5 sm:h-1.5 sm:w-3'
+            }`}
+          />
+        </div>
+      </div>
+
+      {/* Little Legs (supports seated, standing, and lively dancing kicks!) */}
+      {sitting ? (
+        <div className={`-mt-1 flex ${isPreview ? 'gap-3' : 'gap-1.5'}`}>
+          <span
+            className={`${isPreview ? 'h-3 w-4' : 'h-1.5 w-2'} rounded-full border border-stone-900/70`}
+            style={{ backgroundColor: suit.shade }}
+          />
+          <span
+            className={`${isPreview ? 'h-3 w-4' : 'h-1.5 w-2'} rounded-full border border-stone-900/70`}
+            style={{ backgroundColor: suit.shade }}
+          />
+        </div>
+      ) : dancing ? (
+        <div className={`-mt-1 flex ${isPreview ? 'gap-3' : 'gap-1.5'}`}>
+          <motion.span
+            animate={{ y: [0, -3.5, 0, 1, 0], rotate: [-18, 14, -18] }}
+            transition={{ repeat: Infinity, duration: 0.48, ease: 'easeInOut' }}
+            className={`${isPreview ? 'h-4.5 w-4.5' : 'h-2.5 w-2.5'} rounded-b-md border-x-2 border-b-2 border-stone-900/80`}
+            style={{ backgroundColor: suit.shade }}
+          />
+          <motion.span
+            animate={{ y: [0, 1, 0, -3.5, 0], rotate: [14, -18, 14] }}
+            transition={{ repeat: Infinity, duration: 0.48, ease: 'easeInOut' }}
+            className={`${isPreview ? 'h-4.5 w-4.5' : 'h-2.5 w-2.5'} rounded-b-md border-x-2 border-b-2 border-stone-900/80`}
+            style={{ backgroundColor: suit.shade }}
+          />
+        </div>
+      ) : (
+        <div className={`-mt-1 flex ${isPreview ? 'gap-3' : 'gap-1.5'}`}>
+          <span
+            className={`${isPreview ? 'h-4.5 w-4.5' : 'h-2.5 w-2.5'} rounded-b-md border-x-2 border-b-2 border-stone-900/80`}
+            style={{ backgroundColor: suit.shade }}
+          />
+          <span
+            className={`${isPreview ? 'h-4.5 w-4.5' : 'h-2.5 w-2.5'} rounded-b-md border-x-2 border-b-2 border-stone-900/80`}
+            style={{ backgroundColor: suit.shade }}
+          />
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface CrewmateBadgeProps {
+  color?: string;
+  hat?: string | null;
+  seed: string;
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+}
+
+/**
+ * Compact crewmate icon for roster chips, podiums, leaderboards, and chat feeds.
+ */
+export const CrewmateBadge: React.FC<CrewmateBadgeProps> = ({
+  color,
+  hat,
+  seed,
+  size = 'sm',
+}) => {
+  const suit = getSuitColor(color, seed);
+  const hatOpt = getHatOption(hat);
+
+  const dims =
+    size === 'lg'
+      ? { wrap: 'h-12 w-10', visor: 'h-3.5 w-5.5 top-2.5', hatText: 'text-base -top-2.5' }
+      : size === 'md'
+        ? { wrap: 'h-8 w-7', visor: 'h-2.5 w-4 top-1.5', hatText: 'text-xs -top-2' }
+        : size === 'sm'
+          ? { wrap: 'h-6 w-5', visor: 'h-2 w-3 top-1', hatText: 'text-[10px] -top-1.5' }
+          : { wrap: 'h-4.5 w-4', visor: 'h-1.5 w-2.5 top-1', hatText: 'text-[9px] -top-1.5' };
+
+  return (
+    <span className="relative inline-flex shrink-0 items-center justify-center align-middle">
+      {hatOpt && (
+        <span
+          className={`pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 leading-none drop-shadow-2xs ${dims.hatText}`}
+        >
+          {hatOpt.icon}
+        </span>
+      )}
+      <span
+        className={`relative inline-block rounded-t-full rounded-b-md border-[1.5px] border-stone-900/80 shadow-2xs ${dims.wrap}`}
+        style={{
+          background: `linear-gradient(155deg, ${suit.body} 55%, ${suit.shade} 100%)`,
+        }}
+      >
+        <span
+          className={`absolute right-0.5 rounded-full border border-stone-900/70 bg-gradient-to-b from-sky-200 to-sky-400 ${dims.visor}`}
+        />
+      </span>
+    </span>
+  );
+};

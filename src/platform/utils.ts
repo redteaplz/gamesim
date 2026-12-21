@@ -1,22 +1,3 @@
-export const AVATAR_OPTIONS = [
-  '🦊',
-  '🐱',
-  '🐶',
-  '🐰',
-  '🐻',
-  '🐼',
-  '🐨',
-  '🦁',
-  '🐯',
-  '🐸',
-  '🐧',
-  '🦄',
-  '🦋',
-  '🌸',
-  '🎮',
-  '🌟',
-];
-
 export interface SuitColorOption {
   id: string;
   name: string;
@@ -26,19 +7,54 @@ export interface SuitColorOption {
 
 export const SUIT_COLOR_OPTIONS: SuitColorOption[] = [
   { id: 'rose', name: '珊瑚紅', body: '#f43f5e', shade: '#be123c' },
+  { id: 'crimson', name: '寶石紅', body: '#dc2626', shade: '#991b1b' },
   { id: 'orange', name: '活力橘', body: '#f97316', shade: '#c2410c' },
   { id: 'amber', name: '琥珀金', body: '#f59e0b', shade: '#b45309' },
   { id: 'yellow', name: '亮黃色', body: '#facc15', shade: '#ca8a04' },
   { id: 'lime', name: '嫩芽綠', body: '#84cc16', shade: '#4d7c0f' },
   { id: 'emerald', name: '翡翠綠', body: '#10b981', shade: '#047857' },
   { id: 'teal', name: '湖水青', body: '#14b8a6', shade: '#0f766e' },
+  { id: 'cyan', name: '冰川青', body: '#06b6d4', shade: '#0e7490' },
   { id: 'sky', name: '天空藍', body: '#0ea5e9', shade: '#0369a1' },
   { id: 'indigo', name: '靛青藍', body: '#6366f1', shade: '#4338ca' },
   { id: 'violet', name: '紫羅蘭', body: '#8b5cf6', shade: '#5b21b6' },
   { id: 'pink', name: '櫻花粉', body: '#ec4899', shade: '#be185d' },
+  { id: 'brown', name: '可可棕', body: '#92400e', shade: '#5c2808' },
   { id: 'slate', name: '午夜灰', body: '#475569', shade: '#1e293b' },
   { id: 'cream', name: '奶油白', body: '#f5f0e6', shade: '#b8aa96' },
 ];
+
+export interface HatOption {
+  id: string;
+  name: string;
+  icon: string;
+}
+
+export const HAT_OPTIONS: HatOption[] = [
+  { id: 'crown', name: '王者皇冠', icon: '👑' },
+  { id: 'tophat', name: '紳士高帽', icon: '🎩' },
+  { id: 'cap', name: '運動鴨舌帽', icon: '🧢' },
+  { id: 'bow', name: '蝴蝶結', icon: '🎀' },
+  { id: 'cat_ears', name: '貓咪耳朵', icon: '🐱' },
+  { id: 'bunny_ears', name: '兔兔長耳', icon: '🐰' },
+  { id: 'sprout', name: '頭頂嫩芽', icon: '🌱' },
+  { id: 'headphones', name: '電競耳機', icon: '🎧' },
+  { id: 'grad_cap', name: '學士帽', icon: '🎓' },
+  { id: 'cowboy', name: '牛仔帽', icon: '🤠' },
+  { id: 'wizard', name: '巫師尖帽', icon: '🧙' },
+  { id: 'halo', name: '天使光環', icon: '😇' },
+  { id: 'devil_horns', name: '小惡魔角', icon: '😈' },
+  { id: 'party_hat', name: '派對尖帽', icon: '🎉' },
+  { id: 'chef', name: '主廚白帽', icon: '👨‍🍳' },
+  { id: 'flower', name: '櫻花頭飾', icon: '🌸' },
+  { id: 'beret', name: '藝術貝雷帽', icon: '🎨' },
+  { id: 'pirate', name: '海盜船長帽', icon: '🏴‍☠️' },
+];
+
+export function getHatOption(hatId: string | null | undefined): HatOption | null {
+  if (!hatId || hatId === 'none') return null;
+  return HAT_OPTIONS.find((h) => h.id === hatId) || null;
+}
 
 export function getSuitColor(
   colorId: string | undefined,
@@ -53,6 +69,16 @@ export function getSuitColor(
     hash = (hash * 31 + fallbackSeed.charCodeAt(i)) >>> 0;
   }
   return SUIT_COLOR_OPTIONS[hash % SUIT_COLOR_OPTIONS.length];
+}
+
+export function pickRandomUnusedColor(usedColorIds: Iterable<string>): string {
+  const used = new Set<string>();
+  for (const id of usedColorIds) {
+    if (id) used.add(id);
+  }
+  const available = SUIT_COLOR_OPTIONS.filter((c) => !used.has(c.id));
+  const pool = available.length > 0 ? available : SUIT_COLOR_OPTIONS;
+  return pool[Math.floor(Math.random() * pool.length)].id;
 }
 
 const CODE_CHARS = '0123456789';
@@ -129,6 +155,18 @@ function playTone(
 
 export const sfx = {
   click: () => playTone(520, 0.06, 'triangle', 0.05),
+  dance: () => {
+    playTone(523.25, 0.09, 'triangle', 0.065, 0);
+    playTone(659.25, 0.09, 'triangle', 0.065, 0.09);
+    playTone(783.99, 0.09, 'triangle', 0.065, 0.18);
+    playTone(1046.5, 0.16, 'sine', 0.07, 0.27);
+  },
+  powerup: () => {
+    playTone(587.33, 0.08, 'sine', 0.06, 0);
+    playTone(880, 0.1, 'sine', 0.07, 0.07);
+    playTone(1174.66, 0.18, 'triangle', 0.075, 0.14);
+    playTone(1567.98, 0.24, 'sine', 0.06, 0.22);
+  },
   dropIn: () => {
     playTone(540, 0.09, 'sine', 0.045, 0);
     playTone(340, 0.1, 'sine', 0.05, 0.08);
@@ -165,8 +203,6 @@ const PROFILE_KEY = 'partyhub_profile_v1';
 
 export function loadSavedProfile(): {
   name: string;
-  avatar: string;
-  color: string;
 } {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
@@ -175,17 +211,6 @@ export function loadSavedProfile(): {
       if (parsed && typeof parsed.name === 'string') {
         return {
           name: parsed.name.slice(0, 14),
-          avatar:
-            typeof parsed.avatar === 'string'
-              ? parsed.avatar
-              : AVATAR_OPTIONS[0],
-          color:
-            typeof parsed.color === 'string' &&
-            SUIT_COLOR_OPTIONS.some((c) => c.id === parsed.color)
-              ? parsed.color
-              : SUIT_COLOR_OPTIONS[
-                  Math.floor(Math.random() * SUIT_COLOR_OPTIONS.length)
-                ].id,
         };
       }
     }
@@ -194,20 +219,12 @@ export function loadSavedProfile(): {
   }
   return {
     name: '',
-    avatar: AVATAR_OPTIONS[Math.floor(Math.random() * AVATAR_OPTIONS.length)],
-    color:
-      SUIT_COLOR_OPTIONS[Math.floor(Math.random() * SUIT_COLOR_OPTIONS.length)]
-        .id,
   };
 }
 
-export function saveProfile(profile: {
-  name: string;
-  avatar: string;
-  color: string;
-}) {
+export function saveProfile(profile: { name: string }) {
   try {
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ name: profile.name }));
   } catch {
     // ignore
   }

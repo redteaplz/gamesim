@@ -5,13 +5,19 @@ import type {
   RoomAdapter,
   RoomData,
   RoomMeta,
+  WardrobeLockResult,
 } from '../types';
-import { generateId, generateRoomCode } from '../utils';
+import {
+  generateId,
+  generateRoomCode,
+  pickRandomUnusedColor,
+} from '../utils';
 
 const ROOMS_PREFIX = 'partyhub_room_v1_';
 const QUIZZES_PREFIX = 'partyhub_quiz_v1_';
 const USER_KEY = 'partyhub_local_user_id_v1';
 const CHANNEL_NAME = 'partyhub_realtime_v1';
+const WARDROBE_LOCK_TTL_MS = 90_000;
 
 function applyPathPatch(root: Record<string, unknown>, path: string, value: unknown) {
   const parts = path.split('/').filter(Boolean);
@@ -127,8 +133,8 @@ export class LocalRoomAdapter implements RoomAdapter {
     this.user = {
       id,
       name: profile?.name?.trim() || this.user?.name || '玩家',
-      avatar: profile?.avatar || this.user?.avatar || '🦊',
-      color: profile?.color || this.user?.color || 'rose',
+      color: profile?.color || this.user?.color || pickRandomUnusedColor([]),
+      hat: profile?.hat ?? null,
     };
     return this.user;
   }
@@ -152,8 +158,12 @@ export class LocalRoomAdapter implements RoomAdapter {
     const clampedMax = Math.min(16, Math.max(2, Math.round(maxPlayers)));
     const now = this.getServerNow();
     const spawn = randomFloorSpot();
+    const assignedColor = pickRandomUnusedColor([]);
     const player: PlayerState = {
-      ...user,
+      id: user.id,
+      name: user.name,
+      color: assignedColor,
+      hat: null,
       score: 0,
       online: true,
       ready: true,
@@ -173,6 +183,7 @@ export class LocalRoomAdapter implements RoomAdapter {
         maxPlayers: clampedMax,
         status: 'waiting',
         createdAt: now,
+        wardrobeLock: null,
         settings,
       },
       players: {
@@ -201,16 +212,30 @@ export class LocalRoomAdapter implements RoomAdapter {
     const now = this.getServerNow();
     const spawn = randomFloorSpot();
 
+    const otherColors = Object.values(room.players || {})
+      .filter((p) => p.id !== user.id)
+      .map((p) => p.color || '')
+      .filter(Boolean);
+    const otherColorSet = new Set(otherColors);
+
+    const assignedColor =
+      existing?.color && !otherColorSet.has(existing.color)
+        ? existing.color
+        : pickRandomUnusedColor(otherColors);
+
     room.players[user.id] = existing
       ? {
           ...existing,
           name: user.name,
-          avatar: user.avatar,
-          color: user.color,
+          color: assignedColor,
+          hat: existing.hat ?? null,
           online: true,
         }
       : {
-          ...user,
+          id: user.id,
+          name: user.name,
+          color: assignedColor,
+          hat: null,
           score: 0,
           online: true,
           ready: false,
@@ -231,6 +256,9 @@ export class LocalRoomAdapter implements RoomAdapter {
     const room = this.readRoom(upper);
     if (!room) return;
     delete room.players[playerId];
+    if (room.meta.wardrobeLock?.playerId === playerId) {
+      room.meta.wardrobeLock = null;
+    }
     const remaining = Object.values(room.players).filter((p) => !p.isBot);
     if (remaining.length === 0) {
       this.writeRoom(upper, null);
@@ -312,7 +340,40 @@ export class LocalRoomAdapter implements RoomAdapter {
     const room = this.readRoom(code);
     if (!room) return;
     delete room.players[playerId];
+    if (room.meta.wardrobeLock?.playerId === playerId) {
+      room.meta.wardrobeLock = null;
+    }
     this.writeRoom(code, room);
+  }
+
+  async acquireWardrobeLock(
+    code: string,
+    playerId: string
+  ): Promise<WardrobeLockResult> {
+    const room = this.readRoom(code);
+    if (!room) return { acquired: false, ownerId: null };
+    const now = this.getServerNow();
+    const current = room.meta.wardrobeLock;
+    if (current && current.playerId !== playerId) {
+      const owner = room.players[current.playerId];
+      const isAlive = Boolean(owner && owner.online !== false);
+      const isFresh = now - current.lockedAt < WARDROBE_LOCK_TTL_MS;
+      if (isAlive && isFresh) {
+        return { acquired: false, ownerId: current.playerId };
+      }
+    }
+    room.meta.wardrobeLock = { playerId, lockedAt: now };
+    this.writeRoom(code, room);
+    return { acquired: true, ownerId: playerId };
+  }
+
+  async releaseWardrobeLock(code: string, playerId: string): Promise<void> {
+    const room = this.readRoom(code);
+    if (!room) return;
+    if (room.meta.wardrobeLock?.playerId === playerId) {
+      room.meta.wardrobeLock = null;
+      this.writeRoom(code, room);
+    }
   }
 
   async setGameState(

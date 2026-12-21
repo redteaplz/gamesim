@@ -2,7 +2,7 @@ export type TransportMode = 'firebase' | 'local';
 
 export type RoomStatus = 'waiting' | 'playing' | 'finished';
 
-export type RoomPropId = 'water' | 'arcade' | 'coffee' | 'jukebox';
+export type RoomPropId = 'wardrobe' | 'arcade' | 'coffee' | 'jukebox';
 
 export interface PlayerLobbyPose {
   x: number;
@@ -11,6 +11,11 @@ export interface PlayerLobbyPose {
   pr?: RoomPropId | null; // synced interactive prop id
   em?: string | null; // synced interaction emote
   t: number; // timestamp
+}
+
+export interface WardrobeLock {
+  playerId: string;
+  lockedAt: number;
 }
 
 export interface FirebaseClientConfig {
@@ -26,8 +31,9 @@ export interface FirebaseClientConfig {
 export interface PlayerProfile {
   id: string;
   name: string;
-  avatar: string;
+  avatar?: string;
   color?: string;
+  hat?: string | null;
   isBot?: boolean;
 }
 
@@ -51,6 +57,7 @@ export interface RoomMeta {
   maxPlayers: number;
   status: RoomStatus;
   createdAt: number;
+  wardrobeLock?: WardrobeLock | null;
   settings: Record<string, unknown>;
 }
 
@@ -72,6 +79,11 @@ export interface GameModuleMeta {
   durationLabel: string;
   status: 'available' | 'coming_soon';
   accent: string;
+}
+
+export interface WardrobeLockResult {
+  acquired: boolean;
+  ownerId: string | null;
 }
 
 export interface RoomAdapter {
@@ -100,6 +112,11 @@ export interface RoomAdapter {
   ): Promise<void>;
   addBotPlayer?(code: string, bot: PlayerState): Promise<void>;
   removePlayer(code: string, playerId: string): Promise<void>;
+  acquireWardrobeLock(
+    code: string,
+    playerId: string
+  ): Promise<WardrobeLockResult>;
+  releaseWardrobeLock(code: string, playerId: string): Promise<void>;
   setGameState(code: string, state: Record<string, unknown> | null): Promise<void>;
   submitAction(
     code: string,
