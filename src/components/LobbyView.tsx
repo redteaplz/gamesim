@@ -75,7 +75,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             <Sparkles className="h-3 w-3" /> 即時連線派對與桌遊平台
           </div>
           <h1 className="mt-2 text-2xl font-black tracking-tight text-stone-900 sm:text-3xl">
-            PartyHub 遊戲大廳
+            遊戲大廳
           </h1>
           <p className="mt-1 text-xs leading-relaxed text-stone-500 sm:text-sm">
             輸入遊戲 ID、選擇遊戲模式與人數上限即可開房；頭像、角色顏色與題庫皆於等待大廳中設定。
@@ -275,11 +275,15 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 </label>
                 <input
                   type="text"
-                  maxLength={6}
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={4}
                   value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  placeholder="輸入 4 碼房號（例：AB12）"
-                  className="w-full rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3.5 text-center font-mono text-xl font-black tracking-[0.25em] text-stone-900 uppercase outline-none transition placeholder:font-sans placeholder:text-sm placeholder:font-medium placeholder:tracking-normal focus:border-stone-900 focus:bg-white"
+                  onChange={(e) =>
+                    setJoinCode(e.target.value.replace(/\D/g, '').slice(0, 4))
+                  }
+                  placeholder="輸入 4 位數字房號（例：4829）"
+                  className="w-full rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3.5 text-center font-mono text-xl font-black tracking-[0.3em] text-stone-900 outline-none transition placeholder:font-sans placeholder:text-sm placeholder:font-medium placeholder:tracking-normal focus:border-stone-900 focus:bg-white"
                 />
                 <p className="mt-2 text-center text-xs text-stone-400">
                   加入房間後將自動進入房主所選擇的遊戲模式與等待大廳

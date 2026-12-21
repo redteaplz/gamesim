@@ -55,7 +55,7 @@ export function getSuitColor(
   return SUIT_COLOR_OPTIONS[hash % SUIT_COLOR_OPTIONS.length];
 }
 
-const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const CODE_CHARS = '0123456789';
 
 export function generateRoomCode(length = 4): string {
   let result = '';
