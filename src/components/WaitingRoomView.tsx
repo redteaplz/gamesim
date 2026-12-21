@@ -8,15 +8,32 @@ import {
   Crown,
   Edit3,
   Link2,
+  Loader2,
   LogOut,
+  Music,
   Palette,
   Play,
+  Search,
   Share2,
   SlidersHorizontal,
   Smile,
   Trash2,
   Users,
 } from 'lucide-react';
+import {
+  CUSTOM_PLAYLIST_ID,
+  loadPresetPlaylist,
+  loadSavedCustomPlaylist,
+  PRESET_PLAYLISTS,
+  saveCustomPlaylist,
+  shuffleTracks,
+} from '../games/music-quiz/itunesApi';
+import { PlaylistEditorModal } from '../games/music-quiz/PlaylistEditorModal';
+import type {
+  MusicGameState,
+  MusicQuizSettings,
+  MusicTrack,
+} from '../games/music-quiz/types';
 import {
   buildBankQuestionIds,
   CUSTOM_BANK_ID,
@@ -56,7 +73,9 @@ interface WaitingRoomViewProps {
   currentAvatar: string;
   currentColor: string;
   customQuestions: QuizQuestion[] | null;
+  musicTracks: MusicTrack[] | null;
   onCustomQuestionsLoaded: (questions: QuizQuestion[] | null) => void;
+  onMusicTracksLoaded: (tracks: MusicTrack[] | null) => void;
   onAvatarChange: (avatar: string) => void;
   onColorChange: (color: string) => void;
   adapter: RoomAdapter;
@@ -91,13 +110,16 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   currentAvatar,
   currentColor,
   customQuestions,
+  musicTracks,
   onCustomQuestionsLoaded,
+  onMusicTracksLoaded,
   onAvatarChange,
   onColorChange,
   adapter,
   onLeave,
 }) => {
   const isHost = room.meta.hostId === currentUserId;
+  const isMusicQuiz = room.meta.gameId === 'music-quiz';
   const gameMeta = getGameMeta(room.meta.gameId);
   const maxPlayers = room.meta.maxPlayers || 8;
   const players = Object.values(room.players || {}).sort((a, b) => {
@@ -108,7 +130,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const myAvatar = me?.avatar || currentAvatar;
   const myColor = me?.color || currentColor;
   const myReady = Boolean(me?.ready);
-  const settings = room.meta.settings as unknown as QuizSettings;
+
+  const quizSettings = room.meta.settings as unknown as QuizSettings;
+  const musicSettings = room.meta.settings as unknown as MusicQuizSettings;
 
   const nonHostPlayers = players.filter((p) => p.id !== room.meta.hostId);
   const readyNonHostCount = nonHostPlayers.filter((p) => p.ready).length;
@@ -117,6 +141,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
+  const [loadingPlaylistId, setLoadingPlaylistId] = useState<string | null>(null);
   const [customVersion, setCustomVersion] = useState(0);
   const [hostStarting, setHostStarting] = useState(false);
 
@@ -127,25 +153,38 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const canNativeShare =
     typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
+  // Quick Quiz state helpers
   const banks = useMemo(() => {
     void customVersion;
     return getAllQuestionBanks();
   }, [customVersion]);
-
-  const activeBankId = settings.bankId || DEFAULT_BANK_ID;
+  const activeBankId = quizSettings.bankId || DEFAULT_BANK_ID;
   const activeBank = getBankById(activeBankId);
-  const activeBankLabel = settings.bankName || activeBank.name;
-
+  const activeBankLabel = quizSettings.bankName || activeBank.name;
   const resolvedQuestions = useMemo(
-    () => resolveQuestionsFromSettings(settings, customQuestions),
-    [settings, customQuestions]
+    () =>
+      isMusicQuiz
+        ? []
+        : resolveQuestionsFromSettings(quizSettings, customQuestions),
+    [isMusicQuiz, quizSettings, customQuestions]
   );
-
   const maxQuestionCount =
-    settings.totalAvailable ||
-    settings.questionIds?.length ||
+    quizSettings.totalAvailable ||
+    quizSettings.questionIds?.length ||
     resolvedQuestions.length ||
     10;
+
+  // Music Quiz state helpers
+  const activeMusicTracks = musicTracks || [];
+  const maxMusicCount =
+    musicSettings.totalAvailable ||
+    musicSettings.trackIds?.length ||
+    activeMusicTracks.length ||
+    0;
+  const savedCustomPlaylistCount = useMemo(() => {
+    void customVersion;
+    return loadSavedCustomPlaylist().length;
+  }, [customVersion]);
 
   const copyText = async (text: string) => {
     try {
@@ -220,7 +259,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const nextReady = !myReady;
     if (nextReady) {
       sfx.ready();
-      // Pick a synced seat so ALL players see the exact same chair occupied
       const seat = pickSeatForPlayer(currentUserId, players, maxPlayers);
       await adapter.updatePlayer(room.meta.code, currentUserId, {
         ready: true,
@@ -241,13 +279,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
   };
 
-  const handleUpdateSettings = async (patch: Partial<QuizSettings>) => {
+  // --- Quick Quiz Settings Handlers ---
+  const handleUpdateQuizSettings = async (patch: Partial<QuizSettings>) => {
     if (!isHost) return;
     const next: QuizSettings = {
-      ...settings,
+      ...quizSettings,
       ...patch,
     };
-    // Ensure legacy inline questions array is not kept in RTDB
     delete next.questions;
     await adapter.updateSettings(
       room.meta.code,
@@ -266,7 +304,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       }
       await adapter.saveCustomQuiz(room.meta.code, savedCustom);
       onCustomQuestionsLoaded(savedCustom);
-      await handleUpdateSettings({
+      await handleUpdateQuizSettings({
         bankId: CUSTOM_BANK_ID,
         bankName: '自訂題庫',
         questionIds: savedCustom.map((q) => q.id),
@@ -279,7 +317,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     const bank = getBankById(bankId);
     const nextIds = buildBankQuestionIds(bankId, bankId === MIXED_BANK_ID);
-    await handleUpdateSettings({
+    await handleUpdateQuizSettings({
       bankId,
       bankName: bank.name,
       questionIds: nextIds,
@@ -293,18 +331,95 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     setCustomVersion((v) => v + 1);
     onCustomQuestionsLoaded(questions);
     await adapter.saveCustomQuiz(room.meta.code, questions);
-    await handleUpdateSettings({
+    await handleUpdateQuizSettings({
       bankId: CUSTOM_BANK_ID,
       bankName: '自訂題庫',
       questionIds: questions.map((q) => q.id),
       totalAvailable: questions.length,
       customVersion: Date.now(),
       questionCount:
-        Math.min(settings.questionCount || 10, questions.length) ||
+        Math.min(quizSettings.questionCount || 10, questions.length) ||
         questions.length,
     });
   };
 
+  // --- Music Quiz Settings Handlers ---
+  const handleUpdateMusicSettings = async (
+    patch: Partial<MusicQuizSettings>
+  ) => {
+    if (!isHost) return;
+    const next: MusicQuizSettings = {
+      ...musicSettings,
+      ...patch,
+    };
+    await adapter.updateSettings(
+      room.meta.code,
+      next as unknown as Record<string, unknown>
+    );
+  };
+
+  const handleSelectPlaylist = async (playlistId: string) => {
+    if (!isHost || loadingPlaylistId) return;
+    sfx.click();
+
+    if (playlistId === CUSTOM_PLAYLIST_ID) {
+      const saved = loadSavedCustomPlaylist();
+      if (saved.length === 0) {
+        setPlaylistModalOpen(true);
+        return;
+      }
+      await adapter.saveCustomQuiz(room.meta.code, saved);
+      onMusicTracksLoaded(saved);
+      await handleUpdateMusicSettings({
+        playlistId: CUSTOM_PLAYLIST_ID,
+        playlistName: '自訂歌單',
+        trackIds: saved.map((t) => t.id),
+        totalAvailable: saved.length,
+        playlistVersion: Date.now(),
+        roundCount: Math.min(10, saved.length),
+      });
+      return;
+    }
+
+    const preset = PRESET_PLAYLISTS.find((p) => p.id === playlistId);
+    if (!preset) return;
+    setLoadingPlaylistId(playlistId);
+    try {
+      const loaded = await loadPresetPlaylist(playlistId);
+      if (loaded.length > 0) {
+        await adapter.saveCustomQuiz(room.meta.code, loaded);
+        onMusicTracksLoaded(loaded);
+        await handleUpdateMusicSettings({
+          playlistId: preset.id,
+          playlistName: preset.name,
+          trackIds: loaded.map((t) => t.id),
+          totalAvailable: loaded.length,
+          playlistVersion: Date.now(),
+          roundCount: Math.min(10, loaded.length),
+        });
+      }
+    } finally {
+      setLoadingPlaylistId(null);
+    }
+  };
+
+  const handleSaveCustomPlaylist = async (tracks: MusicTrack[]) => {
+    saveCustomPlaylist(tracks);
+    setCustomVersion((v) => v + 1);
+    onMusicTracksLoaded(tracks);
+    await adapter.saveCustomQuiz(room.meta.code, tracks);
+    await handleUpdateMusicSettings({
+      playlistId: CUSTOM_PLAYLIST_ID,
+      playlistName: '自訂歌單',
+      trackIds: tracks.map((t) => t.id),
+      totalAvailable: tracks.length,
+      playlistVersion: Date.now(),
+      roundCount:
+        Math.min(musicSettings.roundCount || 10, tracks.length) || tracks.length,
+    });
+  };
+
+  // --- Local Bot Spawner ---
   const handleAddBot = async () => {
     if (!adapter.addBotPlayer || players.length >= maxPlayers) return;
     sfx.click();
@@ -340,7 +455,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     await adapter.addBotPlayer(room.meta.code, botState);
 
-    // Let bot drop in and bounce, then walk to a synced free seat and mark Ready
     window.setTimeout(() => {
       const seat = pickSeatForPlayer(
         botId,
@@ -361,14 +475,18 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }, 1600);
   };
 
+  // --- Start Game (supports both Quick Quiz & Music Quiz) ---
+  const canStartContent = isMusicQuiz
+    ? maxMusicCount > 0
+    : resolvedQuestions.length > 0;
+
   const handleStartGame = async () => {
-    if (!isHost || !allOthersReady || hostStarting) return;
-    if (resolvedQuestions.length === 0) return;
+    if (!isHost || !allOthersReady || hostStarting || !canStartContent) return;
 
     sfx.submit();
     setHostStarting(true);
 
-    // Sync host sitting down on a free chair so ALL players see the host sit in that exact seat
+    // Sync host sitting down on a free chair so ALL players see the host sit
     const hostSeat = pickSeatForPlayer(currentUserId, players, maxPlayers);
     await adapter.updatePlayer(room.meta.code, currentUserId, {
       pos: {
@@ -381,20 +499,59 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       },
     });
 
-    // Let everyone enjoy the host's sit-down animation before starting round 1
     await new Promise((resolve) => window.setTimeout(resolve, 720));
 
+    if (isMusicQuiz) {
+      const baseIds =
+        musicSettings.trackIds && musicSettings.trackIds.length > 0
+          ? musicSettings.trackIds
+          : activeMusicTracks.map((t) => t.id);
+      const shuffledIds = shuffleTracks(baseIds);
+      const totalRounds = Math.min(
+        musicSettings.roundCount || 10,
+        shuffledIds.length
+      );
+
+      const startState: MusicGameState = {
+        phase: 'question',
+        roundIndex: 0,
+        totalRounds,
+        timeLimitSec: musicSettings.timeLimitSec || 30,
+        roundStartedAt: adapter.getServerNow(),
+        trackId: shuffledIds[0],
+        lastRoundResults: null,
+      };
+
+      const updates: Record<string, unknown> = {
+        'meta/status': 'playing',
+        'meta/settings/trackIds': shuffledIds,
+        actions: null,
+        state: startState,
+      };
+      for (const p of players) {
+        updates[`players/${p.id}/score`] = 0;
+        updates[`players/${p.id}/correctCount`] = 0;
+        updates[`players/${p.id}/streak`] = 0;
+        updates[`players/${p.id}/maxStreak`] = 0;
+        updates[`players/${p.id}/totalResponseMs`] = 0;
+      }
+      await adapter.patchRoom(room.meta.code, updates);
+      setHostStarting(false);
+      return;
+    }
+
+    // Quick Quiz Start
     let orderedIds: string[];
     if (activeBankId === MIXED_BANK_ID) {
       orderedIds = buildBankQuestionIds(MIXED_BANK_ID, true);
-    } else if (settings.questionIds && settings.questionIds.length > 0) {
-      orderedIds = settings.questionIds;
+    } else if (quizSettings.questionIds && quizSettings.questionIds.length > 0) {
+      orderedIds = quizSettings.questionIds;
     } else {
       orderedIds = resolvedQuestions.map((q) => q.id);
     }
 
     const totalRounds = Math.min(
-      settings.questionCount || 10,
+      quizSettings.questionCount || 10,
       orderedIds.length
     );
 
@@ -402,14 +559,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       phase: 'question',
       roundIndex: 0,
       totalRounds,
-      timeLimitSec: settings.timeLimitSec || 30,
+      timeLimitSec: quizSettings.timeLimitSec || 30,
       roundStartedAt: adapter.getServerNow(),
       questionId: orderedIds[0],
       lastRoundResults: null,
       lastCorrectIndex: null,
     };
 
-    // Single atomic multi-path write: reset scores + clear actions + set playing status + round 1 state
     const updates: Record<string, unknown> = {
       'meta/status': 'playing',
       'meta/settings/questionIds': orderedIds,
@@ -437,7 +593,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         className="flex flex-col gap-4 rounded-3xl border border-rose-200/70 bg-white/95 p-5 shadow-xl shadow-rose-100/50 lg:flex-row lg:items-center lg:justify-between"
       >
         <div className="min-w-0">
-          <div className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-3 py-0.5 text-xs font-extrabold text-rose-700">
+          <div
+            className={`mb-1 inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-extrabold ${
+              isMusicQuiz
+                ? 'bg-violet-100 text-violet-700'
+                : 'bg-rose-100 text-rose-700'
+            }`}
+          >
             {gameMeta.icon} {gameMeta.title}・等待大廳（{maxPlayers} 人座）
           </div>
           <h2 className="text-xl font-black text-stone-900 sm:text-2xl">
@@ -455,7 +617,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             className={`inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-black shadow-md transition active:scale-95 ${
               copiedLink
                 ? 'bg-emerald-600 text-white'
-                : 'bg-gradient-to-r from-rose-500 to-amber-500 text-white hover:brightness-105'
+                : isMusicQuiz
+                  ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white hover:brightness-105'
+                  : 'bg-gradient-to-r from-rose-500 to-amber-500 text-white hover:brightness-105'
             }`}
           >
             {copiedLink ? (
@@ -536,7 +700,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             transition={{ delay: 0.04 }}
             className="space-y-4 rounded-3xl border border-stone-200/80 bg-white/95 p-4 shadow-md sm:p-5"
           >
-            {/* Color Selector */}
             <div>
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="flex items-center gap-2 text-xs font-extrabold text-stone-900 sm:text-sm">
@@ -581,7 +744,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
             <div className="border-t border-stone-100" />
 
-            {/* Avatar Selector */}
             <div>
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="flex items-center gap-2 text-xs font-extrabold text-stone-900 sm:text-sm">
@@ -678,147 +840,301 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           </div>
         </div>
 
-        {/* Right Column: Question Bank, Rules & Ready/Start CTA */}
+        {/* Right Column: Game-Specific Settings & Ready/Start CTA */}
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.08 }}
           className="flex flex-col justify-between gap-5 rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-md lg:col-span-5 xl:col-span-4"
         >
-          <div className="space-y-4">
-            <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
-              <SlidersHorizontal className="h-4 w-4 text-rose-500" /> 題庫與遊戲設定
-            </h3>
+          {isMusicQuiz ? (
+            /* ========== MUSIC QUIZ SETTINGS ========== */
+            <div className="space-y-4">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
+                <Music className="h-4 w-4 text-violet-500" /> 歌單與猜歌設定
+              </h3>
 
-            {/* Question Bank Picker */}
-            <div>
-              <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                <span className="inline-flex items-center gap-1">
-                  <BookOpen className="h-3.5 w-3.5 text-rose-500" /> 題庫分類
-                </span>
-                <span className="rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-extrabold text-stone-700">
-                  {activeBank.icon} {activeBankLabel}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {banks.map((bank) => {
-                  const isSelected = activeBankId === bank.id;
-                  return (
-                    <button
-                      key={bank.id}
-                      type="button"
-                      disabled={!isHost}
-                      onClick={() => void handleSelectBank(bank.id)}
-                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                        isSelected
-                          ? 'border-stone-900 bg-stone-900 text-white'
-                          : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-rose-300 hover:bg-rose-50/40 disabled:opacity-55'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        <span>{bank.icon}</span>
-                        <span>{bank.name}</span>
-                      </span>
-                      <span
-                        className={`text-[10px] ${
-                          isSelected ? 'text-stone-300' : 'text-stone-400'
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                  <span>選擇歌單</span>
+                  <span className="rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-extrabold text-violet-700">
+                    🎵 {musicSettings.playlistName || '華語金曲'}（{maxMusicCount} 首）
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PRESET_PLAYLISTS.map((p) => {
+                    const isSelected = musicSettings.playlistId === p.id;
+                    const isLoadingThis = loadingPlaylistId === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        disabled={!isHost || loadingPlaylistId !== null}
+                        onClick={() => void handleSelectPlaylist(p.id)}
+                        className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                          isSelected
+                            ? 'border-stone-900 bg-stone-900 text-white'
+                            : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-violet-300 hover:bg-violet-50/40 disabled:opacity-55'
                         }`}
                       >
-                        {bank.isCustom
-                          ? bank.questions.length > 0
-                            ? `${bank.questions.length}題`
-                            : '編輯'
-                          : `${bank.questions.length}題`}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                        <span className="inline-flex items-center gap-1.5">
+                          {isLoadingThis ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <span>{p.icon}</span>
+                          )}
+                          <span>{p.name}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
 
-            <div>
-              <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                <span>總題數</span>
-                <span className="rounded-lg bg-rose-100 px-2 py-0.5 font-black text-rose-700 tabular-nums">
-                  {Math.min(settings.questionCount, maxQuestionCount)} 題
-                </span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={maxQuestionCount}
-                value={Math.min(settings.questionCount, maxQuestionCount)}
-                disabled={!isHost}
-                onChange={(e) =>
-                  void handleUpdateSettings({
-                    questionCount: Number(e.target.value),
-                  })
-                }
-                className="w-full accent-rose-500 disabled:opacity-50"
-              />
-            </div>
-
-            <div>
-              <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                <span>每題作答時間</span>
-                <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-black text-amber-800 tabular-nums">
-                  {settings.timeLimitSec} 秒
-                </span>
-              </div>
-              <div className="grid grid-cols-4 gap-1.5">
-                {[15, 20, 30, 45].map((sec) => (
                   <button
-                    key={sec}
                     type="button"
-                    disabled={!isHost}
-                    onClick={() =>
-                      void handleUpdateSettings({ timeLimitSec: sec })
-                    }
-                    className={`rounded-xl py-2 text-xs font-extrabold transition ${
-                      settings.timeLimitSec === sec
-                        ? 'bg-stone-900 text-white'
-                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:opacity-50'
+                    disabled={!isHost || loadingPlaylistId !== null}
+                    onClick={() => void handleSelectPlaylist(CUSTOM_PLAYLIST_ID)}
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                      musicSettings.playlistId === CUSTOM_PLAYLIST_ID
+                        ? 'border-stone-900 bg-stone-900 text-white'
+                        : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-violet-300 hover:bg-violet-50/40 disabled:opacity-55'
                     }`}
                   >
-                    {sec}s
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>🔍</span>
+                      <span>自訂歌單</span>
+                    </span>
+                    <span
+                      className={`text-[10px] ${
+                        musicSettings.playlistId === CUSTOM_PLAYLIST_ID
+                          ? 'text-stone-300'
+                          : 'text-stone-400'
+                      }`}
+                    >
+                      {savedCustomPlaylistCount > 0
+                        ? `${savedCustomPlaylistCount}首`
+                        : '搜歌'}
+                    </span>
                   </button>
-                ))}
+                </div>
               </div>
-            </div>
 
-            <div className="rounded-2xl border border-stone-100 bg-stone-50 p-3 text-xs leading-relaxed text-stone-600">
-              <strong className="text-stone-900">計分規則：</strong>
-              答對獲得 <strong>500</strong> 基本分＋最多 <strong>500</strong>{' '}
-              速度加分（越快作答分數越高，最高 <strong>1,000</strong> 分/題）。
-            </div>
+              {maxMusicCount > 0 && (
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                    <span>猜歌曲數</span>
+                    <span className="rounded-lg bg-violet-100 px-2 py-0.5 font-black text-violet-700 tabular-nums">
+                      {Math.min(musicSettings.roundCount || 10, maxMusicCount)} 首
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={maxMusicCount}
+                    value={Math.min(musicSettings.roundCount || 10, maxMusicCount)}
+                    disabled={!isHost}
+                    onChange={(e) =>
+                      void handleUpdateMusicSettings({
+                        roundCount: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-violet-500 disabled:opacity-50"
+                  />
+                </div>
+              )}
 
-            {isHost && (
-              <button
-                type="button"
-                onClick={() => setEditorOpen(true)}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-2.5 text-xs font-extrabold text-stone-800 transition hover:border-rose-300 hover:bg-rose-50/50"
-              >
-                <Edit3 className="h-3.5 w-3.5 text-rose-500" />
-                自訂 / 編輯目前題庫（{maxQuestionCount} 題）
-              </button>
-            )}
-          </div>
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                  <span>每首作答時間</span>
+                  <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-black text-amber-800 tabular-nums">
+                    {musicSettings.timeLimitSec || 30} 秒
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[15, 20, 30].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() =>
+                        void handleUpdateMusicSettings({ timeLimitSec: sec })
+                      }
+                      className={`rounded-xl py-2 text-xs font-extrabold transition ${
+                        (musicSettings.timeLimitSec || 30) === sec
+                          ? 'bg-stone-900 text-white'
+                          : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:opacity-50'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-violet-100 bg-violet-50/60 p-3 text-xs leading-relaxed text-stone-600">
+                <strong className="text-stone-900">Gartic 搶答規則：</strong>
+                聽 30 秒高音質試聽片段，直接在輸入框打字猜歌名！猜中會<strong>自動保密</strong>並依速度與名次計分（第 1 名額外 +100 分），倒數過程會逐步揭曉歌手與字元提示。
+              </div>
+
+              {isHost && (
+                <button
+                  type="button"
+                  onClick={() => setPlaylistModalOpen(true)}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-violet-200 bg-white px-4 py-2.5 text-xs font-extrabold text-violet-800 transition hover:border-violet-400 hover:bg-violet-50/60"
+                >
+                  <Search className="h-3.5 w-3.5 text-violet-600" />
+                  線上搜歌 / 編輯歌單（目前 {maxMusicCount} 首）
+                </button>
+              )}
+            </div>
+          ) : (
+            /* ========== QUICK QUIZ SETTINGS ========== */
+            <div className="space-y-4">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
+                <SlidersHorizontal className="h-4 w-4 text-rose-500" /> 題庫與遊戲設定
+              </h3>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                  <span className="inline-flex items-center gap-1">
+                    <BookOpen className="h-3.5 w-3.5 text-rose-500" /> 題庫分類
+                  </span>
+                  <span className="rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-extrabold text-stone-700">
+                    {activeBank.icon} {activeBankLabel}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {banks.map((bank) => {
+                    const isSelected = activeBankId === bank.id;
+                    return (
+                      <button
+                        key={bank.id}
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => void handleSelectBank(bank.id)}
+                        className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                          isSelected
+                            ? 'border-stone-900 bg-stone-900 text-white'
+                            : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-rose-300 hover:bg-rose-50/40 disabled:opacity-55'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>{bank.icon}</span>
+                          <span>{bank.name}</span>
+                        </span>
+                        <span
+                          className={`text-[10px] ${
+                            isSelected ? 'text-stone-300' : 'text-stone-400'
+                          }`}
+                        >
+                          {bank.isCustom
+                            ? bank.questions.length > 0
+                              ? `${bank.questions.length}題`
+                              : '編輯'
+                            : `${bank.questions.length}題`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                  <span>總題數</span>
+                  <span className="rounded-lg bg-rose-100 px-2 py-0.5 font-black text-rose-700 tabular-nums">
+                    {Math.min(quizSettings.questionCount, maxQuestionCount)} 題
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={maxQuestionCount}
+                  value={Math.min(quizSettings.questionCount, maxQuestionCount)}
+                  disabled={!isHost}
+                  onChange={(e) =>
+                    void handleUpdateQuizSettings({
+                      questionCount: Number(e.target.value),
+                    })
+                  }
+                  className="w-full accent-rose-500 disabled:opacity-50"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                  <span>每題作答時間</span>
+                  <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-black text-amber-800 tabular-nums">
+                    {quizSettings.timeLimitSec} 秒
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[15, 20, 30, 45].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() =>
+                        void handleUpdateQuizSettings({ timeLimitSec: sec })
+                      }
+                      className={`rounded-xl py-2 text-xs font-extrabold transition ${
+                        quizSettings.timeLimitSec === sec
+                          ? 'bg-stone-900 text-white'
+                          : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:opacity-50'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-stone-100 bg-stone-50 p-3 text-xs leading-relaxed text-stone-600">
+                <strong className="text-stone-900">計分規則：</strong>
+                答對獲得 <strong>500</strong> 基本分＋最多 <strong>500</strong>{' '}
+                速度加分（越快作答分數越高，最高 <strong>1,000</strong> 分/題）。
+              </div>
+
+              {isHost && (
+                <button
+                  type="button"
+                  onClick={() => setEditorOpen(true)}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-2.5 text-xs font-extrabold text-stone-800 transition hover:border-rose-300 hover:bg-rose-50/50"
+                >
+                  <Edit3 className="h-3.5 w-3.5 text-rose-500" />
+                  自訂 / 編輯目前題庫（{maxQuestionCount} 題）
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Host Start Button vs Player Ready Toggle */}
           {isHost ? (
             <div className="space-y-2">
               <button
                 type="button"
-                disabled={!allOthersReady || hostStarting}
+                disabled={
+                  !allOthersReady ||
+                  hostStarting ||
+                  !canStartContent ||
+                  loadingPlaylistId !== null
+                }
                 onClick={() => void handleStartGame()}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-4 text-base font-black text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:from-stone-300 disabled:to-stone-300 disabled:shadow-none"
+                className={`flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-base font-black text-white shadow-lg transition hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:from-stone-300 disabled:to-stone-300 disabled:shadow-none ${
+                  isMusicQuiz
+                    ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500 shadow-violet-200'
+                    : 'bg-gradient-to-r from-rose-500 to-amber-500 shadow-rose-200'
+                }`}
               >
                 <Play className="h-5 w-5 fill-current" />
                 {hostStarting
                   ? '入座中，即將開始...'
-                  : allOthersReady
-                    ? '開始遊戲！'
-                    : `等待所有人準備（${readyNonHostCount}/${nonHostPlayers.length}）`}
+                  : !canStartContent
+                    ? isMusicQuiz
+                      ? '請先加入至少 1 首歌曲'
+                      : '請先設定題庫'
+                    : allOthersReady
+                      ? '開始遊戲！'
+                      : `等待所有人準備（${readyNonHostCount}/${nonHostPlayers.length}）`}
               </button>
               {!allOthersReady && (
                 <p className="text-center text-[11px] font-semibold text-stone-400">
@@ -850,13 +1166,25 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         </motion.div>
       </div>
 
-      <QuestionEditorModal
-        open={editorOpen}
-        bankName={activeBankLabel}
-        questions={resolvedQuestions}
-        onClose={() => setEditorOpen(false)}
-        onSave={(qs) => void handleSaveQuestions(qs)}
-      />
+      {!isMusicQuiz && (
+        <QuestionEditorModal
+          open={editorOpen}
+          bankName={activeBankLabel}
+          questions={resolvedQuestions}
+          onClose={() => setEditorOpen(false)}
+          onSave={(qs) => void handleSaveQuestions(qs)}
+        />
+      )}
+
+      {isMusicQuiz && (
+        <PlaylistEditorModal
+          open={playlistModalOpen}
+          playlistName={musicSettings.playlistName}
+          tracks={activeMusicTracks}
+          onClose={() => setPlaylistModalOpen(false)}
+          onSave={(tracks) => void handleSaveCustomPlaylist(tracks)}
+        />
+      )}
     </div>
   );
 };

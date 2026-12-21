@@ -17,14 +17,14 @@ export const GAME_REGISTRY: GameModuleMeta[] = [
   {
     id: 'music-quiz',
     title: '猜歌大賽',
-    subtitle: '聽前奏搶答・歌單自訂',
+    subtitle: 'Gartic 打字搶答・30 秒試聽・線上搜歌',
     description:
-      '播放指定秒數歌曲片段，以伺服器時間戳決定搶答順序，支援多人即時比拚。',
+      '播放 30 秒高音質試聽片段，即時打字猜歌名搶分！支援漸進提示、預設歌單與線上自由搜歌。',
     icon: '🎵',
-    minPlayers: 2,
-    maxPlayers: 30,
-    durationLabel: '約 10 分鐘',
-    status: 'coming_soon',
+    minPlayers: 1,
+    maxPlayers: 16,
+    durationLabel: '約 6–10 分鐘',
+    status: 'available',
     accent: 'from-violet-500 to-fuchsia-500',
   },
   {
