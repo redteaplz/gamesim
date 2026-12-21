@@ -161,6 +161,12 @@ export const sfx = {
     playTone(783.99, 0.09, 'triangle', 0.065, 0.18);
     playTone(1046.5, 0.16, 'sine', 0.07, 0.27);
   },
+  powerup: () => {
+    playTone(587.33, 0.08, 'sine', 0.06, 0);
+    playTone(880, 0.1, 'sine', 0.07, 0.07);
+    playTone(1174.66, 0.18, 'triangle', 0.075, 0.14);
+    playTone(1567.98, 0.24, 'sine', 0.06, 0.22);
+  },
   dropIn: () => {
     playTone(540, 0.09, 'sine', 0.045, 0);
     playTone(340, 0.1, 'sine', 0.05, 0.08);

@@ -58,6 +58,8 @@ interface LocalVisualState {
   droppedAt: number;
   greeting?: string;
   lastPoseTs: number;
+  glowStartAt?: number;
+  glowUntil?: number;
 }
 
 const GREETINGS = ['嗨大家！', '空降報到！', '準備開玩！', '加入房間！', '哈囉～'];
@@ -238,6 +240,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             movedDist > 0.5
               ? Math.min(1.8, Math.max(0.32, movedDist / speed))
               : 0.2;
+          const nextArrivesAt = now + dur * 1000;
+          const triggeredCoffeeGlow =
+            p.pos?.pr === 'coffee' && poseTs !== existing.lastPoseTs;
+
           next[p.id] = {
             ...existing,
             x: targetX,
@@ -254,8 +260,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     : 'left'
                   : existing.facing,
             moveDuration: dur,
-            arrivesAt: now + dur * 1000,
+            arrivesAt: nextArrivesAt,
             lastPoseTs: poseTs,
+            ...(triggeredCoffeeGlow
+              ? {
+                  glowStartAt: nextArrivesAt - 60,
+                  glowUntil: nextArrivesAt + 5000,
+                }
+              : {}),
           };
         } else {
           next[p.id] = existing;
@@ -267,13 +279,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     setClockNow(now);
   }, [isWaiting, poseSignature, chairs, hostId, hostStarting, sortedPlayers]);
 
-  // Lightweight local animation clock (only updates while someone is walking or showing drop greeting)
+  // Lightweight local animation clock (only updates while someone is walking, dropping, or glowing)
   useEffect(() => {
     if (!isWaiting) return;
     const hasActiveTransition = Object.values(visuals).some(
       (v) =>
         clockNow < v.arrivesAt + 120 ||
-        (v.greeting && clockNow - v.droppedAt < 2700)
+        (v.greeting && clockNow - v.droppedAt < 2700) ||
+        (v.glowUntil !== undefined && clockNow < v.glowUntil + 120)
     );
     if (!hasActiveTransition) return;
 
@@ -373,6 +386,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     if (!onMovePose) return;
     if (prop.id === 'jukebox') {
       sfx.dance();
+    } else if (prop.id === 'coffee') {
+      sfx.powerup();
     } else {
       sfx.click();
     }
@@ -972,6 +987,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             let isSitting = false;
             let isInteracting = false;
             let isDropping = false;
+            let isGlowing = false;
             let activeProp: RoomPropId | null = null;
             let facing: 'left' | 'right' = 'right';
             let bubbleText: string | undefined;
@@ -1005,6 +1021,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               isSitting = arrived && hasChair;
               isInteracting = arrived && Boolean(propId);
               activeProp = isInteracting ? propId : null;
+              isGlowing =
+                vis.glowStartAt !== undefined &&
+                vis.glowUntil !== undefined &&
+                clockNow >= vis.glowStartAt &&
+                clockNow < vis.glowUntil;
 
               if (player.pos?.em && arrived) {
                 bubbleText = player.pos.em;
@@ -1301,6 +1322,69 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     </>
                   )}
 
+                  {/* 5-Second Coffee Bar Golden Glow Aura & Sparkles */}
+                  {isGlowing && (
+                    <>
+                      <motion.div
+                        animate={{
+                          scale: [0.92, 1.32, 0.96],
+                          opacity: [0.55, 0.95, 0.55],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 0.95,
+                          ease: 'easeInOut',
+                        }}
+                        className="pointer-events-none absolute -inset-3 rounded-full bg-radial from-yellow-200/95 via-amber-300/75 to-transparent blur-md"
+                      />
+                      <motion.div
+                        animate={{
+                          scale: [0.85, 1.45],
+                          opacity: [0.85, 0],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 1.15,
+                          ease: 'easeOut',
+                        }}
+                        className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-yellow-300/85"
+                      />
+                      <motion.span
+                        animate={{
+                          y: [2, -16, -24],
+                          x: [-6, -12, -14],
+                          opacity: [0, 1, 0],
+                          scale: [0.6, 1.15, 0.7],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 1.1,
+                          ease: 'easeOut',
+                        }}
+                        className="pointer-events-none absolute -left-2 top-0 text-xs drop-shadow-[0_0_6px_rgba(250,204,21,0.95)]"
+                      >
+                        ✨
+                      </motion.span>
+                      <motion.span
+                        animate={{
+                          y: [4, -14, -22],
+                          x: [6, 12, 15],
+                          opacity: [0, 1, 0],
+                          scale: [0.6, 1.2, 0.7],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 1.2,
+                          delay: 0.4,
+                          ease: 'easeOut',
+                        }}
+                        className="pointer-events-none absolute -right-2 top-0 text-xs drop-shadow-[0_0_6px_rgba(250,204,21,0.95)]"
+                      >
+                        ⚡
+                      </motion.span>
+                    </>
+                  )}
+
                   {/* Cute Among Us-style Character Body with Headwear & Jukebox Dance */}
                   <motion.div
                     key={`${player.color || ''}-${player.hat || ''}-${stageMode}-${hasAnswered ? 'a' : 'w'}-${isCorrectReveal ? 'c' : isWrongReveal ? 'x' : 'n'}-${isInteracting ? activeProp : 'none'}`}
@@ -1369,7 +1453,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                                   }
                     }
                     className={`relative flex flex-col items-center transition-[filter] duration-300 ${
-                      isWrongReveal ? 'saturate-50 brightness-95' : ''
+                      isWrongReveal
+                        ? 'saturate-50 brightness-95'
+                        : isGlowing
+                          ? 'brightness-125 drop-shadow-[0_0_12px_rgba(250,204,21,0.95)]'
+                          : ''
                     }`}
                   >
                     <CrewmateBody
