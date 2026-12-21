@@ -16,6 +16,7 @@ export interface PlayerProfile {
   id: string;
   name: string;
   avatar: string;
+  color?: string;
   isBot?: boolean;
 }
 
@@ -35,6 +36,7 @@ export interface RoomMeta {
   code: string;
   hostId: string;
   gameId: string;
+  maxPlayers: number;
   status: RoomStatus;
   createdAt: number;
   settings: Record<string, unknown>;
@@ -67,7 +69,8 @@ export interface RoomAdapter {
   createRoom(
     gameId: string,
     profile: PlayerProfile,
-    settings: Record<string, unknown>
+    settings: Record<string, unknown>,
+    maxPlayers?: number
   ): Promise<RoomData>;
   joinRoom(code: string, profile: PlayerProfile): Promise<RoomData>;
   leaveRoom(code: string, playerId: string): Promise<void>;

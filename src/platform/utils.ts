@@ -17,6 +17,43 @@ export const AVATAR_OPTIONS = [
   '🌟',
 ];
 
+export interface SuitColorOption {
+  id: string;
+  name: string;
+  body: string;
+  shade: string;
+}
+
+export const SUIT_COLOR_OPTIONS: SuitColorOption[] = [
+  { id: 'rose', name: '珊瑚紅', body: '#f43f5e', shade: '#be123c' },
+  { id: 'orange', name: '活力橘', body: '#f97316', shade: '#c2410c' },
+  { id: 'amber', name: '琥珀黃', body: '#f59e0b', shade: '#b45309' },
+  { id: 'lime', name: '嫩芽綠', body: '#84cc16', shade: '#4d7c0f' },
+  { id: 'emerald', name: '翡翠綠', body: '#10b981', shade: '#047857' },
+  { id: 'teal', name: '湖水青', body: '#14b8a6', shade: '#0f766e' },
+  { id: 'sky', name: '天空藍', body: '#0ea5e9', shade: '#0369a1' },
+  { id: 'indigo', name: '靛青藍', body: '#6366f1', shade: '#4338ca' },
+  { id: 'violet', name: '紫羅蘭', body: '#8b5cf6', shade: '#5b21b6' },
+  { id: 'pink', name: '櫻花粉', body: '#ec4899', shade: '#be185d' },
+  { id: 'slate', name: '午夜灰', body: '#475569', shade: '#1e293b' },
+  { id: 'cream', name: '奶油白', body: '#f5f0e6', shade: '#b8aa96' },
+];
+
+export function getSuitColor(
+  colorId: string | undefined,
+  fallbackSeed: string
+): SuitColorOption {
+  if (colorId) {
+    const found = SUIT_COLOR_OPTIONS.find((c) => c.id === colorId);
+    if (found) return found;
+  }
+  let hash = 0;
+  for (let i = 0; i < fallbackSeed.length; i++) {
+    hash = (hash * 31 + fallbackSeed.charCodeAt(i)) >>> 0;
+  }
+  return SUIT_COLOR_OPTIONS[hash % SUIT_COLOR_OPTIONS.length];
+}
+
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function generateRoomCode(length = 4): string {
@@ -91,6 +128,10 @@ function playTone(
 
 export const sfx = {
   click: () => playTone(520, 0.06, 'triangle', 0.05),
+  ready: () => {
+    playTone(523.25, 0.08, 'triangle', 0.07);
+    playTone(783.99, 0.14, 'triangle', 0.07, 0.06);
+  },
   submit: () => {
     playTone(587.33, 0.09, 'sine', 0.07);
     playTone(880, 0.14, 'sine', 0.06, 0.06);
@@ -115,7 +156,11 @@ export const sfx = {
 
 const PROFILE_KEY = 'partyhub_profile_v1';
 
-export function loadSavedProfile(): { name: string; avatar: string } {
+export function loadSavedProfile(): {
+  name: string;
+  avatar: string;
+  color: string;
+} {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
     if (raw) {
@@ -127,6 +172,13 @@ export function loadSavedProfile(): { name: string; avatar: string } {
             typeof parsed.avatar === 'string'
               ? parsed.avatar
               : AVATAR_OPTIONS[0],
+          color:
+            typeof parsed.color === 'string' &&
+            SUIT_COLOR_OPTIONS.some((c) => c.id === parsed.color)
+              ? parsed.color
+              : SUIT_COLOR_OPTIONS[
+                  Math.floor(Math.random() * SUIT_COLOR_OPTIONS.length)
+                ].id,
         };
       }
     }
@@ -136,10 +188,17 @@ export function loadSavedProfile(): { name: string; avatar: string } {
   return {
     name: '',
     avatar: AVATAR_OPTIONS[Math.floor(Math.random() * AVATAR_OPTIONS.length)],
+    color:
+      SUIT_COLOR_OPTIONS[Math.floor(Math.random() * SUIT_COLOR_OPTIONS.length)]
+        .id,
   };
 }
 
-export function saveProfile(profile: { name: string; avatar: string }) {
+export function saveProfile(profile: {
+  name: string;
+  avatar: string;
+  color: string;
+}) {
   try {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
   } catch {

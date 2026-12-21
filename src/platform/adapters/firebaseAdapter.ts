@@ -52,6 +52,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       id: uid,
       name: profile?.name?.trim() || this.user?.name || '玩家',
       avatar: profile?.avatar || this.user?.avatar || '🦊',
+      color: profile?.color || this.user?.color || 'rose',
     };
     return this.user;
   }
@@ -68,7 +69,8 @@ export class FirebaseRoomAdapter implements RoomAdapter {
   async createRoom(
     gameId: string,
     profile: PlayerProfile,
-    settings: Record<string, unknown>
+    settings: Record<string, unknown>,
+    maxPlayers = 8
   ): Promise<RoomData> {
     const user = await this.ensureUser(profile);
     let code = generateRoomCode(4);
@@ -78,6 +80,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       code = generateRoomCode(4);
     }
 
+    const clampedMax = Math.min(16, Math.max(2, Math.round(maxPlayers)));
     const now = this.getServerNow();
     const player: PlayerState = {
       ...user,
@@ -96,6 +99,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
         code,
         hostId: user.id,
         gameId,
+        maxPlayers: clampedMax,
         status: 'waiting',
         createdAt: now,
         settings,
@@ -121,15 +125,25 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     const user = await this.ensureUser(profile);
     const room = snap.val() as RoomData;
     const existing = room.players?.[user.id];
+    const limit = room.meta.maxPlayers || 8;
+    if (!existing && Object.keys(room.players || {}).length >= limit) {
+      throw new Error(`房間「${upper}」人數已滿（上限 ${limit} 人）`);
+    }
     const now = this.getServerNow();
 
     const playerState: PlayerState = existing
-      ? { ...existing, name: user.name, avatar: user.avatar, online: true }
+      ? {
+          ...existing,
+          name: user.name,
+          avatar: user.avatar,
+          color: user.color,
+          online: true,
+        }
       : {
           ...user,
           score: 0,
           online: true,
-          ready: true,
+          ready: false,
           joinedAt: now,
           correctCount: 0,
           streak: 0,

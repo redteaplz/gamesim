@@ -3,11 +3,13 @@ import { motion } from 'framer-motion';
 import {
   BookOpen,
   Check,
+  CheckCircle2,
   Copy,
   Crown,
   Edit3,
   Link2,
   LogOut,
+  Palette,
   Play,
   Share2,
   SlidersHorizontal,
@@ -34,19 +36,38 @@ import type {
 } from '../games/quick-quiz/types';
 import { getGameMeta } from '../platform/gameRegistry';
 import type { RoomAdapter, RoomData } from '../platform/types';
-import { AVATAR_OPTIONS, generateId, sfx } from '../platform/utils';
+import {
+  AVATAR_OPTIONS,
+  generateId,
+  getSuitColor,
+  sfx,
+  SUIT_COLOR_OPTIONS,
+} from '../platform/utils';
 import { LobbyRoomStage } from './LobbyRoomStage';
 
 interface WaitingRoomViewProps {
   room: RoomData;
   currentUserId: string;
   currentAvatar: string;
+  currentColor: string;
   onAvatarChange: (avatar: string) => void;
+  onColorChange: (color: string) => void;
   adapter: RoomAdapter;
   onLeave: () => Promise<void>;
 }
 
-const BOT_NAMES = ['阿哲', '小美', '大明', '琳琳', '阿凱', '小宇'];
+const BOT_NAMES = [
+  '阿哲',
+  '小美',
+  '大明',
+  '琳琳',
+  '阿凱',
+  '小宇',
+  '安安',
+  '小花',
+  '阿豪',
+  '晴晴',
+];
 
 function buildInviteUrl(code: string): string {
   if (typeof window === 'undefined') return `?room=${code}`;
@@ -61,23 +82,33 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   room,
   currentUserId,
   currentAvatar,
+  currentColor,
   onAvatarChange,
+  onColorChange,
   adapter,
   onLeave,
 }) => {
   const isHost = room.meta.hostId === currentUserId;
   const gameMeta = getGameMeta(room.meta.gameId);
+  const maxPlayers = room.meta.maxPlayers || 8;
   const players = Object.values(room.players || {}).sort(
     (a, b) => a.joinedAt - b.joinedAt
   );
   const me = room.players?.[currentUserId];
   const myAvatar = me?.avatar || currentAvatar;
+  const myColor = me?.color || currentColor;
+  const myReady = Boolean(me?.ready);
   const settings = room.meta.settings as unknown as QuizSettings;
+
+  const nonHostPlayers = players.filter((p) => p.id !== room.meta.hostId);
+  const readyNonHostCount = nonHostPlayers.filter((p) => p.ready).length;
+  const allOthersReady = nonHostPlayers.every((p) => p.ready);
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [customVersion, setCustomVersion] = useState(0);
+  const [hostStarting, setHostStarting] = useState(false);
 
   const inviteUrl = useMemo(
     () => buildInviteUrl(room.meta.code),
@@ -153,6 +184,22 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     await adapter.updatePlayer(room.meta.code, currentUserId, { avatar: emoji });
   };
 
+  const handleSelectColor = async (colorId: string) => {
+    sfx.click();
+    onColorChange(colorId);
+    await adapter.updatePlayer(room.meta.code, currentUserId, { color: colorId });
+  };
+
+  const handleToggleReady = async () => {
+    if (isHost) return;
+    const nextReady = !myReady;
+    if (nextReady) sfx.ready();
+    else sfx.click();
+    await adapter.updatePlayer(room.meta.code, currentUserId, {
+      ready: nextReady,
+    });
+  };
+
   const handleUpdateSettings = async (patch: Partial<QuizSettings>) => {
     if (!isHost) return;
     const next: QuizSettings = {
@@ -207,7 +254,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   const handleAddBot = async () => {
-    if (!adapter.addBotPlayer) return;
+    if (!adapter.addBotPlayer || players.length >= maxPlayers) return;
     sfx.click();
     const existingNames = new Set(players.map((p) => p.name));
     const pickName =
@@ -215,27 +262,43 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       `模擬玩家 ${players.length + 1}`;
     const avatar =
       AVATAR_OPTIONS[Math.floor(Math.random() * AVATAR_OPTIONS.length)];
+    const color =
+      SUIT_COLOR_OPTIONS[Math.floor(Math.random() * SUIT_COLOR_OPTIONS.length)]
+        .id;
+    const botId = generateId('bot');
+
     await adapter.addBotPlayer(room.meta.code, {
-      id: generateId('bot'),
+      id: botId,
       name: pickName,
       avatar,
+      color,
       isBot: true,
       score: 0,
       online: true,
-      ready: true,
+      ready: false,
       joinedAt: adapter.getServerNow(),
       correctCount: 0,
       streak: 0,
       maxStreak: 0,
       totalResponseMs: 0,
     });
+
+    // Let bot drop in briefly, then sit down and mark ready automatically
+    window.setTimeout(() => {
+      void adapter.updatePlayer(room.meta.code, botId, { ready: true });
+    }, 1250);
   };
 
   const handleStartGame = async () => {
-    if (!isHost) return;
+    if (!isHost || !allOthersReady || hostStarting) return;
     const baseQuestions = settings.questions || [];
     if (baseQuestions.length === 0) return;
+
     sfx.submit();
+    setHostStarting(true);
+
+    // Wait briefly for the host's sit-down animation in the lobby stage
+    await new Promise((resolve) => window.setTimeout(resolve, 720));
 
     const orderedQuestions =
       activeBankId === MIXED_BANK_ID
@@ -278,6 +341,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       room.meta.code,
       startState as unknown as Record<string, unknown>
     );
+    setHostStarting(false);
   };
 
   const maxQuestionCount = settings.questions?.length || 10;
@@ -292,7 +356,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       >
         <div className="min-w-0">
           <div className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-3 py-0.5 text-xs font-extrabold text-rose-700">
-            {gameMeta.icon} {gameMeta.title}・等待大廳
+            {gameMeta.icon} {gameMeta.title}・等待大廳（{maxPlayers} 人座）
           </div>
           <h2 className="text-xl font-black text-stone-900 sm:text-2xl">
             分享網址或房號，邀請朋友進房集合！
@@ -303,7 +367,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Primary Share Invite URL Button */}
           <button
             type="button"
             onClick={() => void handleCopyInviteUrl()}
@@ -336,7 +399,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             </button>
           )}
 
-          {/* Compact Room Code Copy Badge */}
           <button
             type="button"
             onClick={() => void handleCopyCode()}
@@ -370,59 +432,117 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       </motion.div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Main Visual Room Stage + Avatar Picker + Compact Roster */}
+        {/* Main Visual Room Stage + Avatar/Color Customization + Compact Roster */}
         <div className="space-y-4 lg:col-span-7 xl:col-span-8">
           <LobbyRoomStage
             roomCode={room.meta.code}
             players={players}
+            maxPlayers={maxPlayers}
             hostId={room.meta.hostId}
             currentUserId={currentUserId}
+            stageMode="waiting"
+            hostStarting={hostStarting}
             canAddBot={isHost && adapter.mode === 'local'}
             onAddBot={() => void handleAddBot()}
           />
 
-          {/* In-Room Avatar Picker */}
+          {/* In-Room Appearance Picker: Color + Avatar */}
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.04 }}
-            className="rounded-3xl border border-stone-200/80 bg-white/95 p-4 shadow-md sm:p-5"
+            className="space-y-4 rounded-3xl border border-stone-200/80 bg-white/95 p-4 shadow-md sm:p-5"
           >
-            <div className="mb-2.5 flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-xs font-extrabold text-stone-900 sm:text-sm">
-                <Smile className="h-4 w-4 text-rose-500" /> 更換你的角色頭像
-              </h3>
-              <span className="text-xs font-bold text-stone-500">
-                {myAvatar} {me?.name || ''}
-              </span>
+            {/* Color Selector */}
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="flex items-center gap-2 text-xs font-extrabold text-stone-900 sm:text-sm">
+                  <Palette className="h-4 w-4 text-rose-500" /> 選擇角色顏色
+                </h3>
+                <span className="text-xs font-bold text-stone-500">
+                  {getSuitColor(myColor, currentUserId).name}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {SUIT_COLOR_OPTIONS.map((c) => {
+                  const isSelected = myColor === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      title={c.name}
+                      onClick={() => void handleSelectColor(c.id)}
+                      className={`relative flex h-8 w-8 items-center justify-center rounded-full border-2 transition ${
+                        isSelected
+                          ? 'scale-110 border-stone-900 ring-2 ring-rose-300'
+                          : 'border-stone-900/20 hover:scale-105'
+                      }`}
+                      style={{
+                        background: `linear-gradient(145deg, ${c.body} 55%, ${c.shade} 100%)`,
+                      }}
+                    >
+                      {isSelected && (
+                        <Check
+                          className={`h-4 w-4 stroke-[3] ${
+                            c.id === 'cream' ? 'text-stone-900' : 'text-white'
+                          }`}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="grid grid-cols-8 gap-1.5">
-              {AVATAR_OPTIONS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={() => void handleSelectAvatar(emoji)}
-                  className={`flex h-9 items-center justify-center rounded-xl text-lg transition ${
-                    myAvatar === emoji
-                      ? 'scale-105 bg-rose-100 ring-2 ring-rose-500'
-                      : 'bg-stone-50 hover:bg-stone-100'
-                  }`}
-                >
-                  {emoji}
-                </button>
-              ))}
+
+            <div className="border-t border-stone-100" />
+
+            {/* Avatar Selector */}
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="flex items-center gap-2 text-xs font-extrabold text-stone-900 sm:text-sm">
+                  <Smile className="h-4 w-4 text-rose-500" /> 更換角色頭像
+                </h3>
+                <span className="text-xs font-bold text-stone-500">
+                  {myAvatar} {me?.name || ''}
+                </span>
+              </div>
+              <div className="grid grid-cols-8 gap-1.5">
+                {AVATAR_OPTIONS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => void handleSelectAvatar(emoji)}
+                    className={`flex h-9 items-center justify-center rounded-xl text-lg transition ${
+                      myAvatar === emoji
+                        ? 'scale-105 bg-rose-100 ring-2 ring-rose-500'
+                        : 'bg-stone-50 hover:bg-stone-100'
+                    }`}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
             </div>
           </motion.div>
 
           {/* Compact Player Chips Roster */}
           <div className="rounded-3xl border border-stone-200/80 bg-white/90 px-4 py-3.5 shadow-sm sm:px-5">
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-extrabold text-stone-600">
-              <Users className="h-3.5 w-3.5 text-rose-500" /> 房內名單（{players.length}）
+            <div className="mb-2 flex items-center justify-between text-xs font-extrabold text-stone-600">
+              <span className="inline-flex items-center gap-1.5">
+                <Users className="h-3.5 w-3.5 text-rose-500" /> 房內名單（
+                {players.length} / {maxPlayers}）
+              </span>
+              {nonHostPlayers.length > 0 && (
+                <span className="text-[11px] font-bold text-emerald-700">
+                  已準備 {readyNonHostCount} / {nonHostPlayers.length}
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap gap-2">
               {players.map((p) => {
                 const isRoomHost = p.id === room.meta.hostId;
                 const isMe = p.id === currentUserId;
+                const suit = getSuitColor(p.color, p.id);
                 return (
                   <div
                     key={p.id}
@@ -432,14 +552,26 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                         : 'border-stone-200 bg-stone-50 text-stone-700'
                     }`}
                   >
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full border border-stone-900/20"
+                      style={{ backgroundColor: suit.body }}
+                    />
                     <span>{p.avatar}</span>
                     {isRoomHost && (
                       <Crown className="h-3 w-3 text-amber-500" />
                     )}
                     <span>{p.name}</span>
-                    {isMe && (
-                      <span className="rounded bg-rose-500 px-1 text-[9px] font-black text-white">
-                        你
+                    {isRoomHost ? (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-black text-amber-800">
+                        房主
+                      </span>
+                    ) : p.ready ? (
+                      <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[9px] font-black text-white">
+                        READY
+                      </span>
+                    ) : (
+                      <span className="rounded bg-stone-200 px-1.5 py-0.5 text-[9px] font-bold text-stone-500">
+                        未準備
                       </span>
                     )}
                     {isHost && p.isBot && (
@@ -461,7 +593,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           </div>
         </div>
 
-        {/* Right Column: Question Bank & Game Settings */}
+        {/* Right Column: Question Bank, Rules & Ready/Start CTA */}
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -587,17 +719,47 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             )}
           </div>
 
+          {/* Host Start Button vs Player Ready Toggle */}
           {isHost ? (
-            <button
-              type="button"
-              onClick={() => void handleStartGame()}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-4 text-base font-black text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-[0.98]"
-            >
-              <Play className="h-5 w-5 fill-current" /> 開始遊戲！
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={!allOthersReady || hostStarting}
+                onClick={() => void handleStartGame()}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-4 text-base font-black text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:from-stone-300 disabled:to-stone-300 disabled:shadow-none"
+              >
+                <Play className="h-5 w-5 fill-current" />
+                {hostStarting
+                  ? '入座中，即將開始...'
+                  : allOthersReady
+                    ? '開始遊戲！'
+                    : `等待所有人準備（${readyNonHostCount}/${nonHostPlayers.length}）`}
+              </button>
+              {!allOthersReady && (
+                <p className="text-center text-[11px] font-semibold text-stone-400">
+                  所有其他玩家按下「準備完成」坐好後即可開始
+                </p>
+              )}
+            </div>
           ) : (
-            <div className="rounded-2xl bg-stone-100 px-4 py-3 text-center text-xs font-bold text-stone-600">
-              等待房主開始遊戲...
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => void handleToggleReady()}
+                className={`flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-base font-black shadow-lg transition active:scale-[0.98] ${
+                  myReady
+                    ? 'border-2 border-emerald-500 bg-emerald-50 text-emerald-800 shadow-emerald-100 hover:bg-emerald-100'
+                    : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-emerald-200 hover:brightness-105'
+                }`}
+              >
+                <CheckCircle2 className="h-5 w-5" />
+                {myReady ? '已準備就緒（點擊取消）' : '準備完成並入座！'}
+              </button>
+              <p className="text-center text-[11px] font-semibold text-stone-400">
+                {myReady
+                  ? '已坐好等待房主開始遊戲'
+                  : '按下後角色會自動坐到椅子上並顯示 READY'}
+              </p>
             </div>
           )}
         </motion.div>

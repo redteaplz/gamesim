@@ -17,10 +17,12 @@ interface LobbyViewProps {
   name: string;
   initialRoomCode?: string;
   onNameChange: (name: string) => void;
-  onCreateRoom: (gameId: string) => Promise<void>;
+  onCreateRoom: (gameId: string, maxPlayers: number) => Promise<void>;
   onJoinRoom: (code: string) => Promise<void>;
   loading: boolean;
 }
+
+const PRESET_MAX_PLAYERS = [4, 6, 8, 10, 12, 16];
 
 export const LobbyView: React.FC<LobbyViewProps> = ({
   name,
@@ -35,6 +37,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   );
   const [joinCode, setJoinCode] = useState(initialRoomCode);
   const [selectedGameId, setSelectedGameId] = useState('quick-quiz');
+  const [maxPlayers, setMaxPlayers] = useState(8);
 
   useEffect(() => {
     if (initialRoomCode) {
@@ -56,7 +59,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     sfx.click();
-    void onCreateRoom(selectedGameId);
+    void onCreateRoom(selectedGameId, maxPlayers);
   };
 
   return (
@@ -75,7 +78,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             PartyHub 遊戲大廳
           </h1>
           <p className="mt-1 text-xs leading-relaxed text-stone-500 sm:text-sm">
-            輸入遊戲 ID、選擇遊戲模式即可開房，或透過邀請網址 / 房號直接加入；頭像與題庫皆於等待大廳中設定。
+            輸入遊戲 ID、選擇遊戲模式與人數上限即可開房；頭像、角色顏色與題庫皆於等待大廳中設定。
           </p>
         </div>
 
@@ -198,8 +201,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                         </p>
                         <div className="mt-2.5 flex items-center gap-2 text-[10px] font-semibold text-stone-500">
                           <span className="inline-flex items-center gap-0.5">
-                            <Users className="h-2.5 w-2.5" /> {game.minPlayers}–
-                            {game.maxPlayers}人
+                            <Users className="h-2.5 w-2.5" /> 2–16人
                           </span>
                           <span className="inline-flex items-center gap-0.5">
                             <Clock className="h-2.5 w-2.5" /> {game.durationLabel}
@@ -211,13 +213,58 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 </div>
               </div>
 
+              {/* Room Max Players Selector (2 ~ 16) */}
+              <div className="rounded-2xl border border-stone-200/80 bg-stone-50/70 p-4">
+                <div className="mb-2.5 flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-stone-700">
+                    <Users className="h-3.5 w-3.5 text-rose-500" />
+                    房間人數上限（同時決定大廳椅子數）
+                  </span>
+                  <span className="rounded-lg bg-rose-100 px-2.5 py-0.5 text-xs font-black text-rose-700 tabular-nums">
+                    {maxPlayers} 人 / {maxPlayers} 張椅子
+                  </span>
+                </div>
+                <div className="grid grid-cols-6 gap-1.5">
+                  {PRESET_MAX_PLAYERS.map((count) => (
+                    <button
+                      key={count}
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        setMaxPlayers(count);
+                      }}
+                      className={`rounded-xl py-1.5 text-xs font-extrabold tabular-nums transition ${
+                        maxPlayers === count
+                          ? 'bg-stone-900 text-white shadow-xs'
+                          : 'bg-white text-stone-600 ring-1 ring-stone-200 hover:bg-stone-100'
+                      }`}
+                    >
+                      {count}人
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="range"
+                  min={2}
+                  max={16}
+                  value={maxPlayers}
+                  onChange={(e) => setMaxPlayers(Number(e.target.value))}
+                  className="mt-3 w-full accent-rose-500"
+                />
+                <div className="mt-0.5 flex justify-between text-[10px] font-semibold text-stone-400">
+                  <span>2 人</span>
+                  <span>8 人</span>
+                  <span>16 人</span>
+                </div>
+              </div>
+
               <button
                 type="submit"
                 disabled={loading}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-4 text-base font-black text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-[0.98] disabled:opacity-60"
               >
                 <Plus className="h-5 w-5" />
-                建立「{selectedGame.title}」房間
+                建立「{selectedGame.title}」房間（{maxPlayers} 人座）
               </button>
             </form>
           ) : (
