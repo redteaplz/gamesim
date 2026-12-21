@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import {
   CUSTOM_PLAYLIST_ID,
+  deduplicateTracks,
   loadPresetPlaylist,
   loadSavedCustomPlaylist,
   PRESET_PLAYLISTS,
@@ -47,6 +48,7 @@ import {
   MIXED_BANK_ID,
   resolveQuestionsFromSettings,
   saveCustomQuestions,
+  shuffleIds,
 } from '../games/quick-quiz/questionBanks';
 import { QuestionEditorModal } from '../games/quick-quiz/QuestionEditorModal';
 import type {
@@ -532,7 +534,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           pickerId: turnOrder[0],
           turnOrder,
           usedTrackIds: [],
+          usedTrackSignatures: [],
           currentTrack: null,
+          trackId: null,
           lastRoundResults: null,
         };
 
@@ -553,10 +557,11 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         return;
       }
 
+      const uniqueTracks = deduplicateTracks(activeMusicTracks);
       const baseIds =
-        musicSettings.trackIds && musicSettings.trackIds.length > 0
-          ? musicSettings.trackIds
-          : activeMusicTracks.map((t) => t.id);
+        uniqueTracks.length > 0
+          ? uniqueTracks.map((t) => t.id)
+          : Array.from(new Set(musicSettings.trackIds || []));
       const shuffledIds = shuffleTracks(baseIds);
       const totalRounds = Math.min(
         musicSettings.roundCount || 10,
@@ -592,14 +597,18 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       return;
     }
 
-    // Quick Quiz Start
+    // Quick Quiz Start: always shuffle full bank so order is random & subset is randomly sampled
     let orderedIds: string[];
-    if (activeBankId === MIXED_BANK_ID) {
-      orderedIds = buildBankQuestionIds(MIXED_BANK_ID, true);
-    } else if (quizSettings.questionIds && quizSettings.questionIds.length > 0) {
-      orderedIds = quizSettings.questionIds;
+    if (activeBankId === CUSTOM_BANK_ID) {
+      const sourceIds =
+        customQuestions && customQuestions.length > 0
+          ? customQuestions.map((q) => q.id)
+          : quizSettings.questionIds && quizSettings.questionIds.length > 0
+            ? quizSettings.questionIds
+            : resolvedQuestions.map((q) => q.id);
+      orderedIds = shuffleIds(sourceIds);
     } else {
-      orderedIds = resolvedQuestions.map((q) => q.id);
+      orderedIds = buildBankQuestionIds(activeBankId, true);
     }
 
     const totalRounds = Math.min(

@@ -1,3 +1,4 @@
+import { getTrackSignature } from './matching';
 import type { MusicTrack, PresetPlaylistDef } from './types';
 
 interface ItunesRawTrack {
@@ -123,6 +124,20 @@ function jsonpRequest<T>(url: string): Promise<T> {
   });
 }
 
+export function deduplicateTracks(tracks: MusicTrack[]): MusicTrack[] {
+  const seenIds = new Set<string>();
+  const seenSigs = new Set<string>();
+  const unique: MusicTrack[] = [];
+  for (const t of tracks) {
+    const sig = getTrackSignature(t);
+    if (seenIds.has(t.id) || (sig && seenSigs.has(sig))) continue;
+    seenIds.add(t.id);
+    if (sig) seenSigs.add(sig);
+    unique.push(t);
+  }
+  return unique;
+}
+
 export async function searchItunesTracks(
   query: string,
   limit = 15
@@ -141,15 +156,12 @@ export async function searchItunesTracks(
     data = await jsonpRequest<ItunesSearchResponse>(url);
   }
 
-  const seen = new Set<string>();
-  const tracks: MusicTrack[] = [];
+  const normalized: MusicTrack[] = [];
   for (const raw of data.results || []) {
     const track = normalizeTrack(raw);
-    if (!track || seen.has(track.id)) continue;
-    seen.add(track.id);
-    tracks.push(track);
+    if (track) normalized.push(track);
   }
-  return tracks;
+  return deduplicateTracks(normalized);
 }
 
 export function loadSavedCustomPlaylist(): MusicTrack[] {
@@ -158,7 +170,7 @@ export function loadSavedCustomPlaylist(): MusicTrack[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
+    const valid = parsed.filter(
       (t): t is MusicTrack =>
         t &&
         typeof t.id === 'string' &&
@@ -166,6 +178,7 @@ export function loadSavedCustomPlaylist(): MusicTrack[] {
         typeof t.artistName === 'string' &&
         typeof t.previewUrl === 'string'
     );
+    return deduplicateTracks(valid);
   } catch {
     return [];
   }
@@ -173,7 +186,10 @@ export function loadSavedCustomPlaylist(): MusicTrack[] {
 
 export function saveCustomPlaylist(tracks: MusicTrack[]) {
   try {
-    localStorage.setItem(CUSTOM_PLAYLIST_KEY, JSON.stringify(tracks));
+    localStorage.setItem(
+      CUSTOM_PLAYLIST_KEY,
+      JSON.stringify(deduplicateTracks(tracks))
+    );
   } catch {
     // ignore quota errors
   }
@@ -197,7 +213,7 @@ export async function loadPresetPlaylist(
         parsed.tracks.length >= 3 &&
         Date.now() - parsed.savedAt < 24 * 60 * 60 * 1000
       ) {
-        return parsed.tracks;
+        return deduplicateTracks(parsed.tracks);
       }
     }
   } catch {
@@ -220,13 +236,9 @@ export async function loadPresetPlaylist(
     })
   );
 
-  const seen = new Set<string>();
-  const tracks: MusicTrack[] = [];
-  for (const t of settled) {
-    if (!t || seen.has(t.id)) continue;
-    seen.add(t.id);
-    tracks.push(t);
-  }
+  const tracks = deduplicateTracks(
+    settled.filter((t): t is MusicTrack => Boolean(t))
+  );
 
   if (tracks.length > 0) {
     try {

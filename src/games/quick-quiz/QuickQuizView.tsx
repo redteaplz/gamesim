@@ -19,9 +19,11 @@ import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import { formatScore, formatSeconds, sfx } from '../../platform/utils';
 import {
   buildBankQuestionIds,
-  MIXED_BANK_ID,
+  CUSTOM_BANK_ID,
+  DEFAULT_BANK_ID,
   resolveQuestionById,
   resolveQuestionsFromSettings,
+  shuffleIds,
 } from './questionBanks';
 import { evaluateRound } from './scoring';
 import type {
@@ -321,15 +323,22 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     });
   };
 
-  // Single atomic multi-path write for replay
+  // Single atomic multi-path write for replay (always fresh random order & subset)
   const handleReplay = async () => {
     if (!isHost) return;
-    const orderedIds =
-      settings.bankId === MIXED_BANK_ID
-        ? buildBankQuestionIds(MIXED_BANK_ID, true)
-        : settings.questionIds && settings.questionIds.length > 0
-          ? settings.questionIds
-          : resolvedAllQuestions.map((q) => q.id);
+    const bankId = settings.bankId || DEFAULT_BANK_ID;
+    let orderedIds: string[];
+    if (bankId === CUSTOM_BANK_ID) {
+      const sourceIds =
+        customQuestions && customQuestions.length > 0
+          ? customQuestions.map((q) => q.id)
+          : settings.questionIds && settings.questionIds.length > 0
+            ? settings.questionIds
+            : resolvedAllQuestions.map((q) => q.id);
+      orderedIds = shuffleIds(sourceIds);
+    } else {
+      orderedIds = buildBankQuestionIds(bankId, true);
+    }
 
     if (orderedIds.length === 0) return;
     const totalRounds = Math.min(settings.questionCount || 10, orderedIds.length);
