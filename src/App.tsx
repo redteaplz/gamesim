@@ -165,9 +165,9 @@ export function App() {
   };
 
   return (
-    <div className="min-h-dvh px-4 py-4 sm:px-6 sm:py-6">
+    <div className="min-h-dvh px-3 py-2.5 sm:px-6 sm:py-5">
       {/* Top Bar */}
-      <header className="mx-auto mb-5 flex w-full max-w-5xl items-center justify-between">
+      <header className="mx-auto mb-2.5 flex w-full max-w-5xl items-center justify-between sm:mb-4">
         <button
           type="button"
           onClick={() => {

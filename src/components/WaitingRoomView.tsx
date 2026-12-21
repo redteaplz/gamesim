@@ -484,7 +484,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                       {isSelected && (
                         <Check
                           className={`h-4 w-4 stroke-[3] ${
-                            c.id === 'cream' ? 'text-stone-900' : 'text-white'
+                            c.id === 'cream' || c.id === 'yellow'
+                              ? 'text-stone-900'
+                              : 'text-white'
                           }`}
                         />
                       )}
