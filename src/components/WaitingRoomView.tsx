@@ -283,10 +283,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       totalResponseMs: 0,
     });
 
-    // Let bot drop in briefly, then sit down and mark ready automatically
+    // Let bot drop in and bounce clearly before walking over to sit ready
     window.setTimeout(() => {
       void adapter.updatePlayer(room.meta.code, botId, { ready: true });
-    }, 1250);
+    }, 1850);
   };
 
   const handleStartGame = async () => {

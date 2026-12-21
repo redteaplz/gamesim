@@ -129,6 +129,12 @@ function playTone(
 
 export const sfx = {
   click: () => playTone(520, 0.06, 'triangle', 0.05),
+  dropIn: () => {
+    playTone(540, 0.09, 'sine', 0.045, 0);
+    playTone(340, 0.1, 'sine', 0.05, 0.08);
+    playTone(210, 0.12, 'triangle', 0.075, 0.24);
+    playTone(320, 0.1, 'triangle', 0.055, 0.31);
+  },
   ready: () => {
     playTone(523.25, 0.08, 'triangle', 0.07);
     playTone(783.99, 0.14, 'triangle', 0.07, 0.06);
