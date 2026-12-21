@@ -3,6 +3,13 @@ import { Database, Laptop } from 'lucide-react';
 import { LobbyView } from './components/LobbyView';
 import { WaitingRoomView } from './components/WaitingRoomView';
 import {
+  DEFAULT_PLAYLIST_ID,
+  loadPresetPlaylist,
+  PRESET_PLAYLISTS,
+} from './games/music-quiz/itunesApi';
+import { MusicQuizView } from './games/music-quiz/MusicQuizView';
+import type { MusicQuizSettings, MusicTrack } from './games/music-quiz/types';
+import {
   buildBankQuestionIds,
   CUSTOM_BANK_ID,
   DEFAULT_BANK_ID,
@@ -56,6 +63,7 @@ export function App() {
   const [customQuestions, setCustomQuestions] = useState<QuizQuestion[] | null>(
     null
   );
+  const [musicTracks, setMusicTracks] = useState<MusicTrack[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -69,6 +77,7 @@ export function App() {
     if (!roomCode) {
       setRoom(null);
       setCustomQuestions(null);
+      setMusicTracks(null);
       return;
     }
     const unsub = adapter.subscribeRoom(roomCode, (nextRoom) => {
@@ -76,6 +85,7 @@ export function App() {
         setRoom(null);
         setRoomCode(null);
         setCustomQuestions(null);
+        setMusicTracks(null);
         syncRoomCodeToUrl(null);
         setError('房間已關閉');
         return;
@@ -85,12 +95,20 @@ export function App() {
     return () => unsub();
   }, [adapter, roomCode]);
 
-  // Fetch custom quiz out-of-band (one-time get) only when custom bank is active or updated
-  const roomSettings = room?.meta.settings as unknown as
+  // Fetch out-of-band quiz/playlist data via one-time get() from roomQuizzes/{code}
+  const gameId = room?.meta.gameId;
+  const quizSettings = room?.meta.settings as unknown as
     | QuizSettings
     | undefined;
-  const customBankActive = roomSettings?.bankId === CUSTOM_BANK_ID;
-  const customVersion = roomSettings?.customVersion ?? 0;
+  const musicSettings = room?.meta.settings as unknown as
+    | MusicQuizSettings
+    | undefined;
+
+  const customBankActive =
+    gameId === 'quick-quiz' && quizSettings?.bankId === CUSTOM_BANK_ID;
+  const customQuizVersion = quizSettings?.customVersion ?? 0;
+  const musicPlaylistVersion =
+    gameId === 'music-quiz' ? musicSettings?.playlistVersion ?? 0 : 0;
 
   useEffect(() => {
     if (!roomCode || !customBankActive) return;
@@ -103,9 +121,22 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [adapter, roomCode, customBankActive, customVersion]);
+  }, [adapter, roomCode, customBankActive, customQuizVersion]);
 
-  const handleCreateRoom = async (gameId: string, maxPlayers: number) => {
+  useEffect(() => {
+    if (!roomCode || gameId !== 'music-quiz') return;
+    let cancelled = false;
+    void adapter.loadCustomQuiz<MusicTrack>(roomCode).then((loaded) => {
+      if (!cancelled && loaded && loaded.length > 0) {
+        setMusicTracks(loaded);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [adapter, roomCode, gameId, musicPlaylistVersion]);
+
+  const handleCreateRoom = async (selectedGameId: string, maxPlayers: number) => {
     setError('');
     setLoading(true);
     try {
@@ -116,9 +147,51 @@ export function App() {
         color,
       });
       setCurrentUserId(user.id);
+
+      if (selectedGameId === 'music-quiz') {
+        const defaultPreset =
+          PRESET_PLAYLISTS.find((p) => p.id === DEFAULT_PLAYLIST_ID) ||
+          PRESET_PLAYLISTS[0];
+        let initialTracks: MusicTrack[] = [];
+        try {
+          initialTracks = await loadPresetPlaylist(defaultPreset.id);
+        } catch {
+          initialTracks = [];
+        }
+
+        const version = Date.now();
+        const initialSettings: MusicQuizSettings = {
+          playlistId: defaultPreset.id,
+          playlistName: defaultPreset.name,
+          roundCount: Math.min(10, Math.max(1, initialTracks.length || 10)),
+          timeLimitSec: 30,
+          playlistVersion: version,
+          totalAvailable: initialTracks.length,
+          trackIds: initialTracks.map((t) => t.id),
+          autoRevealWhenAllSolved: true,
+        };
+
+        const created = await adapter.createRoom(
+          selectedGameId,
+          user,
+          initialSettings as unknown as Record<string, unknown>,
+          maxPlayers
+        );
+        if (initialTracks.length > 0) {
+          await adapter.saveCustomQuiz(created.meta.code, initialTracks);
+        }
+        setRoom(created);
+        setRoomCode(created.meta.code);
+        setCustomQuestions(null);
+        setMusicTracks(initialTracks);
+        setInviteCode('');
+        syncRoomCodeToUrl(created.meta.code);
+        return;
+      }
+
+      // Default: Quick Quiz (compact IDs only — zero built-in question text synced!)
       const bank = getBankById(DEFAULT_BANK_ID);
       const questionIds = buildBankQuestionIds(DEFAULT_BANK_ID);
-      // Only compact IDs are stored in RTDB — zero built-in question text synced!
       const defaultSettings: QuizSettings = {
         bankId: bank.id,
         bankName: bank.name,
@@ -129,7 +202,7 @@ export function App() {
         autoRevealWhenAllAnswered: true,
       };
       const created = await adapter.createRoom(
-        gameId,
+        selectedGameId,
         user,
         defaultSettings as unknown as Record<string, unknown>,
         maxPlayers
@@ -137,6 +210,7 @@ export function App() {
       setRoom(created);
       setRoomCode(created.meta.code);
       setCustomQuestions(null);
+      setMusicTracks(null);
       setInviteCode('');
       syncRoomCodeToUrl(created.meta.code);
     } catch (err) {
@@ -181,6 +255,7 @@ export function App() {
     setRoomCode(null);
     setRoom(null);
     setCustomQuestions(null);
+    setMusicTracks(null);
     setInviteCode('');
     syncRoomCodeToUrl(null);
   };
@@ -259,11 +334,21 @@ export function App() {
             currentAvatar={avatar}
             currentColor={color}
             customQuestions={customQuestions}
+            musicTracks={musicTracks}
             onCustomQuestionsLoaded={setCustomQuestions}
+            onMusicTracksLoaded={setMusicTracks}
             onAvatarChange={setAvatar}
             onColorChange={setColor}
             adapter={adapter}
             onLeave={handleLeaveRoom}
+          />
+        ) : room.meta.gameId === 'music-quiz' ? (
+          <MusicQuizView
+            room={room}
+            currentUserId={currentUserId}
+            tracks={musicTracks}
+            adapter={adapter}
+            onBackToLobby={() => void handleLeaveRoom()}
           />
         ) : (
           <QuickQuizView
