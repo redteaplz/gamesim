@@ -17,7 +17,7 @@ const ROOMS_PREFIX = 'partyhub_room_v1_';
 const QUIZZES_PREFIX = 'partyhub_quiz_v1_';
 const USER_KEY = 'partyhub_local_user_id_v1';
 const CHANNEL_NAME = 'partyhub_realtime_v1';
-const WARDROBE_LOCK_TTL_MS = 90_000;
+const WARDROBE_LOCK_TTL_MS = 45_000;
 
 function applyPathPatch(root: Record<string, unknown>, path: string, value: unknown) {
   const parts = path.split('/').filter(Boolean);
