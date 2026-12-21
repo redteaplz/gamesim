@@ -739,7 +739,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
           {!isReveal && myAction && (
             <div className="mt-5 flex items-center justify-center gap-2 rounded-2xl bg-stone-50 px-4 py-3 text-sm font-semibold text-stone-600">
               <span className="inline-block h-2 w-2 animate-ping rounded-full bg-rose-500" />
-              已送出答案，等待其他賓客作答或倒數結束...
+              已送出答案，等待其他玩家作答或倒數結束...
             </div>
           )}
 

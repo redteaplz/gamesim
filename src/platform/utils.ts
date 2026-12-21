@@ -13,8 +13,8 @@ export const AVATAR_OPTIONS = [
   '🦄',
   '🦋',
   '🌸',
-  '💍',
-  '🥂',
+  '🎮',
+  '🌟',
 ];
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

@@ -3,7 +3,11 @@ import { Database, Laptop, Settings } from 'lucide-react';
 import { LobbyView } from './components/LobbyView';
 import { SettingsModal } from './components/SettingsModal';
 import { WaitingRoomView } from './components/WaitingRoomView';
-import { DEFAULT_WEDDING_QUESTIONS } from './games/quick-quiz/defaultQuestions';
+import {
+  buildBankQuestions,
+  DEFAULT_BANK_ID,
+  getBankById,
+} from './games/quick-quiz/questionBanks';
 import { QuickQuizView } from './games/quick-quiz/QuickQuizView';
 import type { QuizSettings } from './games/quick-quiz/types';
 import { getRoomAdapter, resetRoomAdapter } from './platform/roomService';
@@ -45,17 +49,24 @@ export function App() {
     return () => unsub();
   }, [adapter, roomCode]);
 
-  const handleCreateRoom = async (gameId: string) => {
+  const handleCreateRoom = async (
+    gameId: string,
+    bankId: string = DEFAULT_BANK_ID
+  ) => {
     setError('');
     setLoading(true);
     try {
-      const displayName = name.trim() || '主持人';
+      const displayName = name.trim() || '房主';
       const user = await adapter.ensureUser({ name: displayName, avatar });
       setCurrentUserId(user.id);
+      const bank = getBankById(bankId);
+      const questions = buildBankQuestions(bankId);
       const defaultSettings: QuizSettings = {
-        questionCount: 10,
+        bankId: bank.id,
+        bankName: bank.name,
+        questionCount: Math.min(10, questions.length),
         timeLimitSec: 30,
-        questions: DEFAULT_WEDDING_QUESTIONS,
+        questions,
         autoRevealWhenAllAnswered: true,
       };
       const created = await adapter.createRoom(
@@ -76,7 +87,8 @@ export function App() {
     setError('');
     setLoading(true);
     try {
-      const displayName = name.trim() || `賓客${Math.floor(Math.random() * 90 + 10)}`;
+      const displayName =
+        name.trim() || `玩家${Math.floor(Math.random() * 90 + 10)}`;
       const user = await adapter.ensureUser({ name: displayName, avatar });
       setCurrentUserId(user.id);
       const joined = await adapter.joinRoom(code, user);
@@ -163,9 +175,7 @@ export function App() {
         {!room || !roomCode ? (
           <LobbyView
             name={name}
-            avatar={avatar}
             onNameChange={setName}
-            onAvatarChange={setAvatar}
             onCreateRoom={handleCreateRoom}
             onJoinRoom={handleJoinRoom}
             loading={loading}
@@ -174,6 +184,8 @@ export function App() {
           <WaitingRoomView
             room={room}
             currentUserId={currentUserId}
+            currentAvatar={avatar}
+            onAvatarChange={setAvatar}
             adapter={adapter}
             onLeave={handleLeaveRoom}
           />

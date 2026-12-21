@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  BookOpen,
   Bot,
   Check,
   Copy,
@@ -9,37 +10,71 @@ import {
   LogOut,
   Play,
   SlidersHorizontal,
+  Smile,
   Trash2,
   Users,
 } from 'lucide-react';
+import {
+  buildBankQuestions,
+  CUSTOM_BANK_ID,
+  DEFAULT_BANK_ID,
+  getAllQuestionBanks,
+  getBankById,
+  loadCustomQuestions,
+  MIXED_BANK_ID,
+  saveCustomQuestions,
+  shuffleQuestions,
+} from '../games/quick-quiz/questionBanks';
+import { QuestionEditorModal } from '../games/quick-quiz/QuestionEditorModal';
+import type {
+  QuizGameState,
+  QuizQuestion,
+  QuizSettings,
+} from '../games/quick-quiz/types';
+import { getGameMeta } from '../platform/gameRegistry';
 import type { RoomAdapter, RoomData } from '../platform/types';
 import { AVATAR_OPTIONS, generateId, sfx } from '../platform/utils';
-import { QuestionEditorModal } from '../games/quick-quiz/QuestionEditorModal';
-import type { QuizGameState, QuizQuestion, QuizSettings } from '../games/quick-quiz/types';
 
 interface WaitingRoomViewProps {
   room: RoomData;
   currentUserId: string;
+  currentAvatar: string;
+  onAvatarChange: (avatar: string) => void;
   adapter: RoomAdapter;
   onLeave: () => Promise<void>;
 }
 
-const BOT_NAMES = ['伴郎阿哲', '伴娘小美', '表哥大明', '同學琳琳', '大學室友', '攝影師'];
+const BOT_NAMES = ['阿哲', '小美', '大明', '琳琳', '阿凱', '小宇'];
 
 export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   room,
   currentUserId,
+  currentAvatar,
+  onAvatarChange,
   adapter,
   onLeave,
 }) => {
   const isHost = room.meta.hostId === currentUserId;
+  const gameMeta = getGameMeta(room.meta.gameId);
   const players = Object.values(room.players || {}).sort(
     (a, b) => a.joinedAt - b.joinedAt
   );
+  const me = room.players?.[currentUserId];
+  const myAvatar = me?.avatar || currentAvatar;
   const settings = room.meta.settings as unknown as QuizSettings;
 
   const [copied, setCopied] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [customVersion, setCustomVersion] = useState(0);
+
+  const banks = useMemo(() => {
+    void customVersion;
+    return getAllQuestionBanks();
+  }, [customVersion]);
+
+  const activeBankId = settings.bankId || DEFAULT_BANK_ID;
+  const activeBank = getBankById(activeBankId);
+  const activeBankLabel = settings.bankName || activeBank.name;
 
   const handleCopyCode = async () => {
     try {
@@ -50,6 +85,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     } catch {
       // ignore
     }
+  };
+
+  const handleSelectAvatar = async (emoji: string) => {
+    sfx.click();
+    onAvatarChange(emoji);
+    await adapter.updatePlayer(room.meta.code, currentUserId, { avatar: emoji });
   };
 
   const handleUpdateSettings = async (patch: Partial<QuizSettings>) => {
@@ -64,10 +105,42 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     );
   };
 
-  const handleSaveQuestions = async (questions: QuizQuestion[]) => {
+  const handleSelectBank = async (bankId: string) => {
+    if (!isHost) return;
+    sfx.click();
+    if (bankId === CUSTOM_BANK_ID) {
+      const savedCustom = loadCustomQuestions();
+      if (savedCustom.length === 0) {
+        setEditorOpen(true);
+        return;
+      }
+      await handleUpdateSettings({
+        bankId: CUSTOM_BANK_ID,
+        bankName: '自訂題庫',
+        questions: savedCustom,
+        questionCount: Math.min(10, savedCustom.length),
+      });
+      return;
+    }
+
+    const bank = getBankById(bankId);
+    const nextQuestions = buildBankQuestions(bankId);
     await handleUpdateSettings({
+      bankId,
+      bankName: bank.name,
+      questions: nextQuestions,
+      questionCount: Math.min(10, nextQuestions.length),
+    });
+  };
+
+  const handleSaveQuestions = async (questions: QuizQuestion[]) => {
+    saveCustomQuestions(questions);
+    setCustomVersion((v) => v + 1);
+    await handleUpdateSettings({
+      bankId: CUSTOM_BANK_ID,
+      bankName: '自訂題庫',
       questions,
-      questionCount: Math.min(settings.questionCount, questions.length) || questions.length,
+      questionCount: Math.min(settings.questionCount || 10, questions.length) || questions.length,
     });
   };
 
@@ -77,7 +150,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const existingNames = new Set(players.map((p) => p.name));
     const pickName =
       BOT_NAMES.find((n) => !existingNames.has(n)) ||
-      `模擬賓客 ${players.length + 1}`;
+      `模擬玩家 ${players.length + 1}`;
     const avatar = AVATAR_OPTIONS[Math.floor(Math.random() * AVATAR_OPTIONS.length)];
     await adapter.addBotPlayer(room.meta.code, {
       id: generateId('bot'),
@@ -97,10 +170,22 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
   const handleStartGame = async () => {
     if (!isHost) return;
-    const questions = settings.questions || [];
-    if (questions.length === 0) return;
+    const baseQuestions = settings.questions || [];
+    if (baseQuestions.length === 0) return;
     sfx.submit();
-    const totalRounds = Math.min(settings.questionCount || 10, questions.length);
+
+    const orderedQuestions =
+      activeBankId === MIXED_BANK_ID
+        ? shuffleQuestions(baseQuestions)
+        : baseQuestions;
+    const totalRounds = Math.min(
+      settings.questionCount || 10,
+      orderedQuestions.length
+    );
+
+    if (activeBankId === MIXED_BANK_ID) {
+      await handleUpdateSettings({ questions: orderedQuestions });
+    }
 
     await Promise.all(
       players.map((p) =>
@@ -121,7 +206,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       totalRounds,
       timeLimitSec: settings.timeLimitSec || 30,
       roundStartedAt: adapter.getServerNow(),
-      currentQuestion: questions[0],
+      currentQuestion: orderedQuestions[0],
       lastRoundResults: null,
       lastCorrectIndex: null,
     };
@@ -144,15 +229,15 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       >
         <div>
           <div className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-3 py-0.5 text-xs font-extrabold text-rose-700">
-            💍 婚禮快問快答・等待室
+            {gameMeta.icon} {gameMeta.title}・等待大廳
           </div>
           <h2 className="text-xl font-black text-stone-900 sm:text-2xl">
-            分享房號，邀請賓客加入！
+            分享房號，邀請朋友加入！
           </h2>
           <p className="mt-0.5 text-xs text-stone-500">
             {adapter.mode === 'local'
-              ? '本機模式：可另開分頁輸入此房號，或點擊「加入模擬賓客」測試多人搶答。'
-              : '請大家打開同一個網址並輸入下方 4 碼房號即可連線。'}
+              ? '本機模式：可另開分頁輸入此房號，或點擊「加入模擬玩家」測試多人搶答。'
+              : '請大家打開同一個網址並輸入下方 4 碼房號即可即時連線。'}
           </p>
         </div>
 
@@ -188,75 +273,111 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       </motion.div>
 
       <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
-        {/* Players List */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 }}
-          className="rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-md md:col-span-7"
-        >
-          <div className="mb-4 flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
-              <Users className="h-4 w-4 text-rose-500" /> 已加入賓客（{players.length}）
-            </h3>
-            {isHost && adapter.mode === 'local' && (
-              <button
-                type="button"
-                onClick={() => void handleAddBot()}
-                className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-bold text-stone-700 transition hover:bg-stone-100"
-              >
-                <Bot className="h-3.5 w-3.5 text-rose-500" /> 加入模擬賓客
-              </button>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {players.map((p) => {
-              const isRoomHost = p.id === room.meta.hostId;
-              const isMe = p.id === currentUserId;
-              return (
-                <div
-                  key={p.id}
-                  className={`relative flex flex-col items-center rounded-2xl border p-3.5 text-center transition ${
-                    isMe
-                      ? 'border-rose-300 bg-rose-50/70'
-                      : 'border-stone-200/80 bg-stone-50/60'
+        {/* Left Column: Players List + Avatar Picker */}
+        <div className="space-y-5 md:col-span-7">
+          {/* Avatar Selection Card in Waiting Room */}
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.03 }}
+            className="rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-md"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
+                <Smile className="h-4 w-4 text-rose-500" /> 選擇你的頭像
+              </h3>
+              <span className="text-xs font-bold text-stone-500">
+                目前：{myAvatar} {me?.name || ''}
+              </span>
+            </div>
+            <div className="grid grid-cols-8 gap-1.5">
+              {AVATAR_OPTIONS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => void handleSelectAvatar(emoji)}
+                  className={`flex h-10 items-center justify-center rounded-xl text-xl transition ${
+                    myAvatar === emoji
+                      ? 'scale-105 bg-rose-100 ring-2 ring-rose-500'
+                      : 'bg-stone-50 hover:bg-stone-100'
                   }`}
                 >
-                  {isHost && p.isBot && (
-                    <button
-                      type="button"
-                      onClick={() => void adapter.removePlayer(room.meta.code, p.id)}
-                      className="absolute right-1.5 top-1.5 rounded-lg p-1 text-stone-400 hover:bg-rose-100 hover:text-rose-600"
-                      title="移除"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  )}
-                  <div className="relative text-3xl">
-                    {p.avatar}
-                    <span
-                      className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white ${
-                        p.online ? 'bg-emerald-500' : 'bg-stone-300'
-                      }`}
-                    />
-                  </div>
-                  <div className="mt-1.5 flex max-w-full items-center gap-1 text-xs font-extrabold text-stone-900">
-                    {isRoomHost && (
-                      <Crown className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                    )}
-                    <span className="truncate">{p.name}</span>
-                  </div>
-                  <div className="mt-0.5 text-[10px] font-semibold text-stone-500">
-                    {isRoomHost ? '房主' : p.isBot ? '模擬賓客' : isMe ? '你' : '已就緒'}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </motion.div>
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </motion.div>
 
-        {/* Game Settings Panel */}
+          {/* Players List */}
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.06 }}
+            className="rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-md"
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
+                <Users className="h-4 w-4 text-rose-500" /> 已加入玩家（{players.length}）
+              </h3>
+              {isHost && adapter.mode === 'local' && (
+                <button
+                  type="button"
+                  onClick={() => void handleAddBot()}
+                  className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-bold text-stone-700 transition hover:bg-stone-100"
+                >
+                  <Bot className="h-3.5 w-3.5 text-rose-500" /> 加入模擬玩家
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {players.map((p) => {
+                const isRoomHost = p.id === room.meta.hostId;
+                const isMe = p.id === currentUserId;
+                return (
+                  <div
+                    key={p.id}
+                    className={`relative flex flex-col items-center rounded-2xl border p-3.5 text-center transition ${
+                      isMe
+                        ? 'border-rose-300 bg-rose-50/70'
+                        : 'border-stone-200/80 bg-stone-50/60'
+                    }`}
+                  >
+                    {isHost && p.isBot && (
+                      <button
+                        type="button"
+                        onClick={() => void adapter.removePlayer(room.meta.code, p.id)}
+                        className="absolute right-1.5 top-1.5 rounded-lg p-1 text-stone-400 hover:bg-rose-100 hover:text-rose-600"
+                        title="移除"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                    <div className="relative text-3xl">
+                      {p.avatar}
+                      <span
+                        className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white ${
+                          p.online ? 'bg-emerald-500' : 'bg-stone-300'
+                        }`}
+                      />
+                    </div>
+                    <div className="mt-1.5 flex max-w-full items-center gap-1 text-xs font-extrabold text-stone-900">
+                      {isRoomHost && (
+                        <Crown className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                      )}
+                      <span className="truncate">{p.name}</span>
+                    </div>
+                    <div className="mt-0.5 text-[10px] font-semibold text-stone-500">
+                      {isRoomHost ? '房主' : p.isBot ? '模擬玩家' : isMe ? '你' : '已就緒'}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </motion.div>
+        </div>
+
+        {/* Right Column: Game Settings Panel */}
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -267,6 +388,52 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
               <SlidersHorizontal className="h-4 w-4 text-rose-500" /> 遊戲規則設定
             </h3>
+
+            {/* Question Bank Picker */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                <span className="inline-flex items-center gap-1">
+                  <BookOpen className="h-3.5 w-3.5 text-rose-500" /> 題庫分類
+                </span>
+                <span className="rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-extrabold text-stone-700">
+                  {activeBank.icon} {activeBankLabel}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {banks.map((bank) => {
+                  const isSelected = activeBankId === bank.id;
+                  return (
+                    <button
+                      key={bank.id}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => void handleSelectBank(bank.id)}
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                        isSelected
+                          ? 'border-stone-900 bg-stone-900 text-white'
+                          : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-rose-300 hover:bg-rose-50/40 disabled:opacity-55'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>{bank.icon}</span>
+                        <span>{bank.name}</span>
+                      </span>
+                      <span
+                        className={`text-[10px] ${
+                          isSelected ? 'text-stone-300' : 'text-stone-400'
+                        }`}
+                      >
+                        {bank.isCustom
+                          ? bank.questions.length > 0
+                            ? `${bank.questions.length}題`
+                            : '編輯'
+                          : `${bank.questions.length}題`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div>
               <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
@@ -328,7 +495,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                 className="flex w-full items-center justify-center gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-2.5 text-xs font-extrabold text-stone-800 transition hover:border-rose-300 hover:bg-rose-50/50"
               >
                 <Edit3 className="h-3.5 w-3.5 text-rose-500" />
-                編輯 / 匯入題庫（目前 {settings.questions?.length || 0} 題）
+                自訂 / 編輯目前題庫（{settings.questions?.length || 0} 題）
               </button>
             )}
           </div>
@@ -351,6 +518,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
       <QuestionEditorModal
         open={editorOpen}
+        bankName={activeBankLabel}
         questions={settings.questions || []}
         onClose={() => setEditorOpen(false)}
         onSave={(qs) => void handleSaveQuestions(qs)}

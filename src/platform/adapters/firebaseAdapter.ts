@@ -50,7 +50,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     const uid = this.auth.currentUser!.uid;
     this.user = {
       id: uid,
-      name: profile?.name?.trim() || this.user?.name || '賓客',
+      name: profile?.name?.trim() || this.user?.name || '玩家',
       avatar: profile?.avatar || this.user?.avatar || '🦊',
     };
     return this.user;
