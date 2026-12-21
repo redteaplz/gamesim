@@ -25,7 +25,7 @@ import type {
 } from '../types';
 import { generateRoomCode, pickRandomUnusedColor } from '../utils';
 
-const WARDROBE_LOCK_TTL_MS = 90_000;
+const WARDROBE_LOCK_TTL_MS = 45_000;
 
 export class FirebaseRoomAdapter implements RoomAdapter {
   readonly mode = 'firebase' as const;
@@ -303,19 +303,23 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     const lockRef = ref(this.db, this.roomPath(upper, 'meta/wardrobeLock'));
     const now = this.getServerNow();
 
-    const result = await runTransaction(lockRef, (current: WardrobeLock | null) => {
-      if (current && current.playerId !== playerId) {
-        const owner = playersMap[current.playerId];
-        const isAlive = Boolean(owner && owner.online !== false);
-        const isFresh =
-          typeof current.lockedAt === 'number' &&
-          now - current.lockedAt < WARDROBE_LOCK_TTL_MS;
-        if (isAlive && isFresh) {
-          return; // abort transaction — wardrobe is busy
+    const result = await runTransaction(
+      lockRef,
+      (current: WardrobeLock | null) => {
+        if (current && current.playerId !== playerId) {
+          const owner = playersMap[current.playerId];
+          const isAlive = Boolean(owner && owner.online !== false);
+          const isFresh =
+            typeof current.lockedAt === 'number' &&
+            now - current.lockedAt < WARDROBE_LOCK_TTL_MS;
+          if (isAlive && isFresh) {
+            return; // abort transaction — wardrobe is busy
+          }
         }
-      }
-      return { playerId, lockedAt: now } satisfies WardrobeLock;
-    });
+        return { playerId, lockedAt: now } satisfies WardrobeLock;
+      },
+      { applyLocally: false }
+    );
 
     const finalVal = result.snapshot.val() as WardrobeLock | null;
     const acquired = Boolean(result.committed && finalVal?.playerId === playerId);
@@ -331,13 +335,12 @@ export class FirebaseRoomAdapter implements RoomAdapter {
   async releaseWardrobeLock(code: string, playerId: string): Promise<void> {
     const upper = code.trim().toUpperCase();
     const lockRef = ref(this.db, this.roomPath(upper, 'meta/wardrobeLock'));
-    await runTransaction(lockRef, (current: WardrobeLock | null) => {
-      if (!current || current.playerId === playerId) {
-        return null;
-      }
-      return; // someone else owns it now — don't clear
-    });
-    onDisconnect(lockRef).cancel().catch(() => {});
+    await onDisconnect(lockRef).cancel().catch(() => {});
+    const snap = await get(lockRef);
+    const current = snap.val() as WardrobeLock | null;
+    if (!current || current.playerId === playerId) {
+      await remove(lockRef);
+    }
   }
 
   async setGameState(

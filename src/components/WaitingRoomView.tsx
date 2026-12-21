@@ -141,24 +141,58 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [wardrobeNotice, setWardrobeNotice] = useState('');
+  const [lockClockTick, setLockClockTick] = useState(0);
   const [loadingPlaylistId, setLoadingPlaylistId] = useState<string | null>(null);
   const [customVersion, setCustomVersion] = useState(0);
   const [hostStarting, setHostStarting] = useState(false);
   const wardrobeNoticeTimerRef = useRef<number | null>(null);
+  const wardrobeAcquiringRef = useRef(false);
 
+  const WARDROBE_LOCK_TTL_MS = 45_000;
   const wardrobeLock = room.meta.wardrobeLock || null;
   const wardrobeLockOwner = useMemo(() => {
+    void lockClockTick;
     if (!wardrobeLock?.playerId) return null;
     const owner = room.players?.[wardrobeLock.playerId];
     if (!owner || owner.online === false) return null;
     if (
       typeof wardrobeLock.lockedAt === 'number' &&
-      adapter.getServerNow() - wardrobeLock.lockedAt > 90_000
+      adapter.getServerNow() - wardrobeLock.lockedAt > WARDROBE_LOCK_TTL_MS
     ) {
       return null;
     }
     return owner;
-  }, [wardrobeLock, room.players, adapter]);
+  }, [wardrobeLock, room.players, adapter, lockClockTick]);
+
+  // Auto-expire stale wardrobe lock indicator in UI without waiting for another RTDB event
+  useEffect(() => {
+    if (!wardrobeLock?.playerId || typeof wardrobeLock.lockedAt !== 'number') {
+      return;
+    }
+    const remaining =
+      wardrobeLock.lockedAt + WARDROBE_LOCK_TTL_MS - adapter.getServerNow();
+    if (remaining <= 0) return;
+    const t = window.setTimeout(() => {
+      setLockClockTick((n) => n + 1);
+    }, remaining + 300);
+    return () => window.clearTimeout(t);
+  }, [wardrobeLock?.playerId, wardrobeLock?.lockedAt, adapter]);
+
+  // Keep wardrobe lock alive while local user has the modal open
+  useEffect(() => {
+    if (!wardrobeOpen) return;
+    const id = window.setInterval(() => {
+      void adapter
+        .patchRoom(room.meta.code, {
+          'meta/wardrobeLock': {
+            playerId: currentUserId,
+            lockedAt: adapter.getServerNow(),
+          },
+        })
+        .catch(() => {});
+    }, 20_000);
+    return () => window.clearInterval(id);
+  }, [wardrobeOpen, adapter, room.meta.code, currentUserId]);
 
   const showWardrobeNotice = (msg: string) => {
     setWardrobeNotice(msg);
@@ -295,48 +329,51 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   const handleWardrobeClick = async (prop: RoomPropDef) => {
-    if (myReady || hostStarting) return;
-    if (wardrobeLockOwner && wardrobeLockOwner.id !== currentUserId) {
-      sfx.wrong();
-      showWardrobeNotice(
-        `🔒 ${wardrobeLockOwner.name} 正在使用衣櫥，一次限 1 人點選喔！`
-      );
+    // Only non-host ready players are locked to their seat; Host can always use the wardrobe!
+    if ((!isHost && myReady) || hostStarting || wardrobeAcquiringRef.current) {
       return;
     }
-
-    const res = await adapter.acquireWardrobeLock(
-      room.meta.code,
-      currentUserId
-    );
-    if (!res.acquired) {
-      sfx.wrong();
-      const ownerName =
-        (res.ownerId && room.players?.[res.ownerId]?.name) || '其他玩家';
-      showWardrobeNotice(
-        `🔒 ${ownerName} 正在使用衣櫥，一次限 1 人點選喔！`
+    wardrobeAcquiringRef.current = true;
+    try {
+      const res = await adapter.acquireWardrobeLock(
+        room.meta.code,
+        currentUserId
       );
-      return;
-    }
+      if (!res.acquired) {
+        sfx.wrong();
+        const ownerName =
+          (res.ownerId && room.players?.[res.ownerId]?.name) || '其他玩家';
+        showWardrobeNotice(
+          `🔒 ${ownerName} 正在使用衣櫥，一次限 1 人點選喔！`
+        );
+        return;
+      }
 
-    sfx.click();
-    handleMovePose({
-      x: prop.standX,
-      y: prop.standY,
-      c: null,
-      pr: 'wardrobe',
-      em: '👔 換裝中...',
-      t: adapter.getServerNow(),
-    });
-    setWardrobeOpen(true);
+      sfx.click();
+      handleMovePose({
+        x: prop.standX,
+        y: prop.standY,
+        c: null,
+        pr: 'wardrobe',
+        em: '👔 換裝中...',
+        t: adapter.getServerNow(),
+      });
+      setWardrobeOpen(true);
+    } catch {
+      showWardrobeNotice('開啟衣櫥失敗，請再點一次試試');
+    } finally {
+      wardrobeAcquiringRef.current = false;
+    }
   };
 
   const handleCloseWardrobe = async () => {
     setWardrobeOpen(false);
-    await adapter.releaseWardrobeLock(room.meta.code, currentUserId);
+    await adapter.releaseWardrobeLock(room.meta.code, currentUserId).catch(() => {});
     if (me?.pos?.pr === 'wardrobe') {
       await adapter.updatePlayer(room.meta.code, currentUserId, {
         pos: {
           ...me.pos,
+          pr: null,
           em: null,
           t: adapter.getServerNow(),
         },
