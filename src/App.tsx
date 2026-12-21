@@ -53,8 +53,6 @@ function syncRoomCodeToUrl(code: string | null) {
 export function App() {
   const initialProfile = loadSavedProfile();
   const [name, setName] = useState(initialProfile.name);
-  const [avatar, setAvatar] = useState(initialProfile.avatar);
-  const [color, setColor] = useState(initialProfile.color);
   const [adapter] = useState<RoomAdapter>(() => getRoomAdapter());
   const [currentUserId, setCurrentUserId] = useState<string>('');
   const [inviteCode, setInviteCode] = useState<string>(() => readRoomCodeFromUrl());
@@ -67,10 +65,10 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // Persist profile locally
+  // Persist nickname locally
   useEffect(() => {
-    saveProfile({ name, avatar, color });
-  }, [name, avatar, color]);
+    saveProfile({ name });
+  }, [name]);
 
   // Subscribe to active room
   useEffect(() => {
@@ -145,8 +143,6 @@ export function App() {
       const displayName = name.trim() || '房主';
       const user = await adapter.ensureUser({
         name: displayName,
-        avatar,
-        color,
       });
       setCurrentUserId(user.id);
 
@@ -233,8 +229,6 @@ export function App() {
         name.trim() || `玩家${Math.floor(Math.random() * 90 + 10)}`;
       const user = await adapter.ensureUser({
         name: displayName,
-        avatar,
-        color,
       });
       setCurrentUserId(user.id);
       const joined = await adapter.joinRoom(code, user);
@@ -336,14 +330,10 @@ export function App() {
           <WaitingRoomView
             room={room}
             currentUserId={currentUserId}
-            currentAvatar={avatar}
-            currentColor={color}
             customQuestions={customQuestions}
             musicTracks={musicTracks}
             onCustomQuestionsLoaded={setCustomQuestions}
             onMusicTracksLoaded={setMusicTracks}
-            onAvatarChange={setAvatar}
-            onColorChange={setColor}
             adapter={adapter}
             onLeave={handleLeaveRoom}
           />

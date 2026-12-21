@@ -25,6 +25,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { CrewmateBadge } from '../../components/CrewmateAvatar';
 import { LobbyRoomStage } from '../../components/LobbyRoomStage';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import {
@@ -640,7 +641,8 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
               id: msgId,
               uid: bot.id,
               name: bot.name,
-              avatar: bot.avatar,
+              ...(bot.color ? { color: bot.color } : {}),
+              ...(bot.hat ? { hat: bot.hat } : {}),
               text: BOT_WRONG_GUESSES[
                 Math.floor(Math.random() * BOT_WRONG_GUESSES.length)
               ],
@@ -673,7 +675,8 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
               id: msgId,
               uid: bot.id,
               name: bot.name,
-              avatar: bot.avatar,
+              ...(bot.color ? { color: bot.color } : {}),
+              ...(bot.hat ? { hat: bot.hat } : {}),
               text: '猜中了這首歌！🎉',
               kind: 'solved',
               at: serverNow,
@@ -733,7 +736,8 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         id: msgId,
         uid: currentUserId,
         name: me?.name || '玩家',
-        avatar: me?.avatar || '🎵',
+        ...(me?.color ? { color: me.color } : {}),
+        ...(me?.hat ? { hat: me.hat } : {}),
         text: `猜中了這首歌！（${formatSeconds(solveElapsed)}）🎉`,
         kind: 'solved',
         at: serverNow,
@@ -763,7 +767,8 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       id: msgId,
       uid: currentUserId,
       name: me?.name || '玩家',
-      avatar: me?.avatar || '🎵',
+      ...(me?.color ? { color: me.color } : {}),
+      ...(me?.hat ? { hat: me.hat } : {}),
       text: raw.slice(0, 32),
       kind: 'guess',
       at: adapter.getServerNow(),
@@ -1060,7 +1065,14 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                   {rank === 1 && (
                     <Crown className="mb-1 h-6 w-6 text-amber-500 drop-shadow" />
                   )}
-                  <div className="mb-1 text-3xl sm:text-4xl">{player.avatar}</div>
+                  <div className="mb-1.5 pt-2">
+                    <CrewmateBadge
+                      color={player.color}
+                      hat={player.hat}
+                      seed={player.id}
+                      size="lg"
+                    />
+                  </div>
                   <div className="max-w-full truncate px-1 text-xs font-extrabold text-stone-900 sm:text-sm">
                     {player.name}
                     {player.id === currentUserId ? '（你）' : ''}
@@ -1118,7 +1130,12 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                   >
                     {i + 1}
                   </span>
-                  <span className="text-2xl">{p.avatar}</span>
+                  <CrewmateBadge
+                    color={p.color}
+                    hat={p.hat}
+                    seed={p.id}
+                    size="md"
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-bold text-stone-900">
@@ -1456,8 +1473,16 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
             <div className="space-y-3 py-2 text-center">
               <div className="mx-auto inline-flex items-center gap-2 rounded-full bg-violet-100 px-4 py-1.5 text-xs font-black text-violet-800">
                 <span className="inline-block h-2 w-2 animate-ping rounded-full bg-violet-600" />
-                等待 {pickerPlayer?.avatar} {pickerPlayer?.name || '出題者'}{' '}
-                從曲庫挑選歌曲出題...
+                <span>等待</span>
+                {pickerPlayer && (
+                  <CrewmateBadge
+                    color={pickerPlayer.color}
+                    hat={pickerPlayer.hat}
+                    seed={pickerPlayer.id}
+                    size="xs"
+                  />
+                )}
+                <span>{pickerPlayer?.name || '出題者'} 從曲庫挑選歌曲出題...</span>
               </div>
               <p className="text-xs text-stone-500">
                 出題完成後將立刻開始播放 30 秒前奏並進入 Gartic 搶答！
@@ -1473,8 +1498,13 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                   return (
                     <div key={p.id} className="space-y-0.5">
                       <div className="flex items-center justify-between text-[11px] font-bold text-stone-700">
-                        <span className="flex items-center gap-1">
-                          <span>{p.avatar}</span>
+                        <span className="flex items-center gap-1.5">
+                          <CrewmateBadge
+                            color={p.color}
+                            hat={p.hat}
+                            seed={p.id}
+                            size="xs"
+                          />
                           <span>{p.name}</span>
                           {p.id === pickerId && (
                             <span className="rounded bg-violet-100 px-1 text-[9px] font-black text-violet-700">
@@ -1665,8 +1695,15 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-violet-600">
                       <Music className="h-3 w-3" />
                       {isVersus && pickerPlayer && (
-                        <span className="rounded-full bg-violet-200/80 px-1.5 py-0.5 text-violet-900">
-                          出題者：{pickerPlayer.avatar} {pickerPlayer.name}
+                        <span className="inline-flex items-center gap-1 rounded-full bg-violet-200/80 px-1.5 py-0.5 text-violet-900">
+                          <span>出題者：</span>
+                          <CrewmateBadge
+                            color={pickerPlayer.color}
+                            hat={pickerPlayer.hat}
+                            seed={pickerPlayer.id}
+                            size="xs"
+                          />
+                          <span>{pickerPlayer.name}</span>
                         </span>
                       )}
                       <span>
@@ -1704,28 +1741,36 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                       : '在下方輸入歌名搶答！猜錯會顯示在這裡，猜中會自動保密並加分 🎯'}
                   </p>
                 ) : (
-                  guessFeed.map((item) => (
-                    <div
-                      key={item.id}
-                      className={`flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-xs ${
-                        item.kind === 'solved'
-                          ? 'bg-emerald-100/90 font-extrabold text-emerald-900'
-                          : 'text-stone-700'
-                      }`}
-                    >
-                      <span>{item.avatar}</span>
-                      <span className="font-bold text-stone-900">
-                        {item.name}
-                      </span>
-                      {item.kind === 'solved' ? (
-                        <span className="text-emerald-700">{item.text}</span>
-                      ) : (
-                        <span className="truncate text-stone-600">
-                          ：{item.text}
+                  guessFeed.map((item) => {
+                    const livePlayer = room.players?.[item.uid];
+                    return (
+                      <div
+                        key={item.id}
+                        className={`flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-xs ${
+                          item.kind === 'solved'
+                            ? 'bg-emerald-100/90 font-extrabold text-emerald-900'
+                            : 'text-stone-700'
+                        }`}
+                      >
+                        <CrewmateBadge
+                          color={livePlayer?.color ?? item.color}
+                          hat={livePlayer?.hat ?? item.hat}
+                          seed={item.uid}
+                          size="xs"
+                        />
+                        <span className="font-bold text-stone-900">
+                          {item.name}
                         </span>
-                      )}
-                    </div>
-                  ))
+                        {item.kind === 'solved' ? (
+                          <span className="text-emerald-700">{item.text}</span>
+                        ) : (
+                          <span className="truncate text-stone-600">
+                            ：{item.text}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })
                 )}
                 <div ref={feedEndRef} />
               </div>
@@ -1830,10 +1875,23 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                       : 'border-rose-300 bg-rose-50 text-rose-900'
                   }`}
                 >
-                  <span>
-                    {pickerResult.pointsEarned > 0
-                      ? `🎤 出題者 ${pickerPlayer.avatar} ${pickerPlayer.name} 出題成功！獲得 +${formatScore(pickerResult.pointsEarned)} 分`
-                      : `💥 全場沒人答對！出題者 ${pickerPlayer.avatar} ${pickerPlayer.name} 扣 ${pickerResult.pointsEarned} 分！`}
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    <span>
+                      {pickerResult.pointsEarned > 0
+                        ? '🎤 出題者'
+                        : '💥 全場沒人答對！出題者'}
+                    </span>
+                    <CrewmateBadge
+                      color={pickerPlayer.color}
+                      hat={pickerPlayer.hat}
+                      seed={pickerPlayer.id}
+                      size="xs"
+                    />
+                    <span>
+                      {pickerResult.pointsEarned > 0
+                        ? `${pickerPlayer.name} 出題成功！獲得 +${formatScore(pickerResult.pointsEarned)} 分`
+                        : `${pickerPlayer.name} 扣 ${pickerResult.pointsEarned} 分！`}
+                    </span>
                   </span>
                 </div>
               )}
@@ -1927,7 +1985,12 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                     <span className="w-5 text-center text-xs font-black text-stone-400">
                       #{idx + 1}
                     </span>
-                    <span className="text-xl">{p.avatar}</span>
+                    <CrewmateBadge
+                      color={p.color}
+                      hat={p.hat}
+                      seed={p.id}
+                      size="sm"
+                    />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1 truncate text-xs font-bold text-stone-900">
                         <span className="truncate">{p.name}</span>

@@ -19,14 +19,14 @@ export interface RoomPropDef {
 
 export const ROOM_PROPS: RoomPropDef[] = [
   {
-    id: 'water',
-    label: '飲水機',
+    id: 'wardrobe',
+    label: '衣櫥',
     x: 10,
     y: 28,
     standX: 18,
     standY: 32,
     facing: 'left',
-    emotes: ['💧 咕嚕咕嚕～', '🥤 喝口水！', '💦 清涼解渴'],
+    emotes: ['👔 換個造型！', '✨ 試戴頭飾中～', '🎨 換新顏色！'],
   },
   {
     id: 'arcade',
@@ -56,7 +56,7 @@ export const ROOM_PROPS: RoomPropDef[] = [
     standX: 81.5,
     standY: 81,
     facing: 'right',
-    emotes: ['🎵 換首歌！', '🎶 搖起來～', '💃 跟著節奏！'],
+    emotes: ['💃 舞池開張！', '🕺 跟著節奏跳～', '🎶 嗨起來！！'],
   },
 ];
 

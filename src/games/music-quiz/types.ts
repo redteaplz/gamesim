@@ -48,7 +48,9 @@ export interface MusicGuessFeedItem {
   id: string;
   uid: string;
   name: string;
-  avatar: string;
+  avatar?: string;
+  color?: string;
+  hat?: string | null;
   text: string;
   kind: 'guess' | 'solved';
   at: number;

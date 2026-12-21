@@ -7,6 +7,7 @@ import {
   onValue,
   ref,
   remove,
+  runTransaction,
   set,
   update,
   type Database,
@@ -19,8 +20,12 @@ import type {
   RoomAdapter,
   RoomData,
   RoomMeta,
+  WardrobeLock,
+  WardrobeLockResult,
 } from '../types';
-import { generateRoomCode } from '../utils';
+import { generateRoomCode, pickRandomUnusedColor } from '../utils';
+
+const WARDROBE_LOCK_TTL_MS = 90_000;
 
 export class FirebaseRoomAdapter implements RoomAdapter {
   readonly mode = 'firebase' as const;
@@ -53,8 +58,8 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     this.user = {
       id: uid,
       name: profile?.name?.trim() || this.user?.name || '玩家',
-      avatar: profile?.avatar || this.user?.avatar || '🦊',
-      color: profile?.color || this.user?.color || 'rose',
+      color: profile?.color || this.user?.color || pickRandomUnusedColor([]),
+      hat: profile?.hat ?? null,
     };
     return this.user;
   }
@@ -90,8 +95,12 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     const clampedMax = Math.min(16, Math.max(2, Math.round(maxPlayers)));
     const now = this.getServerNow();
     const spawn = randomFloorSpot();
+    const assignedColor = pickRandomUnusedColor([]);
     const player: PlayerState = {
-      ...user,
+      id: user.id,
+      name: user.name,
+      color: assignedColor,
+      hat: null,
       score: 0,
       online: true,
       ready: true,
@@ -111,6 +120,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
         maxPlayers: clampedMax,
         status: 'waiting',
         createdAt: now,
+        wardrobeLock: null,
         settings,
       },
       players: {
@@ -141,16 +151,30 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     const now = this.getServerNow();
     const spawn = randomFloorSpot();
 
+    const otherColors = Object.values(room.players || {})
+      .filter((p) => p.id !== user.id)
+      .map((p) => p.color || '')
+      .filter(Boolean);
+    const otherColorSet = new Set(otherColors);
+
+    const assignedColor =
+      existing?.color && !otherColorSet.has(existing.color)
+        ? existing.color
+        : pickRandomUnusedColor(otherColors);
+
     const playerState: PlayerState = existing
       ? {
           ...existing,
           name: user.name,
-          avatar: user.avatar,
-          color: user.color,
+          color: assignedColor,
+          hat: existing.hat ?? null,
           online: true,
         }
       : {
-          ...user,
+          id: user.id,
+          name: user.name,
+          color: assignedColor,
+          hat: null,
           score: 0,
           online: true,
           ready: false,
@@ -198,6 +222,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
   async leaveRoom(code: string, playerId: string): Promise<void> {
     this.clearPresence();
     const upper = code.trim().toUpperCase();
+    await this.releaseWardrobeLock(upper, playerId).catch(() => {});
     await remove(ref(this.db, this.roomPath(upper, `players/${playerId}`)));
     const snap = await get(ref(this.db, this.roomPath(upper)));
     if (!snap.exists()) return;
@@ -210,11 +235,16 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       ]);
       return;
     }
+    const metaPatch: Record<string, unknown> = {};
     if (room.meta.hostId === playerId) {
       players.sort((a, b) => a.joinedAt - b.joinedAt);
-      await update(ref(this.db, this.roomPath(upper, 'meta')), {
-        hostId: players[0].id,
-      });
+      metaPatch.hostId = players[0].id;
+    }
+    if (room.meta.wardrobeLock?.playerId === playerId) {
+      metaPatch.wardrobeLock = null;
+    }
+    if (Object.keys(metaPatch).length > 0) {
+      await update(ref(this.db, this.roomPath(upper, 'meta')), metaPatch);
     }
   }
 
@@ -259,7 +289,55 @@ export class FirebaseRoomAdapter implements RoomAdapter {
   }
 
   async removePlayer(code: string, playerId: string): Promise<void> {
+    await this.releaseWardrobeLock(code, playerId).catch(() => {});
     await remove(ref(this.db, this.roomPath(code, `players/${playerId}`)));
+  }
+
+  async acquireWardrobeLock(
+    code: string,
+    playerId: string
+  ): Promise<WardrobeLockResult> {
+    const upper = code.trim().toUpperCase();
+    const playersSnap = await get(ref(this.db, this.roomPath(upper, 'players')));
+    const playersMap = (playersSnap.val() || {}) as Record<string, PlayerState>;
+    const lockRef = ref(this.db, this.roomPath(upper, 'meta/wardrobeLock'));
+    const now = this.getServerNow();
+
+    const result = await runTransaction(lockRef, (current: WardrobeLock | null) => {
+      if (current && current.playerId !== playerId) {
+        const owner = playersMap[current.playerId];
+        const isAlive = Boolean(owner && owner.online !== false);
+        const isFresh =
+          typeof current.lockedAt === 'number' &&
+          now - current.lockedAt < WARDROBE_LOCK_TTL_MS;
+        if (isAlive && isFresh) {
+          return; // abort transaction — wardrobe is busy
+        }
+      }
+      return { playerId, lockedAt: now } satisfies WardrobeLock;
+    });
+
+    const finalVal = result.snapshot.val() as WardrobeLock | null;
+    const acquired = Boolean(result.committed && finalVal?.playerId === playerId);
+    if (acquired) {
+      onDisconnect(lockRef).remove().catch(() => {});
+    }
+    return {
+      acquired,
+      ownerId: finalVal?.playerId || null,
+    };
+  }
+
+  async releaseWardrobeLock(code: string, playerId: string): Promise<void> {
+    const upper = code.trim().toUpperCase();
+    const lockRef = ref(this.db, this.roomPath(upper, 'meta/wardrobeLock'));
+    await runTransaction(lockRef, (current: WardrobeLock | null) => {
+      if (!current || current.playerId === playerId) {
+        return null;
+      }
+      return; // someone else owns it now — don't clear
+    });
+    onDisconnect(lockRef).cancel().catch(() => {});
   }
 
   async setGameState(

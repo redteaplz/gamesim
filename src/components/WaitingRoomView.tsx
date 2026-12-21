@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   BookOpen,
@@ -12,12 +12,10 @@ import {
   LogOut,
   Mic2,
   Music,
-  Palette,
   Play,
   Search,
   Share2,
   SlidersHorizontal,
-  Smile,
   Target,
   Trash2,
   Users,
@@ -57,32 +55,32 @@ import type {
   QuizSettings,
 } from '../games/quick-quiz/types';
 import { getGameMeta } from '../platform/gameRegistry';
-import { pickSeatForPlayer, randomFloorSpot } from '../platform/roomGeometry';
+import {
+  pickSeatForPlayer,
+  randomFloorSpot,
+  type RoomPropDef,
+} from '../platform/roomGeometry';
 import type {
   PlayerLobbyPose,
   RoomAdapter,
   RoomData,
 } from '../platform/types';
 import {
-  AVATAR_OPTIONS,
   generateId,
-  getSuitColor,
+  pickRandomUnusedColor,
   sfx,
-  SUIT_COLOR_OPTIONS,
 } from '../platform/utils';
+import { CrewmateBadge } from './CrewmateAvatar';
 import { LobbyRoomStage } from './LobbyRoomStage';
+import { WardrobeModal } from './WardrobeModal';
 
 interface WaitingRoomViewProps {
   room: RoomData;
   currentUserId: string;
-  currentAvatar: string;
-  currentColor: string;
   customQuestions: QuizQuestion[] | null;
   musicTracks: MusicTrack[] | null;
   onCustomQuestionsLoaded: (questions: QuizQuestion[] | null) => void;
   onMusicTracksLoaded: (tracks: MusicTrack[] | null) => void;
-  onAvatarChange: (avatar: string) => void;
-  onColorChange: (color: string) => void;
   adapter: RoomAdapter;
   onLeave: () => Promise<void>;
 }
@@ -112,14 +110,10 @@ function buildInviteUrl(code: string): string {
 export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   room,
   currentUserId,
-  currentAvatar,
-  currentColor,
   customQuestions,
   musicTracks,
   onCustomQuestionsLoaded,
   onMusicTracksLoaded,
-  onAvatarChange,
-  onColorChange,
   adapter,
   onLeave,
 }) => {
@@ -132,8 +126,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     return a.id.localeCompare(b.id);
   });
   const me = room.players?.[currentUserId];
-  const myAvatar = me?.avatar || currentAvatar;
-  const myColor = me?.color || currentColor;
   const myReady = Boolean(me?.ready);
 
   const quizSettings = room.meta.settings as unknown as QuizSettings;
@@ -147,9 +139,59 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
+  const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const [wardrobeNotice, setWardrobeNotice] = useState('');
   const [loadingPlaylistId, setLoadingPlaylistId] = useState<string | null>(null);
   const [customVersion, setCustomVersion] = useState(0);
   const [hostStarting, setHostStarting] = useState(false);
+  const wardrobeNoticeTimerRef = useRef<number | null>(null);
+
+  const wardrobeLock = room.meta.wardrobeLock || null;
+  const wardrobeLockOwner = useMemo(() => {
+    if (!wardrobeLock?.playerId) return null;
+    const owner = room.players?.[wardrobeLock.playerId];
+    if (!owner || owner.online === false) return null;
+    if (
+      typeof wardrobeLock.lockedAt === 'number' &&
+      adapter.getServerNow() - wardrobeLock.lockedAt > 90_000
+    ) {
+      return null;
+    }
+    return owner;
+  }, [wardrobeLock, room.players, adapter]);
+
+  const showWardrobeNotice = (msg: string) => {
+    setWardrobeNotice(msg);
+    if (wardrobeNoticeTimerRef.current) {
+      window.clearTimeout(wardrobeNoticeTimerRef.current);
+    }
+    wardrobeNoticeTimerRef.current = window.setTimeout(() => {
+      setWardrobeNotice('');
+    }, 2600);
+  };
+
+  // If lock is lost or transferred (e.g. race condition), auto-close local wardrobe modal
+  useEffect(() => {
+    if (
+      wardrobeOpen &&
+      wardrobeLock?.playerId &&
+      wardrobeLock.playerId !== currentUserId
+    ) {
+      setWardrobeOpen(false);
+      const ownerName = room.players?.[wardrobeLock.playerId]?.name || '其他玩家';
+      showWardrobeNotice(`🔒 ${ownerName} 正在使用衣櫥，請稍候再點選`);
+    }
+  }, [wardrobeOpen, wardrobeLock?.playerId, currentUserId, room.players]);
+
+  // Release lock cleanly on unmount if we held it
+  useEffect(() => {
+    return () => {
+      if (wardrobeNoticeTimerRef.current) {
+        window.clearTimeout(wardrobeNoticeTimerRef.current);
+      }
+      void adapter.releaseWardrobeLock(room.meta.code, currentUserId).catch(() => {});
+    };
+  }, [adapter, room.meta.code, currentUserId]);
 
   const inviteUrl = useMemo(
     () => buildInviteUrl(room.meta.code),
@@ -248,24 +290,93 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
   };
 
-  const handleSelectAvatar = async (emoji: string) => {
-    sfx.click();
-    onAvatarChange(emoji);
-    await adapter.updatePlayer(room.meta.code, currentUserId, { avatar: emoji });
-  };
-
-  const handleSelectColor = async (colorId: string) => {
-    sfx.click();
-    onColorChange(colorId);
-    await adapter.updatePlayer(room.meta.code, currentUserId, { color: colorId });
-  };
-
   const handleMovePose = (pose: PlayerLobbyPose) => {
     void adapter.updatePlayer(room.meta.code, currentUserId, { pos: pose });
   };
 
+  const handleWardrobeClick = async (prop: RoomPropDef) => {
+    if (myReady || hostStarting) return;
+    if (wardrobeLockOwner && wardrobeLockOwner.id !== currentUserId) {
+      sfx.wrong();
+      showWardrobeNotice(
+        `🔒 ${wardrobeLockOwner.name} 正在使用衣櫥，一次限 1 人點選喔！`
+      );
+      return;
+    }
+
+    const res = await adapter.acquireWardrobeLock(
+      room.meta.code,
+      currentUserId
+    );
+    if (!res.acquired) {
+      sfx.wrong();
+      const ownerName =
+        (res.ownerId && room.players?.[res.ownerId]?.name) || '其他玩家';
+      showWardrobeNotice(
+        `🔒 ${ownerName} 正在使用衣櫥，一次限 1 人點選喔！`
+      );
+      return;
+    }
+
+    sfx.click();
+    handleMovePose({
+      x: prop.standX,
+      y: prop.standY,
+      c: null,
+      pr: 'wardrobe',
+      em: '👔 換裝中...',
+      t: adapter.getServerNow(),
+    });
+    setWardrobeOpen(true);
+  };
+
+  const handleCloseWardrobe = async () => {
+    setWardrobeOpen(false);
+    await adapter.releaseWardrobeLock(room.meta.code, currentUserId);
+    if (me?.pos?.pr === 'wardrobe') {
+      await adapter.updatePlayer(room.meta.code, currentUserId, {
+        pos: {
+          ...me.pos,
+          em: null,
+          t: adapter.getServerNow(),
+        },
+      });
+    }
+  };
+
+  const handleSelectColor = async (colorId: string) => {
+    const taken = players.some(
+      (p) => p.id !== currentUserId && p.color === colorId
+    );
+    if (taken) {
+      showWardrobeNotice('此顏色已被其他玩家選擇了！');
+      return;
+    }
+    await adapter.updatePlayer(room.meta.code, currentUserId, {
+      color: colorId,
+    });
+  };
+
+  const handleSelectHat = async (hatId: string | null) => {
+    if (hatId) {
+      const taken = players.some(
+        (p) => p.id !== currentUserId && p.hat === hatId
+      );
+      if (taken) {
+        showWardrobeNotice('此頭飾已被其他玩家配戴了！');
+        return;
+      }
+    }
+    await adapter.updatePlayer(room.meta.code, currentUserId, {
+      hat: hatId,
+    });
+  };
+
   const handleToggleReady = async () => {
     if (isHost) return;
+    if (wardrobeOpen) {
+      await handleCloseWardrobe();
+    }
     const nextReady = !myReady;
     if (nextReady) {
       sfx.ready();
@@ -437,11 +548,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const pickName =
       BOT_NAMES.find((n) => !existingNames.has(n)) ||
       `模擬玩家 ${players.length + 1}`;
-    const avatar =
-      AVATAR_OPTIONS[Math.floor(Math.random() * AVATAR_OPTIONS.length)];
-    const color =
-      SUIT_COLOR_OPTIONS[Math.floor(Math.random() * SUIT_COLOR_OPTIONS.length)]
-        .id;
+    const color = pickRandomUnusedColor(players.map((p) => p.color || ''));
     const botId = generateId('bot');
     const spawn = randomFloorSpot();
     const now = adapter.getServerNow();
@@ -449,8 +556,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const botState = {
       id: botId,
       name: pickName,
-      avatar,
       color,
+      hat: null,
       isBot: true,
       score: 0,
       online: true,
@@ -501,6 +608,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       return;
     }
 
+    if (wardrobeOpen) {
+      setWardrobeOpen(false);
+    }
+
     sfx.submit();
     setHostStarting(true);
 
@@ -542,6 +653,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
         const updates: Record<string, unknown> = {
           'meta/status': 'playing',
+          'meta/wardrobeLock': null,
           actions: null,
           state: startState,
         };
@@ -581,6 +693,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
+        'meta/wardrobeLock': null,
         'meta/settings/trackIds': shuffledIds,
         actions: null,
         state: startState,
@@ -629,6 +742,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     const updates: Record<string, unknown> = {
       'meta/status': 'playing',
+      'meta/wardrobeLock': null,
       'meta/settings/questionIds': orderedIds,
       actions: null,
       state: startState,
@@ -739,7 +853,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       </motion.div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Main Visual Room Stage + Appearance Picker + Compact Roster */}
+        {/* Main Visual Room Stage + Compact Roster */}
         <div className="space-y-4 lg:col-span-7 xl:col-span-8">
           <LobbyRoomStage
             roomCode={room.meta.code}
@@ -752,86 +866,15 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             canAddBot={isHost && adapter.mode === 'local'}
             onAddBot={() => void handleAddBot()}
             onMovePose={handleMovePose}
+            wardrobeLockOwner={wardrobeLockOwner}
+            onWardrobeClick={(prop) => void handleWardrobeClick(prop)}
           />
 
-          {/* In-Room Appearance Picker: Color + Avatar */}
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.04 }}
-            className="space-y-4 rounded-3xl border border-stone-200/80 bg-white/95 p-4 shadow-md sm:p-5"
-          >
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="flex items-center gap-2 text-xs font-extrabold text-stone-900 sm:text-sm">
-                  <Palette className="h-4 w-4 text-rose-500" /> 選擇角色顏色
-                </h3>
-                <span className="text-xs font-bold text-stone-500">
-                  {getSuitColor(myColor, currentUserId).name}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {SUIT_COLOR_OPTIONS.map((c) => {
-                  const isSelected = myColor === c.id;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      title={c.name}
-                      onClick={() => void handleSelectColor(c.id)}
-                      className={`relative flex h-8 w-8 items-center justify-center rounded-full border-2 transition ${
-                        isSelected
-                          ? 'scale-110 border-stone-900 ring-2 ring-rose-300'
-                          : 'border-stone-900/20 hover:scale-105'
-                      }`}
-                      style={{
-                        background: `linear-gradient(145deg, ${c.body} 55%, ${c.shade} 100%)`,
-                      }}
-                    >
-                      {isSelected && (
-                        <Check
-                          className={`h-4 w-4 stroke-[3] ${
-                            c.id === 'cream' || c.id === 'yellow'
-                              ? 'text-stone-900'
-                              : 'text-white'
-                          }`}
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+          {wardrobeNotice && (
+            <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-center text-xs font-extrabold text-amber-900 shadow-sm">
+              {wardrobeNotice}
             </div>
-
-            <div className="border-t border-stone-100" />
-
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="flex items-center gap-2 text-xs font-extrabold text-stone-900 sm:text-sm">
-                  <Smile className="h-4 w-4 text-rose-500" /> 更換角色頭像
-                </h3>
-                <span className="text-xs font-bold text-stone-500">
-                  {myAvatar} {me?.name || ''}
-                </span>
-              </div>
-              <div className="grid grid-cols-8 gap-1.5">
-                {AVATAR_OPTIONS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => void handleSelectAvatar(emoji)}
-                    className={`flex h-9 items-center justify-center rounded-xl text-lg transition ${
-                      myAvatar === emoji
-                        ? 'scale-105 bg-rose-100 ring-2 ring-rose-500'
-                        : 'bg-stone-50 hover:bg-stone-100'
-                    }`}
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </motion.div>
+          )}
 
           {/* Compact Player Chips Roster */}
           <div className="rounded-3xl border border-stone-200/80 bg-white/90 px-4 py-3.5 shadow-sm sm:px-5">
@@ -850,21 +893,21 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
               {players.map((p) => {
                 const isRoomHost = p.id === room.meta.hostId;
                 const isMe = p.id === currentUserId;
-                const suit = getSuitColor(p.color, p.id);
                 return (
                   <div
                     key={p.id}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold ${
                       isMe
                         ? 'border-rose-300 bg-rose-50 text-rose-950'
                         : 'border-stone-200 bg-stone-50 text-stone-700'
                     }`}
                   >
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full border border-stone-900/20"
-                      style={{ backgroundColor: suit.body }}
+                    <CrewmateBadge
+                      color={p.color}
+                      hat={p.hat}
+                      seed={p.id}
+                      size="xs"
                     />
-                    <span>{p.avatar}</span>
                     {isRoomHost && (
                       <Crown className="h-3 w-3 text-amber-500" />
                     )}
@@ -1468,6 +1511,15 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           onSave={(tracks) => void handleSaveCustomPlaylist(tracks)}
         />
       )}
+      <WardrobeModal
+        open={wardrobeOpen}
+        me={me}
+        players={players}
+        currentUserId={currentUserId}
+        onSelectColor={(colorId) => void handleSelectColor(colorId)}
+        onSelectHat={(hatId) => void handleSelectHat(hatId)}
+        onClose={() => void handleCloseWardrobe()}
+      />
     </div>
   );
 };

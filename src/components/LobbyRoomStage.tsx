@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bot, Check, Crown, MousePointerClick } from 'lucide-react';
+import { Bot, Check, Crown, Lock, MousePointerClick } from 'lucide-react';
 import type { QuizRoundResultItem } from '../games/quick-quiz/types';
 import {
   distance2D,
@@ -16,7 +16,8 @@ import type {
   PlayerState,
   RoomPropId,
 } from '../platform/types';
-import { formatScore, getSuitColor, sfx } from '../platform/utils';
+import { formatScore, sfx } from '../platform/utils';
+import { CrewmateBody } from './CrewmateAvatar';
 
 export type StageMode = 'waiting' | 'picking' | 'question' | 'reveal';
 
@@ -32,6 +33,10 @@ interface LobbyRoomStageProps {
   onAddBot?: () => void;
   /** Strategy B: only called when the local player clicks floor, chair, or prop */
   onMovePose?: (pose: PlayerLobbyPose) => void;
+  /** Player currently locking the wardrobe (if any) */
+  wardrobeLockOwner?: PlayerState | null;
+  /** Called when local player clicks the wardrobe prop */
+  onWardrobeClick?: (prop: RoomPropDef) => void;
   // Game-in-progress props
   pickerId?: string | null;
   totalGuessers?: number;
@@ -84,6 +89,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   canAddBot,
   onAddBot,
   onMovePose,
+  wardrobeLockOwner = null,
+  onWardrobeClick,
   pickerId = null,
   totalGuessers,
   answeredPlayerIds = [],
@@ -358,8 +365,17 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
   const interactSelfWithProp = (prop: RoomPropDef, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!isWaiting || isCurrentLockedReady || hostStarting || !onMovePose) return;
-    sfx.click();
+    if (!isWaiting || isCurrentLockedReady || hostStarting) return;
+    if (prop.id === 'wardrobe') {
+      onWardrobeClick?.(prop);
+      return;
+    }
+    if (!onMovePose) return;
+    if (prop.id === 'jukebox') {
+      sfx.dance();
+    } else {
+      sfx.click();
+    }
     const now = Date.now();
     emitThrottledPose({
       x: prop.standX,
@@ -390,8 +406,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             <span className="hidden items-center gap-1 text-[11px] font-medium text-stone-400 sm:inline-flex">
               <MousePointerClick className="h-3 w-3" />
               {isCurrentLockedReady
-                ? '已準備入座，取消準備可自由走動'
-                : '點擊地板、椅子或飲水機/街機，大家都會即時看到'}
+                ? '已準備入座，取消準備可自由走動或使用衣櫥'
+                : '點「衣櫥」換顏色/頭飾、點「點唱機」熱舞！'}
             </span>
             {canAddBot && onAddBot && players.length < maxPlayers && (
               <button
@@ -460,41 +476,71 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         {isWaiting &&
           ROOM_PROPS.map((prop) => {
             const isActive = activePropIds.has(prop.id);
+            const isWardrobeBusyByOther =
+              prop.id === 'wardrobe' &&
+              Boolean(
+                wardrobeLockOwner && wardrobeLockOwner.id !== currentUserId
+              );
             return (
               <button
                 key={prop.id}
                 type="button"
                 disabled={isCurrentLockedReady || hostStarting}
                 onClick={(e) => interactSelfWithProp(prop, e)}
-                title={`點擊前往「${prop.label}」互動`}
+                title={
+                  prop.id === 'wardrobe'
+                    ? isWardrobeBusyByOther
+                      ? `${wardrobeLockOwner?.name} 正在使用衣櫥`
+                      : '點擊開啟衣櫥更換顏色與頭飾'
+                    : prop.id === 'jukebox'
+                      ? '點擊前往點唱機跟著音樂熱舞！'
+                      : `點擊前往「${prop.label}」互動`
+                }
                 style={{ left: `${prop.x}%`, top: `${prop.y}%`, zIndex: 12 }}
                 className={`group absolute -translate-x-1/2 -translate-y-1/2 transition hover:scale-105 disabled:cursor-default ${
                   isActive ? 'scale-105' : ''
                 }`}
               >
-                {prop.id === 'water' && (
+                {prop.id === 'wardrobe' && (
                   <div className="relative flex flex-col items-center">
-                    <div className="h-5 w-5 rounded-t-lg rounded-b-sm border-2 border-sky-700/60 bg-gradient-to-b from-sky-200 to-sky-400 shadow-inner sm:h-6 sm:w-6">
-                      <div className="mx-auto mt-1 h-2 w-2.5 rounded-full bg-white/55" />
-                    </div>
-                    <div className="flex h-7 w-7 flex-col items-center justify-between rounded-md border-2 border-stone-500/50 bg-white p-1 shadow-md sm:h-9 sm:w-8">
-                      <div className="flex w-full justify-center gap-1">
-                        <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-                        <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
-                      </div>
-                      <div className="h-2.5 w-4 rounded-xs bg-stone-200" />
-                    </div>
-                    {isActive && (
-                      <motion.span
-                        animate={{ y: [0, -6, 0], opacity: [0.6, 1, 0.6] }}
-                        transition={{ repeat: Infinity, duration: 0.9 }}
-                        className="absolute -right-2 -top-2 text-xs"
-                      >
-                        💧
-                      </motion.span>
+                    {isWardrobeBusyByOther && (
+                      <span className="absolute -top-4 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-0.5 whitespace-nowrap rounded-full bg-amber-500 px-1.5 py-0.5 text-[8px] font-black text-white shadow-sm ring-1 ring-white sm:text-[9px]">
+                        <Lock className="h-2.5 w-2.5" />
+                        {wardrobeLockOwner?.name}
+                      </span>
                     )}
-                    <span className="mt-0.5 rounded bg-white/85 px-1 text-[8px] font-extrabold text-stone-600 shadow-2xs sm:text-[9px]">
-                      飲水機
+                    {/* Cute Double-Door Wooden Wardrobe */}
+                    <div
+                      className={`relative flex h-12 w-10 flex-col rounded-t-lg rounded-b-md border-2 bg-gradient-to-b from-amber-700 via-amber-800 to-amber-950 p-1 shadow-md sm:h-14 sm:w-12 ${
+                        isWardrobeBusyByOther
+                          ? 'border-amber-400 ring-2 ring-amber-300/80'
+                          : isActive
+                            ? 'border-rose-400 ring-2 ring-rose-300/70'
+                            : 'border-amber-950/80 group-hover:border-rose-400'
+                      }`}
+                    >
+                      {/* Top Cornice */}
+                      <div className="mb-0.5 h-1 w-full rounded-full bg-amber-500/80" />
+                      {/* Double Doors */}
+                      <div className="grid flex-1 grid-cols-2 gap-0.5">
+                        <div className="relative flex items-center justify-end rounded-xs border border-amber-950/50 bg-gradient-to-b from-amber-600 to-amber-700 pr-0.5">
+                          <span className="h-2 w-0.5 rounded-full bg-amber-200" />
+                        </div>
+                        <div className="relative flex items-center justify-start rounded-xs border border-amber-950/50 bg-gradient-to-b from-amber-600 to-amber-700 pl-0.5">
+                          <span className="h-2 w-0.5 rounded-full bg-amber-200" />
+                        </div>
+                      </div>
+                      {/* Bottom Drawer */}
+                      <div className="mt-0.5 flex h-2 w-full items-center justify-center rounded-xs bg-amber-900/90">
+                        <span className="h-0.5 w-2.5 rounded-full bg-amber-300" />
+                      </div>
+                      {/* Subtle Sparkle / Hanger Emblem */}
+                      <span className="pointer-events-none absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-rose-500 text-[8px] shadow-xs sm:h-4.5 sm:w-4.5 sm:text-[9px]">
+                        👔
+                      </span>
+                    </div>
+                    <span className="mt-0.5 rounded bg-white/90 px-1.5 text-[8px] font-extrabold text-stone-700 shadow-2xs sm:text-[9px]">
+                      {isWardrobeBusyByOther ? '衣櫥使用中' : '衣櫥換裝'}
                     </span>
                   </div>
                 )}
@@ -555,28 +601,75 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
                 {prop.id === 'jukebox' && (
                   <div className="relative flex flex-col items-center">
-                    <div className="flex h-11 w-9 flex-col items-center justify-between rounded-t-full rounded-b-md border-2 border-rose-900/70 bg-gradient-to-b from-rose-500 via-amber-400 to-rose-600 p-1 shadow-md sm:h-13 sm:w-10">
+                    {isActive && (
+                      <motion.div
+                        animate={{
+                          scale: [0.95, 1.25, 0.95],
+                          opacity: [0.35, 0.75, 0.35],
+                        }}
+                        transition={{ repeat: Infinity, duration: 0.72 }}
+                        className="pointer-events-none absolute -inset-2 rounded-full bg-gradient-to-r from-fuchsia-400/50 via-amber-300/50 to-cyan-400/50 blur-sm"
+                      />
+                    )}
+                    <motion.div
+                      animate={
+                        isActive
+                          ? { scale: [1, 1.08, 0.96, 1.06, 1] }
+                          : { scale: 1 }
+                      }
+                      transition={
+                        isActive
+                          ? { repeat: Infinity, duration: 0.72, ease: 'easeInOut' }
+                          : { duration: 0.2 }
+                      }
+                      className="relative flex h-11 w-9 flex-col items-center justify-between rounded-t-full rounded-b-md border-2 border-rose-900/70 bg-gradient-to-b from-rose-500 via-amber-400 to-rose-600 p-1 shadow-md sm:h-13 sm:w-10"
+                    >
                       <div className="h-4 w-6 rounded-t-full border border-amber-100/70 bg-amber-100/90 text-center text-[10px] leading-4">
                         🎵
                       </div>
                       <div className="flex gap-0.5">
-                        <span className="h-1 w-1 rounded-full bg-white" />
-                        <span className="h-1 w-1 rounded-full bg-cyan-200" />
-                        <span className="h-1 w-1 rounded-full bg-white" />
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            isActive ? 'animate-ping bg-fuchsia-200' : 'bg-white'
+                          }`}
+                        />
+                        <span className="h-1.5 w-1.5 rounded-full bg-cyan-200" />
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            isActive ? 'animate-ping bg-amber-200' : 'bg-white'
+                          }`}
+                        />
                       </div>
-                    </div>
+                    </motion.div>
                     {isActive && (
-                      <motion.span
-                        animate={{
-                          y: [0, -10, -14],
-                          x: [0, 4, -2],
-                          opacity: [1, 1, 0],
-                        }}
-                        transition={{ repeat: Infinity, duration: 1.2 }}
-                        className="absolute -top-3 text-xs"
-                      >
-                        🎶
-                      </motion.span>
+                      <>
+                        <motion.span
+                          animate={{
+                            y: [0, -12, -18],
+                            x: [0, 5, -3],
+                            opacity: [1, 1, 0],
+                          }}
+                          transition={{ repeat: Infinity, duration: 1.05 }}
+                          className="absolute -top-3 text-xs"
+                        >
+                          🎶
+                        </motion.span>
+                        <motion.span
+                          animate={{
+                            y: [0, -10, -16],
+                            x: [0, -6, 2],
+                            opacity: [0, 1, 0],
+                          }}
+                          transition={{
+                            repeat: Infinity,
+                            duration: 1.15,
+                            delay: 0.45,
+                          }}
+                          className="absolute -left-2 -top-2 text-[11px]"
+                        >
+                          🎵
+                        </motion.span>
+                      </>
                     )}
                     <span className="mt-0.5 rounded bg-white/85 px-1 text-[8px] font-extrabold text-stone-600 shadow-2xs sm:text-[9px]">
                       點唱機
@@ -869,7 +962,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         {/* Animated Characters (z = 40 + y, synced positions & identical seating order across all clients) */}
         <AnimatePresence>
           {sortedPlayers.map((player) => {
-            const suit = getSuitColor(player.color, player.id);
             const isHost = player.id === hostId;
             const isMe = player.id === currentUserId;
 
@@ -921,6 +1013,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               }
             }
 
+            const isDancing =
+              isWaiting && isInteracting && activeProp === 'jukebox';
+
             const isPicker = Boolean(pickerId && player.id === pickerId);
             const hasAnswered = answeredSet.has(player.id);
             const roundResult = resultMap.get(player.id);
@@ -969,11 +1064,17 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       ? { scale: 0.2, opacity: 0.1 }
                       : { scale: 1, opacity: 0.3 }
                   }
-                  animate={{ scale: 1, opacity: 0.3 }}
+                  animate={
+                    isDancing
+                      ? { scale: [1, 0.8, 1.05, 0.85, 1], opacity: 0.3 }
+                      : { scale: 1, opacity: 0.3 }
+                  }
                   transition={
-                    isWaiting
-                      ? { duration: 0.42, ease: 'easeIn' }
-                      : { duration: 0.2 }
+                    isDancing
+                      ? { repeat: Infinity, duration: 0.72, ease: 'easeInOut' }
+                      : isWaiting
+                        ? { duration: 0.42, ease: 'easeIn' }
+                        : { duration: 0.2 }
                   }
                   className="absolute bottom-4 left-1/2 h-2.5 w-8 -translate-x-1/2 rounded-full bg-stone-900 blur-[1.5px] sm:w-9"
                 />
@@ -1032,7 +1133,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -6, scale: 0.8 }}
                         transition={{ delay: isDropping ? 0.45 : 0 }}
-                        className="absolute -top-9 whitespace-nowrap rounded-full border border-stone-200 bg-white px-2.5 py-0.5 text-[10px] font-black text-stone-800 shadow-md"
+                        className="absolute -top-10 whitespace-nowrap rounded-full border border-stone-200 bg-white px-2.5 py-0.5 text-[10px] font-black text-stone-800 shadow-md"
                       >
                         {bubbleText}
                       </motion.div>
@@ -1044,7 +1145,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         initial={{ opacity: 0, scale: 0.6, y: 4 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.6 }}
-                        className="absolute -top-7 inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-emerald-500 px-2 py-0.5 text-[9px] font-black tracking-wide text-white shadow-md ring-2 ring-white"
+                        className="absolute -top-8 inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-emerald-500 px-2 py-0.5 text-[9px] font-black tracking-wide text-white shadow-md ring-2 ring-white"
                       >
                         <Check className="h-2.5 w-2.5 stroke-[3]" /> READY
                       </motion.div>
@@ -1059,7 +1160,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         transition={{
                           y: { repeat: Infinity, duration: 1.1, ease: 'easeInOut' },
                         }}
-                        className="absolute -top-8 whitespace-nowrap rounded-full bg-violet-600 px-2 py-0.5 text-[9px] font-black text-white shadow-md ring-2 ring-white"
+                        className="absolute -top-9 whitespace-nowrap rounded-full bg-violet-600 px-2 py-0.5 text-[9px] font-black text-white shadow-md ring-2 ring-white"
                       >
                         🎤 出題中
                       </motion.div>
@@ -1071,7 +1172,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         initial={{ opacity: 0, scale: 0.7 }}
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0, scale: 0.6 }}
-                        className="absolute -top-7 whitespace-nowrap rounded-full border border-stone-200 bg-white/95 px-2 py-0.5 text-[10px] font-bold text-stone-500 shadow-xs"
+                        className="absolute -top-8 whitespace-nowrap rounded-full border border-stone-200 bg-white/95 px-2 py-0.5 text-[10px] font-bold text-stone-500 shadow-xs"
                       >
                         ⏳
                       </motion.div>
@@ -1083,7 +1184,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         initial={{ opacity: 0, scale: 0.7 }}
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0, scale: 0.6 }}
-                        className="absolute -top-7 whitespace-nowrap rounded-full bg-violet-600 px-2 py-0.5 text-[9px] font-black text-white shadow-md ring-2 ring-white"
+                        className="absolute -top-8 whitespace-nowrap rounded-full bg-violet-600 px-2 py-0.5 text-[9px] font-black text-white shadow-md ring-2 ring-white"
                       >
                         🎤 出題者
                       </motion.div>
@@ -1095,7 +1196,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         initial={{ opacity: 0, scale: 0.5, y: 6 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.6 }}
-                        className="absolute -top-7 inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-emerald-500 px-2 py-0.5 text-[9px] font-black text-white shadow-md ring-2 ring-white"
+                        className="absolute -top-8 inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-emerald-500 px-2 py-0.5 text-[9px] font-black text-white shadow-md ring-2 ring-white"
                       >
                         <Check className="h-2.5 w-2.5 stroke-[3]" /> 已答
                       </motion.div>
@@ -1110,7 +1211,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         transition={{
                           y: { repeat: Infinity, duration: 1.4, ease: 'easeInOut' },
                         }}
-                        className="absolute -top-7 whitespace-nowrap rounded-full border border-amber-200 bg-white/95 px-2 py-0.5 text-[10px] font-black text-amber-600 shadow-sm"
+                        className="absolute -top-8 whitespace-nowrap rounded-full border border-amber-200 bg-white/95 px-2 py-0.5 text-[10px] font-black text-amber-600 shadow-sm"
                       >
                         💭
                       </motion.div>
@@ -1121,7 +1222,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         key="correct"
                         initial={{ opacity: 0, y: 8, scale: 0.6 }}
                         animate={{ opacity: 1, y: -2, scale: 1 }}
-                        className="absolute -top-8 whitespace-nowrap rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-black text-white shadow-md ring-2 ring-white tabular-nums"
+                        className="absolute -top-9 whitespace-nowrap rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-black text-white shadow-md ring-2 ring-white tabular-nums"
                       >
                         {isPicker ? '🎤' : '✨'} +{formatScore(roundResult.pointsEarned)}
                       </motion.div>
@@ -1137,7 +1238,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                           rotate: [0, -10, 10, -6, 6, 0],
                         }}
                         transition={{ duration: 0.55 }}
-                        className="absolute -top-8 whitespace-nowrap rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white shadow-md ring-2 ring-white tabular-nums"
+                        className="absolute -top-9 whitespace-nowrap rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white shadow-md ring-2 ring-white tabular-nums"
                       >
                         {isPenaltyReveal
                           ? `💥 ${roundResult?.pointsEarned}`
@@ -1148,14 +1249,61 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     )}
                   </AnimatePresence>
 
-                  {/* Host Crown */}
-                  {isHost && !isPlayingStage && (
-                    <Crown className="mb-0.5 h-3.5 w-3.5 text-amber-500 drop-shadow sm:h-4 sm:w-4" />
+                  {/* Floating Dance Notes around Jukebox Dancer */}
+                  {isDancing && (
+                    <>
+                      <motion.span
+                        animate={{
+                          y: [0, -16, -22],
+                          x: [-6, -13, -16],
+                          rotate: [-10, 14, -6],
+                          opacity: [0, 1, 0],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 1.05,
+                          ease: 'easeOut',
+                        }}
+                        className="pointer-events-none absolute -left-2 top-0 text-xs font-black text-fuchsia-600 drop-shadow-xs"
+                      >
+                        ♪
+                      </motion.span>
+                      <motion.span
+                        animate={{
+                          y: [0, -18, -26],
+                          x: [6, 14, 18],
+                          rotate: [10, -14, 6],
+                          opacity: [0, 1, 0],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 1.15,
+                          delay: 0.35,
+                          ease: 'easeOut',
+                        }}
+                        className="pointer-events-none absolute -right-2 top-0 text-xs font-black text-violet-600 drop-shadow-xs"
+                      >
+                        ♫
+                      </motion.span>
+                      <motion.span
+                        animate={{
+                          scale: [0.6, 1.2, 0.6],
+                          opacity: [0.3, 1, 0.3],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 0.72,
+                        }}
+                        className="pointer-events-none absolute -right-3 bottom-5 text-[10px]"
+                      >
+                        ✨
+                      </motion.span>
+                    </>
                   )}
 
-                  {/* Cute Among Us-style Character Body */}
+                  {/* Cute Among Us-style Character Body with Headwear & Jukebox Dance */}
                   <motion.div
-                    key={`${player.avatar}-${player.color || ''}-${stageMode}-${hasAnswered ? 'a' : 'w'}-${isCorrectReveal ? 'c' : isWrongReveal ? 'x' : 'n'}-${isInteracting ? activeProp : 'none'}`}
+                    key={`${player.color || ''}-${player.hat || ''}-${stageMode}-${hasAnswered ? 'a' : 'w'}-${isCorrectReveal ? 'c' : isWrongReveal ? 'x' : 'n'}-${isInteracting ? activeProp : 'none'}`}
                     initial={
                       stageMode === 'question' && hasAnswered
                         ? { scale: 1.2, y: -8 }
@@ -1174,8 +1322,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                               rotate: [0, -16, 16, -12, 10, -12],
                               y: [0, 2, 0, 3, 2],
                             }
-                          : isInteracting && activeProp === 'jukebox'
-                            ? { rotate: [-9, 9, -9], y: [0, -5, 0] }
+                          : isDancing
+                            ? {
+                                y: [0, -9, -1, -7, 0],
+                                rotate: [-14, 14, -12, 12, -14],
+                                scaleX: [1, 1.09, 0.93, 1.07, 1],
+                                scaleY: [1, 0.92, 1.08, 0.94, 1],
+                              }
                             : isInteracting && activeProp === 'arcade'
                               ? { rotate: [-4, 4, -4], y: [0, -3, 0] }
                               : isInteracting
@@ -1191,92 +1344,47 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         ? { duration: 0.75, ease: 'easeOut' }
                         : isWrongReveal
                           ? { duration: 0.65, ease: 'easeInOut' }
-                          : isInteracting
+                          : isDancing
                             ? {
                                 repeat: Infinity,
-                                duration: activeProp === 'arcade' ? 0.35 : 0.65,
+                                duration: 0.72,
                                 ease: 'easeInOut',
                               }
-                            : isWalking
+                            : isInteracting
                               ? {
                                   repeat: Infinity,
-                                  duration: 0.34,
+                                  duration: activeProp === 'arcade' ? 0.35 : 0.65,
                                   ease: 'easeInOut',
                                 }
-                              : {
-                                  repeat: Infinity,
-                                  duration: 2.2,
-                                  ease: 'easeInOut',
-                                }
+                              : isWalking
+                                ? {
+                                    repeat: Infinity,
+                                    duration: 0.34,
+                                    ease: 'easeInOut',
+                                  }
+                                : {
+                                    repeat: Infinity,
+                                    duration: 2.2,
+                                    ease: 'easeInOut',
+                                  }
                     }
                     className={`relative flex flex-col items-center transition-[filter] duration-300 ${
                       isWrongReveal ? 'saturate-50 brightness-95' : ''
                     }`}
                   >
-                    {/* Backpack */}
-                    <div
-                      className={`absolute rounded-md border border-stone-900/70 ${
-                        compactBody
-                          ? 'top-2 h-4 w-2'
-                          : 'top-2.5 h-5 w-2.5 sm:top-3 sm:h-6'
-                      }`}
-                      style={{
-                        backgroundColor: suit.shade,
-                        left: facing === 'right' ? '-4px' : 'auto',
-                        right: facing === 'left' ? '-4px' : 'auto',
-                      }}
+                    <CrewmateBody
+                      color={player.color}
+                      hat={player.hat}
+                      seed={player.id}
+                      facing={facing}
+                      sitting={isSitting}
+                      compact={compactBody}
+                      dancing={isDancing}
+                      size="stage"
                     />
-
-                    {/* Main Bean Torso */}
-                    <div
-                      className={`relative flex items-center justify-center rounded-t-full rounded-b-xl border-2 border-stone-900/80 shadow-sm ${
-                        compactBody
-                          ? 'h-7 w-6.5 sm:h-8.5 sm:w-7.5'
-                          : 'h-9 w-8 sm:h-11 sm:w-9'
-                      }`}
-                      style={{
-                        background: `linear-gradient(155deg, ${suit.body} 55%, ${suit.shade} 100%)`,
-                      }}
-                    >
-                      {/* Visor / Emoji Face */}
-                      <div
-                        className={`flex items-center justify-center rounded-full border border-stone-900/25 bg-white/92 shadow-inner ${
-                          compactBody
-                            ? 'h-5 w-5 text-xs sm:h-5.5 sm:w-5.5 sm:text-sm'
-                            : 'h-6 w-6 text-sm sm:h-7 sm:w-7 sm:text-base'
-                        }`}
-                      >
-                        {player.avatar}
-                      </div>
-                    </div>
-
-                    {/* Little Legs */}
-                    {!isSitting ? (
-                      <div className="-mt-1 flex gap-1.5">
-                        <span
-                          className="h-2.5 w-2.5 rounded-b-md border-x-2 border-b-2 border-stone-900/80"
-                          style={{ backgroundColor: suit.shade }}
-                        />
-                        <span
-                          className="h-2.5 w-2.5 rounded-b-md border-x-2 border-b-2 border-stone-900/80"
-                          style={{ backgroundColor: suit.shade }}
-                        />
-                      </div>
-                    ) : (
-                      <div className="-mt-1 flex gap-1.5">
-                        <span
-                          className="h-1.5 w-2 rounded-full border border-stone-900/70"
-                          style={{ backgroundColor: suit.shade }}
-                        />
-                        <span
-                          className="h-1.5 w-2 rounded-full border border-stone-900/70"
-                          style={{ backgroundColor: suit.shade }}
-                        />
-                      </div>
-                    )}
                   </motion.div>
 
-                  {/* Nameplate */}
+                  {/* Nameplate (Host Crown sits cleanly inside nameplate so hats never collide!) */}
                   <div
                     className={`mt-0.5 flex items-center gap-1 rounded-full px-1.5 py-0.5 font-black shadow-sm ${
                       compactBody
@@ -1293,6 +1401,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         player.online ? 'bg-emerald-500' : 'bg-stone-400'
                       }`}
                     />
+                    {isHost && (
+                      <Crown className="h-2.5 w-2.5 shrink-0 text-amber-400" />
+                    )}
                     <span className="max-w-[68px] truncate">{player.name}</span>
                   </div>
                 </motion.div>

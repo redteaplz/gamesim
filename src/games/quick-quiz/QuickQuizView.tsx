@@ -14,6 +14,7 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
+import { CrewmateBadge } from '../../components/CrewmateAvatar';
 import { LobbyRoomStage } from '../../components/LobbyRoomStage';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import { formatScore, formatSeconds, sfx } from '../../platform/utils';
@@ -470,7 +471,14 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                   {rank === 1 && (
                     <Crown className="mb-1 h-6 w-6 text-amber-500 drop-shadow" />
                   )}
-                  <div className="mb-1 text-3xl sm:text-4xl">{player.avatar}</div>
+                  <div className="mb-1.5 pt-2">
+                    <CrewmateBadge
+                      color={player.color}
+                      hat={player.hat}
+                      seed={player.id}
+                      size="lg"
+                    />
+                  </div>
                   <div className="max-w-full truncate px-1 text-xs font-extrabold text-stone-900 sm:text-sm">
                     {player.name}
                     {player.id === currentUserId ? '（你）' : ''}
@@ -528,7 +536,12 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                   >
                     {i + 1}
                   </span>
-                  <span className="text-2xl">{p.avatar}</span>
+                  <CrewmateBadge
+                    color={p.color}
+                    hat={p.hat}
+                    seed={p.id}
+                    size="md"
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-bold text-stone-900">
@@ -911,7 +924,12 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                   <span className="w-5 text-center text-xs font-black text-stone-400">
                     #{idx + 1}
                   </span>
-                  <span className="text-xl">{p.avatar}</span>
+                  <CrewmateBadge
+                    color={p.color}
+                    hat={p.hat}
+                    seed={p.id}
+                    size="sm"
+                  />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-xs font-bold text-stone-900">
                       {p.name}
