@@ -18,7 +18,7 @@ import type {
 } from '../platform/types';
 import { formatScore, getSuitColor, sfx } from '../platform/utils';
 
-export type StageMode = 'waiting' | 'question' | 'reveal';
+export type StageMode = 'waiting' | 'picking' | 'question' | 'reveal';
 
 interface LobbyRoomStageProps {
   roomCode: string;
@@ -33,6 +33,8 @@ interface LobbyRoomStageProps {
   /** Strategy B: only called when the local player clicks floor, chair, or prop */
   onMovePose?: (pose: PlayerLobbyPose) => void;
   // Game-in-progress props
+  pickerId?: string | null;
+  totalGuessers?: number;
   answeredPlayerIds?: string[];
   roundResults?: QuizRoundResultItem[] | null;
   remainingSec?: number;
@@ -79,6 +81,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   canAddBot,
   onAddBot,
   onMovePose,
+  pickerId = null,
+  totalGuessers,
   answeredPlayerIds = [],
   roundResults = null,
   remainingSec,
@@ -633,7 +637,18 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         >
           <div className="flex h-[82%] w-[88%] items-center justify-center rounded-[999px] border border-amber-100/40 bg-gradient-to-b from-[#e0b282]/55 to-transparent">
             {isPlayingStage ? (
-              stageMode === 'reveal' ? (
+              stageMode === 'picking' ? (
+                <div className="flex flex-col items-center">
+                  <div className="rounded-xl border-2 border-violet-200 bg-violet-600 px-3 py-1 text-xs font-black text-white shadow-md sm:text-sm">
+                    🎤 挑歌出題中
+                  </div>
+                  {remainingSec !== undefined && (
+                    <span className="mt-1 rounded-full bg-stone-900/70 px-2 py-0.5 text-[9px] font-bold text-amber-100 tabular-nums sm:text-[10px]">
+                      剩餘 {remainingSec}s
+                    </span>
+                  )}
+                </div>
+              ) : stageMode === 'reveal' ? (
                 <div className="flex flex-col items-center">
                   <div className="rounded-xl border-2 border-emerald-200 bg-emerald-600 px-3 py-1 text-xs font-black text-white shadow-md sm:text-sm">
                     正解 {correctOptionLabel || ''}
@@ -651,7 +666,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     {remainingSec ?? 30}s
                   </div>
                   <span className="mt-1 rounded-full bg-stone-900/70 px-2 py-0.5 text-[9px] font-bold text-amber-100 tabular-nums sm:text-[10px]">
-                    {answeredPlayerIds.length}/{players.length} 已答
+                    {answeredPlayerIds.length}/{totalGuessers ?? players.length} 已答
                   </span>
                 </div>
               )
@@ -733,14 +748,19 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               }
             }
 
+            const isPicker = Boolean(pickerId && player.id === pickerId);
             const hasAnswered = answeredSet.has(player.id);
             const roundResult = resultMap.get(player.id);
             const isCorrectReveal =
               stageMode === 'reveal' && Boolean(roundResult?.isCorrect);
             const isWrongReveal =
               stageMode === 'reveal' && !roundResult?.isCorrect;
+            const isPenaltyReveal =
+              isWrongReveal && (roundResult?.pointsEarned ?? 0) < 0;
             const isTimeoutReveal =
-              isWrongReveal && roundResult?.optionIndex === null;
+              isWrongReveal &&
+              !isPenaltyReveal &&
+              roundResult?.optionIndex === null;
 
             const showReadyBadge =
               isWaiting && !isHost && player.ready && isSitting;
@@ -857,7 +877,46 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       </motion.div>
                     )}
 
-                    {stageMode === 'question' && hasAnswered && (
+                    {stageMode === 'picking' && isPicker && (
+                      <motion.div
+                        key="dj-picking"
+                        initial={{ opacity: 0, scale: 0.7 }}
+                        animate={{ opacity: 1, scale: 1, y: [0, -3, 0] }}
+                        exit={{ opacity: 0, scale: 0.6 }}
+                        transition={{
+                          y: { repeat: Infinity, duration: 1.1, ease: 'easeInOut' },
+                        }}
+                        className="absolute -top-8 whitespace-nowrap rounded-full bg-violet-600 px-2 py-0.5 text-[9px] font-black text-white shadow-md ring-2 ring-white"
+                      >
+                        🎤 出題中
+                      </motion.div>
+                    )}
+
+                    {stageMode === 'picking' && !isPicker && (
+                      <motion.div
+                        key="waiting-pick"
+                        initial={{ opacity: 0, scale: 0.7 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.6 }}
+                        className="absolute -top-7 whitespace-nowrap rounded-full border border-stone-200 bg-white/95 px-2 py-0.5 text-[10px] font-bold text-stone-500 shadow-xs"
+                      >
+                        ⏳
+                      </motion.div>
+                    )}
+
+                    {stageMode === 'question' && isPicker && (
+                      <motion.div
+                        key="dj-active"
+                        initial={{ opacity: 0, scale: 0.7 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.6 }}
+                        className="absolute -top-7 whitespace-nowrap rounded-full bg-violet-600 px-2 py-0.5 text-[9px] font-black text-white shadow-md ring-2 ring-white"
+                      >
+                        🎤 出題者
+                      </motion.div>
+                    )}
+
+                    {stageMode === 'question' && !isPicker && hasAnswered && (
                       <motion.div
                         key="answered"
                         initial={{ opacity: 0, scale: 0.5, y: 6 }}
@@ -869,7 +928,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       </motion.div>
                     )}
 
-                    {stageMode === 'question' && !hasAnswered && (
+                    {stageMode === 'question' && !isPicker && !hasAnswered && (
                       <motion.div
                         key="thinking"
                         initial={{ opacity: 0, scale: 0.7 }}
@@ -891,7 +950,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         animate={{ opacity: 1, y: -2, scale: 1 }}
                         className="absolute -top-8 whitespace-nowrap rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-black text-white shadow-md ring-2 ring-white tabular-nums"
                       >
-                        ✨ +{formatScore(roundResult.pointsEarned)}
+                        {isPicker ? '🎤' : '✨'} +{formatScore(roundResult.pointsEarned)}
                       </motion.div>
                     )}
 
@@ -905,9 +964,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                           rotate: [0, -10, 10, -6, 6, 0],
                         }}
                         transition={{ duration: 0.55 }}
-                        className="absolute -top-8 whitespace-nowrap rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white shadow-md ring-2 ring-white"
+                        className="absolute -top-8 whitespace-nowrap rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white shadow-md ring-2 ring-white tabular-nums"
                       >
-                        {isTimeoutReveal ? '⏰ ✕' : '😵 ✕'}
+                        {isPenaltyReveal
+                          ? `💥 ${roundResult?.pointsEarned}`
+                          : isTimeoutReveal
+                            ? '⏰ ✕'
+                            : '😵 ✕'}
                       </motion.div>
                     )}
                   </AnimatePresence>

@@ -81,15 +81,16 @@ function normalizeTrack(raw: ItunesRawTrack): MusicTrack | null {
   if (!raw.trackId || !raw.trackName || !raw.artistName || !raw.previewUrl) {
     return null;
   }
-  return {
+  const track: MusicTrack = {
     id: `it_${raw.trackId}`,
     trackName: raw.trackName.trim(),
     artistName: raw.artistName.trim(),
     previewUrl: raw.previewUrl,
-    artworkUrl: raw.artworkUrl100
-      ? raw.artworkUrl100.replace('100x100bb', '300x300bb')
-      : undefined,
   };
+  if (raw.artworkUrl100) {
+    track.artworkUrl = raw.artworkUrl100.replace('100x100bb', '300x300bb');
+  }
+  return track;
 }
 
 function jsonpRequest<T>(url: string): Promise<T> {

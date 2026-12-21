@@ -187,10 +187,16 @@ export function calculateMusicScore(
   return Math.round(MUSIC_BASE_POINTS + MUSIC_MAX_SPEED_BONUS * ratio + rankBonus);
 }
 
+export const DJ_BASE_REWARD = 300;
+export const DJ_PER_SOLVER_BONUS = 100;
+export const DJ_MAX_REWARD = 700;
+export const DJ_ZERO_SOLVER_PENALTY = -200;
+
 export function evaluateMusicRound(
   players: Record<string, PlayerState>,
   rawSolves: Record<string, unknown> | null,
-  timeLimitSec: number
+  timeLimitSec: number,
+  pickerId?: string | null
 ): {
   results: MusicRoundResultItem[];
   playerPatches: Record<string, Partial<PlayerState>>;
@@ -199,6 +205,7 @@ export function evaluateMusicRound(
   const solvedList: { playerId: string; elapsedMs: number }[] = [];
 
   for (const player of Object.values(players)) {
+    if (pickerId && player.id === pickerId) continue;
     const action = rawSolves?.[player.id] as MusicSolveAction | undefined;
     if (action?.solved) {
       solvedList.push({
@@ -217,10 +224,39 @@ export function evaluateMusicRound(
     });
   });
 
+  const solverCount = solvedList.length;
   const results: MusicRoundResultItem[] = [];
   const playerPatches: Record<string, Partial<PlayerState>> = {};
 
   for (const player of Object.values(players)) {
+    const isPicker = Boolean(pickerId && player.id === pickerId);
+
+    if (isPicker) {
+      const djDelta =
+        solverCount > 0
+          ? Math.min(
+              DJ_MAX_REWARD,
+              DJ_BASE_REWARD + (solverCount - 1) * DJ_PER_SOLVER_BONUS
+            )
+          : DJ_ZERO_SOLVER_PENALTY;
+      const newScore = Math.max(0, (player.score || 0) + djDelta);
+
+      results.push({
+        playerId: player.id,
+        optionIndex: null,
+        isCorrect: solverCount > 0,
+        elapsedMs: null,
+        pointsEarned: djDelta,
+        solveRank: null,
+        isPicker: true,
+      });
+
+      playerPatches[player.id] = {
+        score: newScore,
+      };
+      continue;
+    }
+
     const solved = rankByPlayer.get(player.id);
     const isCorrect = Boolean(solved);
     const pointsEarned = solved
@@ -241,6 +277,7 @@ export function evaluateMusicRound(
       elapsedMs: solved ? solved.elapsedMs : null,
       pointsEarned,
       solveRank: solved ? solved.rank : null,
+      isPicker: false,
     });
 
     playerPatches[player.id] = {
@@ -253,6 +290,7 @@ export function evaluateMusicRound(
   }
 
   results.sort((a, b) => {
+    if (Boolean(a.isPicker) !== Boolean(b.isPicker)) return a.isPicker ? 1 : -1;
     if (a.isCorrect !== b.isCorrect) return a.isCorrect ? -1 : 1;
     if (b.pointsEarned !== a.pointsEarned) return b.pointsEarned - a.pointsEarned;
     return (a.elapsedMs ?? Infinity) - (b.elapsedMs ?? Infinity);

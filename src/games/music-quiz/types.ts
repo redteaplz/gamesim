@@ -18,18 +18,25 @@ export interface PresetPlaylistDef {
   }[];
 }
 
+export type MusicGameMode = 'playlist' | 'versus';
+
 export interface MusicQuizSettings {
+  mode: MusicGameMode;
   playlistId: string;
   playlistName: string;
   roundCount: number;
   timeLimitSec: number;
+  /** Versus mode: score threshold to finish the game */
+  targetScore: number;
+  /** Versus mode: seconds allowed for DJ to pick a song */
+  pickTimeLimitSec: number;
   playlistVersion: number;
   totalAvailable: number;
   trackIds: string[];
   autoRevealWhenAllSolved: boolean;
 }
 
-export type MusicPhase = 'question' | 'reveal' | 'podium';
+export type MusicPhase = 'picking' | 'question' | 'reveal' | 'podium';
 
 export interface MusicSolveAction {
   solved: true;
@@ -52,16 +59,31 @@ export interface MusicRoundResultItem {
   optionIndex: null;
   isCorrect: boolean;
   elapsedMs: number | null;
-  pointsEarned: number;
+  pointsEarned: number; // positive for correct / DJ bonus, negative for DJ penalty
   solveRank?: number | null;
+  isPicker?: boolean;
 }
 
 export interface MusicGameState {
+  mode: MusicGameMode;
   phase: MusicPhase;
   roundIndex: number;
   totalRounds: number;
   timeLimitSec: number;
   roundStartedAt: number;
-  trackId: string;
+  /** Playlist mode track lookup ID */
+  trackId?: string | null;
+  /** Versus mode: single chosen track for the current round */
+  currentTrack?: MusicTrack | null;
+  /** Versus mode: current DJ (question picker) player ID */
+  pickerId?: string | null;
+  /** Versus mode: deterministic turn rotation */
+  turnOrder?: string[];
+  /** Versus mode: target score to end the match */
+  targetScore?: number;
+  /** Versus mode: picking countdown seconds */
+  pickTimeLimitSec?: number;
+  /** Versus mode: track IDs already played to avoid duplicates */
+  usedTrackIds?: string[];
   lastRoundResults: MusicRoundResultItem[] | null;
 }
