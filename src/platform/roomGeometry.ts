@@ -30,13 +30,13 @@ export const ROOM_PROPS: RoomPropDef[] = [
   },
   {
     id: 'arcade',
-    label: '街機遊戲機',
+    label: '遊戲機（設定）',
     x: 90,
     y: 28,
     standX: 82,
     standY: 32,
     facing: 'right',
-    emotes: ['🕹️ 破紀錄啦！', '⚡ 連擊 Combo!', '🎮 再玩一局！'],
+    emotes: ['⚙️ 調整設定中...', '🎮 準備開戰！', '🕹️ 檢查規則中'],
   },
   {
     id: 'coffee',

@@ -155,7 +155,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-stone-900/45 p-3 backdrop-blur-sm sm:p-6"
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-stone-900/50 p-3 backdrop-blur-sm sm:p-6"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: 12 }}

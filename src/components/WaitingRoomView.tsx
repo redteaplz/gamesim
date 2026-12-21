@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   BookOpen,
   Check,
@@ -9,6 +9,7 @@ import {
   Edit3,
   Link2,
   Loader2,
+  Lock,
   LogOut,
   Mic2,
   Music,
@@ -19,6 +20,7 @@ import {
   Target,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import {
   CUSTOM_PLAYLIST_ID,
@@ -140,9 +142,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [editorOpen, setEditorOpen] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const [arcadeOpen, setArcadeOpen] = useState(false);
   const [wardrobeNotice, setWardrobeNotice] = useState('');
   const [lockClockTick, setLockClockTick] = useState(0);
   const [loadingPlaylistId, setLoadingPlaylistId] = useState<string | null>(null);
+  const [playlistProgress, setPlaylistProgress] = useState<{
+    loaded: number;
+    total: number;
+  } | null>(null);
   const [customVersion, setCustomVersion] = useState(0);
   const [hostStarting, setHostStarting] = useState(false);
   const wardrobeNoticeTimerRef = useRef<number | null>(null);
@@ -381,6 +388,37 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
   };
 
+  const handleArcadeClick = (prop: RoomPropDef) => {
+    if (hostStarting) return;
+    sfx.click();
+    // Host & unready players walk up to the arcade machine; ready non-host players stay seated and view settings
+    if (isHost || !myReady) {
+      handleMovePose({
+        x: prop.standX,
+        y: prop.standY,
+        c: null,
+        pr: 'arcade',
+        em: isHost ? '⚙️ 調整設定中...' : '👀 查看設定中...',
+        t: adapter.getServerNow(),
+      });
+    }
+    setArcadeOpen(true);
+  };
+
+  const handleCloseArcade = () => {
+    setArcadeOpen(false);
+    if (me?.pos?.pr === 'arcade' && (isHost || !myReady)) {
+      void adapter.updatePlayer(room.meta.code, currentUserId, {
+        pos: {
+          ...me.pos,
+          pr: null,
+          em: null,
+          t: adapter.getServerNow(),
+        },
+      });
+    }
+  };
+
   const handleSelectColor = async (colorId: string) => {
     const taken = players.some(
       (p) => p.id !== currentUserId && p.color === colorId
@@ -413,6 +451,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     if (isHost) return;
     if (wardrobeOpen) {
       await handleCloseWardrobe();
+    }
+    if (arcadeOpen) {
+      setArcadeOpen(false);
     }
     const nextReady = !myReady;
     if (nextReady) {
@@ -542,8 +583,11 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const preset = PRESET_PLAYLISTS.find((p) => p.id === playlistId);
     if (!preset) return;
     setLoadingPlaylistId(playlistId);
+    setPlaylistProgress({ loaded: 0, total: preset.seedQueries.length });
     try {
-      const loaded = await loadPresetPlaylist(playlistId);
+      const loaded = await loadPresetPlaylist(playlistId, (loadedCount, total) => {
+        setPlaylistProgress({ loaded: loadedCount, total });
+      });
       if (loaded.length > 0) {
         await adapter.saveCustomQuiz(room.meta.code, loaded);
         onMusicTracksLoaded(loaded);
@@ -558,6 +602,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       }
     } finally {
       setLoadingPlaylistId(null);
+      setPlaylistProgress(null);
     }
   };
 
@@ -647,6 +692,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     if (wardrobeOpen) {
       setWardrobeOpen(false);
+    }
+    if (arcadeOpen) {
+      setArcadeOpen(false);
     }
 
     sfx.submit();
@@ -889,33 +937,40 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         </div>
       </motion.div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Main Visual Room Stage + Compact Roster */}
-        <div className="space-y-4 lg:col-span-7 xl:col-span-8">
-          <LobbyRoomStage
-            roomCode={room.meta.code}
-            players={players}
-            maxPlayers={maxPlayers}
-            hostId={room.meta.hostId}
-            currentUserId={currentUserId}
-            stageMode="waiting"
-            hostStarting={hostStarting}
-            canAddBot={isHost && adapter.mode === 'local'}
-            onAddBot={() => void handleAddBot()}
-            onMovePose={handleMovePose}
-            wardrobeLockOwner={wardrobeLockOwner}
-            onWardrobeClick={(prop) => void handleWardrobeClick(prop)}
-          />
+      {/* Full-Width Interactive Waiting Room Stage */}
+      <div className="space-y-4">
+        <LobbyRoomStage
+          roomCode={room.meta.code}
+          players={players}
+          maxPlayers={maxPlayers}
+          hostId={room.meta.hostId}
+          currentUserId={currentUserId}
+          stageMode="waiting"
+          hostStarting={hostStarting}
+          canAddBot={isHost && adapter.mode === 'local'}
+          onAddBot={() => void handleAddBot()}
+          onMovePose={handleMovePose}
+          wardrobeLockOwner={wardrobeLockOwner}
+          onWardrobeClick={(prop) => void handleWardrobeClick(prop)}
+          onArcadeClick={handleArcadeClick}
+        />
 
-          {wardrobeNotice && (
-            <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-center text-xs font-extrabold text-amber-900 shadow-sm">
-              {wardrobeNotice}
-            </div>
-          )}
+        {wardrobeNotice && (
+          <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-center text-xs font-extrabold text-amber-900 shadow-sm">
+            {wardrobeNotice}
+          </div>
+        )}
 
+        {/* Compact Footer: Player Chips Roster + Host Start / Player Ready CTA */}
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.06 }}
+          className="flex flex-col gap-4 rounded-3xl border border-stone-200/80 bg-white/95 p-4 shadow-md sm:p-5 lg:flex-row lg:items-center lg:justify-between"
+        >
           {/* Compact Player Chips Roster */}
-          <div className="rounded-3xl border border-stone-200/80 bg-white/90 px-4 py-3.5 shadow-sm sm:px-5">
-            <div className="mb-2 flex items-center justify-between text-xs font-extrabold text-stone-600">
+          <div className="min-w-0 flex-1">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-stone-600">
               <span className="inline-flex items-center gap-1.5">
                 <Users className="h-3.5 w-3.5 text-rose-500" /> 房內名單（
                 {players.length} / {maxPlayers}）
@@ -979,555 +1034,654 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
               })}
             </div>
           </div>
-        </div>
 
-        {/* Right Column: Game-Specific Settings & Ready/Start CTA */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.08 }}
-          className="flex flex-col justify-between gap-5 rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-md lg:col-span-5 xl:col-span-4"
-        >
-          {isMusicQuiz ? (
-            /* ========== MUSIC QUIZ SETTINGS ========== */
-            <div className="space-y-4">
-              <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
-                <Music className="h-4 w-4 text-violet-500" /> 玩法與猜歌設定
-              </h3>
+          {/* Host Start Button vs Player Ready Toggle */}
+          <div className="shrink-0 lg:w-72">
+            {isHost ? (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  disabled={
+                    !allOthersReady ||
+                    hostStarting ||
+                    !canStartContent ||
+                    needsMorePlayers ||
+                    (musicMode === 'playlist' && loadingPlaylistId !== null)
+                  }
+                  onClick={() => void handleStartGame()}
+                  className={`flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-base font-black text-white shadow-lg transition hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:from-stone-300 disabled:to-stone-300 disabled:shadow-none ${
+                    isMusicQuiz
+                      ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500 shadow-violet-200'
+                      : 'bg-gradient-to-r from-rose-500 to-amber-500 shadow-rose-200'
+                  }`}
+                >
+                  <Play className="h-5 w-5 fill-current" />
+                  {hostStarting
+                    ? '入座中，即將開始...'
+                    : needsMorePlayers
+                      ? `至少需 2 位玩家（目前 ${players.length} 人）`
+                      : !canStartContent
+                        ? isMusicQuiz
+                          ? '請先到遊戲機設定歌單'
+                          : '請先到遊戲機設定題庫'
+                        : allOthersReady
+                          ? '開始遊戲！'
+                          : `等待準備（${readyNonHostCount}/${nonHostPlayers.length}）`}
+                </button>
+                {needsMorePlayers ? (
+                  <p className="text-center text-[11px] font-semibold text-amber-600">
+                    {adapter.mode === 'local'
+                      ? '請點上方「投放模擬玩家」或分享連結（至少 2 人）'
+                      : '互相出題至少需 2 位玩家才能開始'}
+                  </p>
+                ) : (
+                  !allOthersReady && (
+                    <p className="text-center text-[11px] font-semibold text-stone-400">
+                      所有其他玩家按下「準備完成」坐好後即可開始
+                    </p>
+                  )
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleToggleReady()}
+                  className={`flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-base font-black shadow-lg transition active:scale-[0.98] ${
+                    myReady
+                      ? 'border-2 border-emerald-500 bg-emerald-50 text-emerald-800 shadow-emerald-100 hover:bg-emerald-100'
+                      : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-emerald-200 hover:brightness-105'
+                  }`}
+                >
+                  <CheckCircle2 className="h-5 w-5" />
+                  {myReady ? '已準備就緒（點擊取消）' : '準備完成並入座！'}
+                </button>
+                <p className="text-center text-[11px] font-semibold text-stone-400">
+                  {myReady
+                    ? '已坐好等待房主開始遊戲'
+                    : '按下後角色會自動坐到椅子上並同步顯示 READY'}
+                </p>
+              </div>
+            )}
+          </div>
+        </motion.div>
+      </div>
 
-              {/* Mode Switcher: Playlist vs Versus */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                  <span>遊戲模式</span>
-                  <span className="rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-extrabold text-violet-700">
-                    {musicMode === 'versus' ? '🎤 互相出題' : '📚 題庫出題'}
-                  </span>
+      {/* Arcade Machine Game Settings Modal */}
+      <AnimatePresence>
+        {arcadeOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-sm"
+            onClick={handleCloseArcade}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-stone-200/80 bg-white shadow-2xl"
+            >
+              {/* Modal Header */}
+              <div className="flex items-center justify-between border-b border-stone-100 bg-stone-50/80 px-5 py-4">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="flex items-center gap-1.5 text-base font-black text-stone-900">
+                      <span>🕹️</span> 遊戲機・遊戲設定
+                    </h3>
+                    {isHost ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-800">
+                        <Crown className="h-3 w-3" /> 房主模式・可調整
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-stone-200 px-2.5 py-0.5 text-[10px] font-extrabold text-stone-700">
+                        <Lock className="h-3 w-3" /> 僅供觀看（由房主調整）
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[11px] font-semibold text-stone-500">
+                    {gameMeta.icon} {gameMeta.title}
+                    {!isHost ? '｜目前房間規則如下' : '｜調整後會即時同步給房內所有玩家'}
+                  </p>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={!isHost}
-                    onClick={() => {
-                      sfx.click();
-                      void handleUpdateMusicSettings({ mode: 'playlist' });
-                    }}
-                    className={`flex flex-col items-start gap-0.5 rounded-2xl border p-2.5 text-left transition ${
-                      musicMode === 'playlist'
-                        ? 'border-stone-900 bg-stone-900 text-white shadow-sm'
-                        : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-violet-300 hover:bg-violet-50/40 disabled:opacity-55'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-1 text-xs font-black">
-                      <Music className="h-3.5 w-3.5" /> 題庫出題
-                    </span>
-                    <span
-                      className={`text-[10px] font-semibold ${
-                        musicMode === 'playlist'
-                          ? 'text-stone-300'
-                          : 'text-stone-400'
-                      }`}
-                    >
-                      歌單播歌・全員搶答
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!isHost}
-                    onClick={() => {
-                      sfx.click();
-                      void handleUpdateMusicSettings({
-                        mode: 'versus',
-                        targetScore: musicSettings.targetScore || 3000,
-                        pickTimeLimitSec: musicSettings.pickTimeLimitSec || 45,
-                      });
-                    }}
-                    className={`flex flex-col items-start gap-0.5 rounded-2xl border p-2.5 text-left transition ${
-                      musicMode === 'versus'
-                        ? 'border-violet-700 bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white shadow-sm'
-                        : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-violet-300 hover:bg-violet-50/40 disabled:opacity-55'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-1 text-xs font-black">
-                      <Mic2 className="h-3.5 w-3.5" /> 互相出題
-                    </span>
-                    <span
-                      className={`text-[10px] font-semibold ${
-                        musicMode === 'versus'
-                          ? 'text-violet-100'
-                          : 'text-stone-400'
-                      }`}
-                    >
-                      輪流挑歌・達標結算
-                    </span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={handleCloseArcade}
+                  className="rounded-xl p-2 text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-700"
+                  aria-label="關閉遊戲設定"
+                >
+                  <X className="h-5 w-5" />
+                </button>
               </div>
 
-              {musicMode === 'versus' ? (
-                /* ---- Versus Mode Settings ---- */
-                <>
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                      <span className="inline-flex items-center gap-1">
-                        <Target className="h-3.5 w-3.5 text-violet-500" />{' '}
-                        結算目標分數
-                      </span>
-                      <span className="rounded-lg bg-violet-100 px-2 py-0.5 font-black text-violet-700 tabular-nums">
-                        {targetScore.toLocaleString()} 分
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-5 gap-1">
-                      {[2000, 3000, 5000, 8000, 10000].map((pts) => (
+              {/* Scrollable Settings Content */}
+              <div className="flex-1 overflow-y-auto p-5">
+                {isMusicQuiz ? (
+                  /* ========== MUSIC QUIZ SETTINGS ========== */
+                  <div className="space-y-4">
+                    <h4 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
+                      <Music className="h-4 w-4 text-violet-500" /> 玩法與猜歌設定
+                    </h4>
+
+                    {/* Mode Switcher: Playlist vs Versus */}
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                        <span>遊戲模式</span>
+                        <span className="rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-extrabold text-violet-700">
+                          {musicMode === 'versus' ? '🎤 互相出題' : '📚 題庫出題'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
                         <button
-                          key={pts}
+                          type="button"
+                          disabled={!isHost}
+                          onClick={() => {
+                            sfx.click();
+                            void handleUpdateMusicSettings({ mode: 'playlist' });
+                          }}
+                          className={`flex flex-col items-start gap-0.5 rounded-2xl border p-2.5 text-left transition ${
+                            musicMode === 'playlist'
+                              ? 'border-stone-900 bg-stone-900 text-white shadow-sm'
+                              : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-violet-300 hover:bg-violet-50/40 disabled:cursor-not-allowed disabled:opacity-55'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1 text-xs font-black">
+                            <Music className="h-3.5 w-3.5" /> 題庫出題
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold ${
+                              musicMode === 'playlist'
+                                ? 'text-stone-300'
+                                : 'text-stone-400'
+                            }`}
+                          >
+                            歌單播歌・全員搶答
+                          </span>
+                        </button>
+
+                        <button
                           type="button"
                           disabled={!isHost}
                           onClick={() => {
                             sfx.click();
                             void handleUpdateMusicSettings({
-                              targetScore: pts,
+                              mode: 'versus',
+                              targetScore: musicSettings.targetScore || 3000,
+                              pickTimeLimitSec: musicSettings.pickTimeLimitSec || 45,
                             });
                           }}
-                          className={`rounded-xl py-2 text-[11px] font-extrabold tabular-nums transition ${
-                            targetScore === pts
-                              ? 'bg-stone-900 text-white'
-                              : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:opacity-50'
+                          className={`flex flex-col items-start gap-0.5 rounded-2xl border p-2.5 text-left transition ${
+                            musicMode === 'versus'
+                              ? 'border-violet-700 bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white shadow-sm'
+                              : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-violet-300 hover:bg-violet-50/40 disabled:cursor-not-allowed disabled:opacity-55'
                           }`}
                         >
-                          {pts >= 10000 ? '1萬' : `${pts / 1000}k`}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                      <span>每首搶答時間</span>
-                      <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-black text-amber-800 tabular-nums">
-                        {musicSettings.timeLimitSec || 30} 秒
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[15, 20, 30].map((sec) => (
-                        <button
-                          key={sec}
-                          type="button"
-                          disabled={!isHost}
-                          onClick={() =>
-                            void handleUpdateMusicSettings({
-                              timeLimitSec: sec,
-                            })
-                          }
-                          className={`rounded-xl py-2 text-xs font-extrabold transition ${
-                            (musicSettings.timeLimitSec || 30) === sec
-                              ? 'bg-stone-900 text-white'
-                              : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:opacity-50'
-                          }`}
-                        >
-                          {sec}s
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                      <span>每輪挑歌時間</span>
-                      <span className="rounded-lg bg-stone-100 px-2 py-0.5 font-black text-stone-700 tabular-nums">
-                        {pickTimeLimitSec} 秒
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[30, 45, 60].map((sec) => (
-                        <button
-                          key={sec}
-                          type="button"
-                          disabled={!isHost}
-                          onClick={() =>
-                            void handleUpdateMusicSettings({
-                              pickTimeLimitSec: sec,
-                            })
-                          }
-                          className={`rounded-xl py-2 text-xs font-extrabold transition ${
-                            pickTimeLimitSec === sec
-                              ? 'bg-stone-900 text-white'
-                              : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:opacity-50'
-                          }`}
-                        >
-                          {sec}s
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1 rounded-2xl border border-violet-200/80 bg-violet-50/70 p-3 text-xs leading-relaxed text-stone-600">
-                    <div>
-                      <strong className="text-stone-900">
-                        🎤 互相出題規則（至少 2 人開局）：
-                      </strong>
-                    </div>
-                    <ul className="list-disc space-y-0.5 pl-4 text-[11px]">
-                      <li>
-                        玩家輪流從 <strong>iTunes</strong> 搜歌出題，其餘玩家聽前奏搶答。
-                      </li>
-                      <li>
-                        有人猜中時，出題者獲得{' '}
-                        <strong className="text-emerald-700">+300～+700</strong>{' '}
-                        分；若<strong>無人猜中</strong>，出題者扣{' '}
-                        <strong className="text-rose-600">-200</strong> 分！
-                      </li>
-                      <li>
-                        任一玩家達到{' '}
-                        <strong className="text-violet-800">
-                          {targetScore.toLocaleString()} 分
-                        </strong>{' '}
-                        即立即結算最終排名。
-                      </li>
-                    </ul>
-                  </div>
-                </>
-              ) : (
-                /* ---- Playlist Mode Settings ---- */
-                <>
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                      <span>選擇歌單</span>
-                      <span className="rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-extrabold text-violet-700">
-                        🎵 {musicSettings.playlistName || '華語金曲'}（
-                        {maxMusicCount} 首）
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {PRESET_PLAYLISTS.map((p) => {
-                        const isSelected = musicSettings.playlistId === p.id;
-                        const isLoadingThis = loadingPlaylistId === p.id;
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            disabled={!isHost || loadingPlaylistId !== null}
-                            onClick={() => void handleSelectPlaylist(p.id)}
-                            className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                              isSelected
-                                ? 'border-stone-900 bg-stone-900 text-white'
-                                : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-violet-300 hover:bg-violet-50/40 disabled:opacity-55'
+                          <span className="inline-flex items-center gap-1 text-xs font-black">
+                            <Mic2 className="h-3.5 w-3.5" /> 互相出題
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold ${
+                              musicMode === 'versus'
+                                ? 'text-violet-100'
+                                : 'text-stone-400'
                             }`}
                           >
-                            <span className="inline-flex items-center gap-1.5">
-                              {isLoadingThis ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <span>{p.icon}</span>
-                              )}
-                              <span>{p.name}</span>
-                            </span>
-                          </button>
-                        );
-                      })}
-
-                      <button
-                        type="button"
-                        disabled={!isHost || loadingPlaylistId !== null}
-                        onClick={() =>
-                          void handleSelectPlaylist(CUSTOM_PLAYLIST_ID)
-                        }
-                        className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                          musicSettings.playlistId === CUSTOM_PLAYLIST_ID
-                            ? 'border-stone-900 bg-stone-900 text-white'
-                            : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-violet-300 hover:bg-violet-50/40 disabled:opacity-55'
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-1.5">
-                          <span>🔍</span>
-                          <span>自訂歌單</span>
-                        </span>
-                        <span
-                          className={`text-[10px] ${
-                            musicSettings.playlistId === CUSTOM_PLAYLIST_ID
-                              ? 'text-stone-300'
-                              : 'text-stone-400'
-                          }`}
-                        >
-                          {savedCustomPlaylistCount > 0
-                            ? `${savedCustomPlaylistCount}首`
-                            : '搜歌'}
-                        </span>
-                      </button>
+                            輪流挑歌・達標結算
+                          </span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
 
-                  {maxMusicCount > 0 && (
+                    {musicMode === 'versus' ? (
+                      /* ---- Versus Mode Settings ---- */
+                      <>
+                        <div>
+                          <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                            <span className="inline-flex items-center gap-1">
+                              <Target className="h-3.5 w-3.5 text-violet-500" />{' '}
+                              結算目標分數
+                            </span>
+                            <span className="rounded-lg bg-violet-100 px-2 py-0.5 font-black text-violet-700 tabular-nums">
+                              {targetScore.toLocaleString()} 分
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-5 gap-1">
+                            {[2000, 3000, 5000, 8000, 10000].map((pts) => (
+                              <button
+                                key={pts}
+                                type="button"
+                                disabled={!isHost}
+                                onClick={() => {
+                                  sfx.click();
+                                  void handleUpdateMusicSettings({
+                                    targetScore: pts,
+                                  });
+                                }}
+                                className={`rounded-xl py-2 text-[11px] font-extrabold tabular-nums transition ${
+                                  targetScore === pts
+                                    ? 'bg-stone-900 text-white'
+                                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:cursor-not-allowed disabled:opacity-50'
+                                }`}
+                              >
+                                {pts >= 10000 ? '1萬' : `${pts / 1000}k`}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                            <span>每首搶答時間</span>
+                            <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-black text-amber-800 tabular-nums">
+                              {musicSettings.timeLimitSec || 30} 秒
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {[15, 20, 30].map((sec) => (
+                              <button
+                                key={sec}
+                                type="button"
+                                disabled={!isHost}
+                                onClick={() =>
+                                  void handleUpdateMusicSettings({
+                                    timeLimitSec: sec,
+                                  })
+                                }
+                                className={`rounded-xl py-2 text-xs font-extrabold transition ${
+                                  (musicSettings.timeLimitSec || 30) === sec
+                                    ? 'bg-stone-900 text-white'
+                                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:cursor-not-allowed disabled:opacity-50'
+                                }`}
+                              >
+                                {sec}s
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                            <span>每輪挑歌時間</span>
+                            <span className="rounded-lg bg-stone-100 px-2 py-0.5 font-black text-stone-700 tabular-nums">
+                              {pickTimeLimitSec} 秒
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {[30, 45, 60].map((sec) => (
+                              <button
+                                key={sec}
+                                type="button"
+                                disabled={!isHost}
+                                onClick={() =>
+                                  void handleUpdateMusicSettings({
+                                    pickTimeLimitSec: sec,
+                                  })
+                                }
+                                className={`rounded-xl py-2 text-xs font-extrabold transition ${
+                                  pickTimeLimitSec === sec
+                                    ? 'bg-stone-900 text-white'
+                                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:cursor-not-allowed disabled:opacity-50'
+                                }`}
+                              >
+                                {sec}s
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1 rounded-2xl border border-violet-200/80 bg-violet-50/70 p-3 text-xs leading-relaxed text-stone-600">
+                          <div>
+                            <strong className="text-stone-900">
+                              🎤 互相出題規則（至少 2 人開局）：
+                            </strong>
+                          </div>
+                          <ul className="list-disc space-y-0.5 pl-4 text-[11px]">
+                            <li>
+                              玩家輪流從 <strong>iTunes</strong> 搜歌出題，其餘玩家聽前奏搶答。
+                            </li>
+                            <li>
+                              有人猜中時，出題者獲得{' '}
+                              <strong className="text-emerald-700">+300～+700</strong>{' '}
+                              分；若<strong>無人猜中</strong>，出題者扣{' '}
+                              <strong className="text-rose-600">-200</strong> 分！
+                            </li>
+                            <li>
+                              任一玩家達到{' '}
+                              <strong className="text-violet-800">
+                                {targetScore.toLocaleString()} 分
+                              </strong>{' '}
+                              即立即結算最終排名。
+                            </li>
+                          </ul>
+                        </div>
+                      </>
+                    ) : (
+                      /* ---- Playlist Mode Settings ---- */
+                      <>
+                        <div>
+                          <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                            <span>選擇歌單</span>
+                            <span className="rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-extrabold text-violet-700">
+                              🎵 {musicSettings.playlistName || '華語金曲'}（
+                              {maxMusicCount} 首）
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {PRESET_PLAYLISTS.map((p) => {
+                              const isSelected = musicSettings.playlistId === p.id;
+                              const isLoadingThis = loadingPlaylistId === p.id;
+                              return (
+                                <button
+                                  key={p.id}
+                                  type="button"
+                                  disabled={!isHost || loadingPlaylistId !== null}
+                                  onClick={() => void handleSelectPlaylist(p.id)}
+                                  className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                                    isSelected
+                                      ? 'border-stone-900 bg-stone-900 text-white'
+                                      : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-violet-300 hover:bg-violet-50/40 disabled:cursor-not-allowed disabled:opacity-55'
+                                  }`}
+                                >
+                                  <span className="inline-flex items-center gap-1.5">
+                                    {isLoadingThis ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <span>{p.icon}</span>
+                                    )}
+                                    <span>{p.name}</span>
+                                  </span>
+                                  <span
+                                    className={`text-[10px] tabular-nums ${
+                                      isSelected ? 'text-stone-300' : 'text-stone-400'
+                                    }`}
+                                  >
+                                    {isLoadingThis && playlistProgress
+                                      ? `${playlistProgress.loaded}/${playlistProgress.total}`
+                                      : `${p.seedQueries.length}首`}
+                                  </span>
+                                </button>
+                              );
+                            })}
+
+                            <button
+                              type="button"
+                              disabled={!isHost || loadingPlaylistId !== null}
+                              onClick={() =>
+                                void handleSelectPlaylist(CUSTOM_PLAYLIST_ID)
+                              }
+                              className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                                musicSettings.playlistId === CUSTOM_PLAYLIST_ID
+                                  ? 'border-stone-900 bg-stone-900 text-white'
+                                  : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-violet-300 hover:bg-violet-50/40 disabled:cursor-not-allowed disabled:opacity-55'
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-1.5">
+                                <span>🔍</span>
+                                <span>自訂歌單</span>
+                              </span>
+                              <span
+                                className={`text-[10px] ${
+                                  musicSettings.playlistId === CUSTOM_PLAYLIST_ID
+                                    ? 'text-stone-300'
+                                    : 'text-stone-400'
+                                }`}
+                              >
+                                {savedCustomPlaylistCount > 0
+                                  ? `${savedCustomPlaylistCount}首`
+                                  : '搜歌'}
+                              </span>
+                            </button>
+                          </div>
+                          {loadingPlaylistId && playlistProgress && (
+                            <div className="mt-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-[11px] font-bold text-violet-800">
+                              <div className="mb-1 flex items-center justify-between">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                  正在載入歌曲庫...
+                                </span>
+                                <span className="tabular-nums">
+                                  {playlistProgress.loaded}/{playlistProgress.total}
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-violet-200/70">
+                                <div
+                                  className="h-full rounded-full bg-violet-600 transition-all duration-200"
+                                  style={{
+                                    width: `${Math.min(
+                                      100,
+                                      Math.round(
+                                        (playlistProgress.loaded /
+                                          Math.max(1, playlistProgress.total)) *
+                                          100
+                                      )
+                                    )}%`,
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {maxMusicCount > 0 && (
+                          <div>
+                            <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                              <span>猜歌曲數</span>
+                              <span className="rounded-lg bg-violet-100 px-2 py-0.5 font-black text-violet-700 tabular-nums">
+                                {Math.min(
+                                  musicSettings.roundCount || 10,
+                                  maxMusicCount
+                                )}{' '}
+                                首
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={1}
+                              max={maxMusicCount}
+                              value={Math.min(
+                                musicSettings.roundCount || 10,
+                                maxMusicCount
+                              )}
+                              disabled={!isHost}
+                              onChange={(e) =>
+                                void handleUpdateMusicSettings({
+                                  roundCount: Number(e.target.value),
+                                })
+                              }
+                              className="w-full accent-violet-500 disabled:opacity-50"
+                            />
+                          </div>
+                        )}
+
+                        <div>
+                          <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                            <span>每首作答時間</span>
+                            <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-black text-amber-800 tabular-nums">
+                              {musicSettings.timeLimitSec || 30} 秒
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {[15, 20, 30].map((sec) => (
+                              <button
+                                key={sec}
+                                type="button"
+                                disabled={!isHost}
+                                onClick={() =>
+                                  void handleUpdateMusicSettings({
+                                    timeLimitSec: sec,
+                                  })
+                                }
+                                className={`rounded-xl py-2 text-xs font-extrabold transition ${
+                                  (musicSettings.timeLimitSec || 30) === sec
+                                    ? 'bg-stone-900 text-white'
+                                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:cursor-not-allowed disabled:opacity-50'
+                                }`}
+                              >
+                                {sec}s
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="rounded-2xl border border-violet-100 bg-violet-50/60 p-3 text-xs leading-relaxed text-stone-600">
+                          <strong className="text-stone-900">Gartic 搶答規則：</strong>
+                          聽 30 秒高音質試聽片段，直接在輸入框打字猜歌名！猜中會
+                          <strong>自動保密</strong>並依速度與名次計分（第 1 名額外 +100
+                          分），倒數過程會逐步揭曉歌手與字元提示。
+                        </div>
+
+                        {isHost && (
+                          <button
+                            type="button"
+                            onClick={() => setPlaylistModalOpen(true)}
+                            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-violet-200 bg-white px-4 py-2.5 text-xs font-extrabold text-violet-800 transition hover:border-violet-400 hover:bg-violet-50/60"
+                          >
+                            <Search className="h-3.5 w-3.5 text-violet-600" />
+                            線上搜歌 / 編輯歌單（目前 {maxMusicCount} 首）
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  /* ========== QUICK QUIZ SETTINGS ========== */
+                  <div className="space-y-4">
+                    <h4 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
+                      <SlidersHorizontal className="h-4 w-4 text-rose-500" /> 題庫與遊戲設定
+                    </h4>
+
                     <div>
                       <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                        <span>猜歌曲數</span>
-                        <span className="rounded-lg bg-violet-100 px-2 py-0.5 font-black text-violet-700 tabular-nums">
-                          {Math.min(
-                            musicSettings.roundCount || 10,
-                            maxMusicCount
-                          )}{' '}
-                          首
+                        <span className="inline-flex items-center gap-1">
+                          <BookOpen className="h-3.5 w-3.5 text-rose-500" /> 題庫分類
+                        </span>
+                        <span className="rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-extrabold text-stone-700">
+                          {activeBank.icon} {activeBankLabel}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {banks.map((bank) => {
+                          const isSelected = activeBankId === bank.id;
+                          return (
+                            <button
+                              key={bank.id}
+                              type="button"
+                              disabled={!isHost}
+                              onClick={() => void handleSelectBank(bank.id)}
+                              className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                                isSelected
+                                  ? 'border-stone-900 bg-stone-900 text-white'
+                                  : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-rose-300 hover:bg-rose-50/40 disabled:cursor-not-allowed disabled:opacity-55'
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-1.5">
+                                <span>{bank.icon}</span>
+                                <span>{bank.name}</span>
+                              </span>
+                              <span
+                                className={`text-[10px] ${
+                                  isSelected ? 'text-stone-300' : 'text-stone-400'
+                                }`}
+                              >
+                                {bank.isCustom
+                                  ? bank.questions.length > 0
+                                    ? `${bank.questions.length}題`
+                                    : '編輯'
+                                  : `${bank.questions.length}題`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                        <span>總題數</span>
+                        <span className="rounded-lg bg-rose-100 px-2 py-0.5 font-black text-rose-700 tabular-nums">
+                          {Math.min(quizSettings.questionCount, maxQuestionCount)} 題
                         </span>
                       </div>
                       <input
                         type="range"
                         min={1}
-                        max={maxMusicCount}
-                        value={Math.min(
-                          musicSettings.roundCount || 10,
-                          maxMusicCount
-                        )}
+                        max={maxQuestionCount}
+                        value={Math.min(quizSettings.questionCount, maxQuestionCount)}
                         disabled={!isHost}
                         onChange={(e) =>
-                          void handleUpdateMusicSettings({
-                            roundCount: Number(e.target.value),
+                          void handleUpdateQuizSettings({
+                            questionCount: Number(e.target.value),
                           })
                         }
-                        className="w-full accent-violet-500 disabled:opacity-50"
+                        className="w-full accent-rose-500 disabled:opacity-50"
                       />
                     </div>
-                  )}
 
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                      <span>每首作答時間</span>
-                      <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-black text-amber-800 tabular-nums">
-                        {musicSettings.timeLimitSec || 30} 秒
-                      </span>
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                        <span>每題作答時間</span>
+                        <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-black text-amber-800 tabular-nums">
+                          {quizSettings.timeLimitSec} 秒
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {[15, 20, 30, 45].map((sec) => (
+                          <button
+                            key={sec}
+                            type="button"
+                            disabled={!isHost}
+                            onClick={() =>
+                              void handleUpdateQuizSettings({ timeLimitSec: sec })
+                            }
+                            className={`rounded-xl py-2 text-xs font-extrabold transition ${
+                              quizSettings.timeLimitSec === sec
+                                ? 'bg-stone-900 text-white'
+                                : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:cursor-not-allowed disabled:opacity-50'
+                            }`}
+                          >
+                            {sec}s
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[15, 20, 30].map((sec) => (
-                        <button
-                          key={sec}
-                          type="button"
-                          disabled={!isHost}
-                          onClick={() =>
-                            void handleUpdateMusicSettings({
-                              timeLimitSec: sec,
-                            })
-                          }
-                          className={`rounded-xl py-2 text-xs font-extrabold transition ${
-                            (musicSettings.timeLimitSec || 30) === sec
-                              ? 'bg-stone-900 text-white'
-                              : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:opacity-50'
-                          }`}
-                        >
-                          {sec}s
-                        </button>
-                      ))}
+
+                    <div className="rounded-2xl border border-stone-100 bg-stone-50 p-3 text-xs leading-relaxed text-stone-600">
+                      <strong className="text-stone-900">計分規則：</strong>
+                      答對獲得 <strong>500</strong> 基本分＋最多 <strong>500</strong>{' '}
+                      速度加分（越快作答分數越高，最高 <strong>1,000</strong> 分/題）。
                     </div>
-                  </div>
 
-                  <div className="rounded-2xl border border-violet-100 bg-violet-50/60 p-3 text-xs leading-relaxed text-stone-600">
-                    <strong className="text-stone-900">Gartic 搶答規則：</strong>
-                    聽 30 秒高音質試聽片段，直接在輸入框打字猜歌名！猜中會
-                    <strong>自動保密</strong>並依速度與名次計分（第 1 名額外 +100
-                    分），倒數過程會逐步揭曉歌手與字元提示。
-                  </div>
-
-                  {isHost && (
-                    <button
-                      type="button"
-                      onClick={() => setPlaylistModalOpen(true)}
-                      className="flex w-full items-center justify-center gap-2 rounded-2xl border border-violet-200 bg-white px-4 py-2.5 text-xs font-extrabold text-violet-800 transition hover:border-violet-400 hover:bg-violet-50/60"
-                    >
-                      <Search className="h-3.5 w-3.5 text-violet-600" />
-                      線上搜歌 / 編輯歌單（目前 {maxMusicCount} 首）
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-          ) : (
-            /* ========== QUICK QUIZ SETTINGS ========== */
-            <div className="space-y-4">
-              <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
-                <SlidersHorizontal className="h-4 w-4 text-rose-500" /> 題庫與遊戲設定
-              </h3>
-
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                  <span className="inline-flex items-center gap-1">
-                    <BookOpen className="h-3.5 w-3.5 text-rose-500" /> 題庫分類
-                  </span>
-                  <span className="rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-extrabold text-stone-700">
-                    {activeBank.icon} {activeBankLabel}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {banks.map((bank) => {
-                    const isSelected = activeBankId === bank.id;
-                    return (
+                    {isHost && (
                       <button
-                        key={bank.id}
                         type="button"
-                        disabled={!isHost}
-                        onClick={() => void handleSelectBank(bank.id)}
-                        className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                          isSelected
-                            ? 'border-stone-900 bg-stone-900 text-white'
-                            : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-rose-300 hover:bg-rose-50/40 disabled:opacity-55'
-                        }`}
+                        onClick={() => setEditorOpen(true)}
+                        className="flex w-full items-center justify-center gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-2.5 text-xs font-extrabold text-stone-800 transition hover:border-rose-300 hover:bg-rose-50/50"
                       >
-                        <span className="inline-flex items-center gap-1.5">
-                          <span>{bank.icon}</span>
-                          <span>{bank.name}</span>
-                        </span>
-                        <span
-                          className={`text-[10px] ${
-                            isSelected ? 'text-stone-300' : 'text-stone-400'
-                          }`}
-                        >
-                          {bank.isCustom
-                            ? bank.questions.length > 0
-                              ? `${bank.questions.length}題`
-                              : '編輯'
-                            : `${bank.questions.length}題`}
-                        </span>
+                        <Edit3 className="h-3.5 w-3.5 text-rose-500" />
+                        自訂 / 編輯目前題庫（{maxQuestionCount} 題）
                       </button>
-                    );
-                  })}
-                </div>
+                    )}
+                  </div>
+                )}
               </div>
 
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                  <span>總題數</span>
-                  <span className="rounded-lg bg-rose-100 px-2 py-0.5 font-black text-rose-700 tabular-nums">
-                    {Math.min(quizSettings.questionCount, maxQuestionCount)} 題
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={maxQuestionCount}
-                  value={Math.min(quizSettings.questionCount, maxQuestionCount)}
-                  disabled={!isHost}
-                  onChange={(e) =>
-                    void handleUpdateQuizSettings({
-                      questionCount: Number(e.target.value),
-                    })
-                  }
-                  className="w-full accent-rose-500 disabled:opacity-50"
-                />
-              </div>
-
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                  <span>每題作答時間</span>
-                  <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-black text-amber-800 tabular-nums">
-                    {quizSettings.timeLimitSec} 秒
-                  </span>
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {[15, 20, 30, 45].map((sec) => (
-                    <button
-                      key={sec}
-                      type="button"
-                      disabled={!isHost}
-                      onClick={() =>
-                        void handleUpdateQuizSettings({ timeLimitSec: sec })
-                      }
-                      className={`rounded-xl py-2 text-xs font-extrabold transition ${
-                        quizSettings.timeLimitSec === sec
-                          ? 'bg-stone-900 text-white'
-                          : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:opacity-50'
-                      }`}
-                    >
-                      {sec}s
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-stone-100 bg-stone-50 p-3 text-xs leading-relaxed text-stone-600">
-                <strong className="text-stone-900">計分規則：</strong>
-                答對獲得 <strong>500</strong> 基本分＋最多 <strong>500</strong>{' '}
-                速度加分（越快作答分數越高，最高 <strong>1,000</strong> 分/題）。
-              </div>
-
-              {isHost && (
+              {/* Modal Footer */}
+              <div className="border-t border-stone-100 bg-stone-50/80 px-5 py-3.5">
                 <button
                   type="button"
-                  onClick={() => setEditorOpen(true)}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-2.5 text-xs font-extrabold text-stone-800 transition hover:border-rose-300 hover:bg-rose-50/50"
+                  onClick={handleCloseArcade}
+                  className="w-full rounded-2xl bg-stone-900 px-4 py-2.5 text-sm font-black text-white transition hover:bg-stone-800 active:scale-[0.99]"
                 >
-                  <Edit3 className="h-3.5 w-3.5 text-rose-500" />
-                  自訂 / 編輯目前題庫（{maxQuestionCount} 題）
+                  {isHost ? '完成設定' : '關閉'}
                 </button>
-              )}
-            </div>
-          )}
-
-          {/* Host Start Button vs Player Ready Toggle */}
-          {isHost ? (
-            <div className="space-y-2">
-              <button
-                type="button"
-                disabled={
-                  !allOthersReady ||
-                  hostStarting ||
-                  !canStartContent ||
-                  needsMorePlayers ||
-                  (musicMode === 'playlist' && loadingPlaylistId !== null)
-                }
-                onClick={() => void handleStartGame()}
-                className={`flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-base font-black text-white shadow-lg transition hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:from-stone-300 disabled:to-stone-300 disabled:shadow-none ${
-                  isMusicQuiz
-                    ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500 shadow-violet-200'
-                    : 'bg-gradient-to-r from-rose-500 to-amber-500 shadow-rose-200'
-                }`}
-              >
-                <Play className="h-5 w-5 fill-current" />
-                {hostStarting
-                  ? '入座中，即將開始...'
-                  : needsMorePlayers
-                    ? `互相出題至少需 2 位玩家（目前 ${players.length} 人）`
-                    : !canStartContent
-                      ? isMusicQuiz
-                        ? '請先加入至少 1 首歌曲'
-                        : '請先設定題庫'
-                      : allOthersReady
-                        ? '開始遊戲！'
-                        : `等待所有人準備（${readyNonHostCount}/${nonHostPlayers.length}）`}
-              </button>
-              {needsMorePlayers ? (
-                <p className="text-center text-[11px] font-semibold text-amber-600">
-                  {adapter.mode === 'local'
-                    ? '請點上方「投放模擬玩家」或分享連結邀請朋友加入（至少 2 人）'
-                    : '請分享邀請連結或房號，至少 2 位玩家才能進行互相出題'}
-                </p>
-              ) : (
-                !allOthersReady && (
-                  <p className="text-center text-[11px] font-semibold text-stone-400">
-                    所有其他玩家按下「準備完成」坐好後即可開始
-                  </p>
-                )
-              )}
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => void handleToggleReady()}
-                className={`flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-base font-black shadow-lg transition active:scale-[0.98] ${
-                  myReady
-                    ? 'border-2 border-emerald-500 bg-emerald-50 text-emerald-800 shadow-emerald-100 hover:bg-emerald-100'
-                    : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-emerald-200 hover:brightness-105'
-                }`}
-              >
-                <CheckCircle2 className="h-5 w-5" />
-                {myReady ? '已準備就緒（點擊取消）' : '準備完成並入座！'}
-              </button>
-              <p className="text-center text-[11px] font-semibold text-stone-400">
-                {myReady
-                  ? '已坐好等待房主開始遊戲'
-                  : '按下後角色會自動坐到椅子上並同步顯示 READY'}
-              </p>
-            </div>
-          )}
-        </motion.div>
-      </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {!isMusicQuiz && (
         <QuestionEditorModal
