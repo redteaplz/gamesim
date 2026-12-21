@@ -14,6 +14,7 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
+import { LobbyRoomStage } from '../../components/LobbyRoomStage';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import { formatScore, formatSeconds, sfx } from '../../platform/utils';
 import { evaluateRound } from './scoring';
@@ -308,6 +309,11 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
 
   const handleReturnToWaiting = async () => {
     if (!isHost) return;
+    await Promise.all(
+      players
+        .filter((p) => p.id !== room.meta.hostId && !p.isBot)
+        .map((p) => adapter.updatePlayer(room.meta.code, p.id, { ready: false }))
+    );
     await adapter.clearActions(room.meta.code);
     await adapter.setGameState(room.meta.code, null);
     await adapter.updateMeta(room.meta.code, { status: 'waiting' });
@@ -532,9 +538,14 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     });
   }
   const totalVoters = players.length || 1;
+  const answeredPlayerIds = roundActions ? Object.keys(roundActions) : [];
+  const correctOptionLabel =
+    OPTION_STYLES[
+      gameState.lastCorrectIndex ?? gameState.currentQuestion.correctIndex
+    ]?.label || '';
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4 pb-8">
+    <div className="mx-auto w-full max-w-4xl space-y-4 pb-8">
       {/* Top Status Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200/80 bg-white/90 px-4 py-3 shadow-sm backdrop-blur">
         <div className="flex items-center gap-2.5">
@@ -587,6 +598,20 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
         </div>
       )}
 
+      {/* Persistent Party Table Stage (live answered badges + reveal reactions) */}
+      <LobbyRoomStage
+        roomCode={room.meta.code}
+        players={players}
+        maxPlayers={room.meta.maxPlayers || Math.max(8, players.length)}
+        hostId={room.meta.hostId}
+        currentUserId={currentUserId}
+        stageMode={isReveal ? 'reveal' : 'question'}
+        answeredPlayerIds={answeredPlayerIds}
+        roundResults={gameState.lastRoundResults}
+        remainingSec={remainingSec}
+        correctOptionLabel={correctOptionLabel}
+      />
+
       {/* Question Card */}
       <AnimatePresence mode="wait">
         <motion.div
@@ -595,7 +620,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -12 }}
           transition={{ duration: 0.25 }}
-          className="rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-xl shadow-rose-100/50 sm:p-8"
+          className="rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-xl shadow-rose-100/50 sm:p-7"
         >
           <div className="mb-3 flex items-center justify-between text-xs font-semibold text-stone-400">
             <span className="inline-flex items-center gap-1 text-rose-500">

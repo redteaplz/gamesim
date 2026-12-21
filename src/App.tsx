@@ -46,6 +46,7 @@ export function App() {
   const initialProfile = loadSavedProfile();
   const [name, setName] = useState(initialProfile.name);
   const [avatar, setAvatar] = useState(initialProfile.avatar);
+  const [color, setColor] = useState(initialProfile.color);
   const [adapter, setAdapter] = useState<RoomAdapter>(() => getRoomAdapter());
   const [currentUserId, setCurrentUserId] = useState<string>('');
   const [inviteCode, setInviteCode] = useState<string>(() => readRoomCodeFromUrl());
@@ -57,8 +58,8 @@ export function App() {
 
   // Persist profile locally
   useEffect(() => {
-    saveProfile({ name, avatar });
-  }, [name, avatar]);
+    saveProfile({ name, avatar, color });
+  }, [name, avatar, color]);
 
   // Subscribe to active room
   useEffect(() => {
@@ -79,12 +80,16 @@ export function App() {
     return () => unsub();
   }, [adapter, roomCode]);
 
-  const handleCreateRoom = async (gameId: string) => {
+  const handleCreateRoom = async (gameId: string, maxPlayers: number) => {
     setError('');
     setLoading(true);
     try {
       const displayName = name.trim() || '房主';
-      const user = await adapter.ensureUser({ name: displayName, avatar });
+      const user = await adapter.ensureUser({
+        name: displayName,
+        avatar,
+        color,
+      });
       setCurrentUserId(user.id);
       const bank = getBankById(DEFAULT_BANK_ID);
       const questions = buildBankQuestions(DEFAULT_BANK_ID);
@@ -99,7 +104,8 @@ export function App() {
       const created = await adapter.createRoom(
         gameId,
         user,
-        defaultSettings as unknown as Record<string, unknown>
+        defaultSettings as unknown as Record<string, unknown>,
+        maxPlayers
       );
       setRoom(created);
       setRoomCode(created.meta.code);
@@ -118,7 +124,11 @@ export function App() {
     try {
       const displayName =
         name.trim() || `玩家${Math.floor(Math.random() * 90 + 10)}`;
-      const user = await adapter.ensureUser({ name: displayName, avatar });
+      const user = await adapter.ensureUser({
+        name: displayName,
+        avatar,
+        color,
+      });
       setCurrentUserId(user.id);
       const joined = await adapter.joinRoom(code, user);
       setRoom(joined);
@@ -220,7 +230,9 @@ export function App() {
             room={room}
             currentUserId={currentUserId}
             currentAvatar={avatar}
+            currentColor={color}
             onAvatarChange={setAvatar}
+            onColorChange={setColor}
             adapter={adapter}
             onLeave={handleLeaveRoom}
           />
