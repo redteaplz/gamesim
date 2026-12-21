@@ -2,13 +2,14 @@ import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   BookOpen,
-  Bot,
   Check,
   Copy,
   Crown,
   Edit3,
+  Link2,
   LogOut,
   Play,
+  Share2,
   SlidersHorizontal,
   Smile,
   Trash2,
@@ -34,6 +35,7 @@ import type {
 import { getGameMeta } from '../platform/gameRegistry';
 import type { RoomAdapter, RoomData } from '../platform/types';
 import { AVATAR_OPTIONS, generateId, sfx } from '../platform/utils';
+import { LobbyRoomStage } from './LobbyRoomStage';
 
 interface WaitingRoomViewProps {
   room: RoomData;
@@ -45,6 +47,15 @@ interface WaitingRoomViewProps {
 }
 
 const BOT_NAMES = ['阿哲', '小美', '大明', '琳琳', '阿凱', '小宇'];
+
+function buildInviteUrl(code: string): string {
+  if (typeof window === 'undefined') return `?room=${code}`;
+  const url = new URL(window.location.href);
+  url.hash = '';
+  url.search = '';
+  url.searchParams.set('room', code.toUpperCase());
+  return url.toString();
+}
 
 export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   room,
@@ -63,9 +74,17 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const myAvatar = me?.avatar || currentAvatar;
   const settings = room.meta.settings as unknown as QuizSettings;
 
-  const [copied, setCopied] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [customVersion, setCustomVersion] = useState(0);
+
+  const inviteUrl = useMemo(
+    () => buildInviteUrl(room.meta.code),
+    [room.meta.code]
+  );
+  const canNativeShare =
+    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const banks = useMemo(() => {
     void customVersion;
@@ -76,14 +95,55 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const activeBank = getBankById(activeBankId);
   const activeBankLabel = settings.bankName || activeBank.name;
 
-  const handleCopyCode = async () => {
+  const copyText = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(room.meta.code);
-      setCopied(true);
-      sfx.click();
-      window.setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(text);
+      return true;
     } catch {
-      // ignore
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  };
+
+  const handleCopyCode = async () => {
+    const ok = await copyText(room.meta.code);
+    if (ok) {
+      setCopiedCode(true);
+      sfx.click();
+      window.setTimeout(() => setCopiedCode(false), 1800);
+    }
+  };
+
+  const handleCopyInviteUrl = async () => {
+    const ok = await copyText(inviteUrl);
+    if (ok) {
+      setCopiedLink(true);
+      sfx.submit();
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (!canNativeShare) return;
+    try {
+      await navigator.share({
+        title: `PartyHub｜${gameMeta.title}`,
+        text: `快來加入我的「${gameMeta.title}」房間（房號：${room.meta.code}）！`,
+        url: inviteUrl,
+      });
+    } catch {
+      // user canceled share
     }
   };
 
@@ -140,7 +200,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       bankId: CUSTOM_BANK_ID,
       bankName: '自訂題庫',
       questions,
-      questionCount: Math.min(settings.questionCount || 10, questions.length) || questions.length,
+      questionCount:
+        Math.min(settings.questionCount || 10, questions.length) ||
+        questions.length,
     });
   };
 
@@ -151,7 +213,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const pickName =
       BOT_NAMES.find((n) => !existingNames.has(n)) ||
       `模擬玩家 ${players.length + 1}`;
-    const avatar = AVATAR_OPTIONS[Math.floor(Math.random() * AVATAR_OPTIONS.length)];
+    const avatar =
+      AVATAR_OPTIONS[Math.floor(Math.random() * AVATAR_OPTIONS.length)];
     await adapter.addBotPlayer(room.meta.code, {
       id: generateId('bot'),
       name: pickName,
@@ -220,74 +283,117 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const maxQuestionCount = settings.questions?.length || 10;
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-5 pb-10">
-      {/* Room Header */}
+    <div className="mx-auto w-full max-w-5xl space-y-5 pb-10">
+      {/* Room Header + Share Link Bar */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        className="flex flex-col gap-4 rounded-3xl border border-rose-200/70 bg-white/95 p-5 shadow-xl shadow-rose-100/50 sm:flex-row sm:items-center sm:justify-between sm:p-6"
+        className="flex flex-col gap-4 rounded-3xl border border-rose-200/70 bg-white/95 p-5 shadow-xl shadow-rose-100/50 lg:flex-row lg:items-center lg:justify-between"
       >
-        <div>
+        <div className="min-w-0">
           <div className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-3 py-0.5 text-xs font-extrabold text-rose-700">
             {gameMeta.icon} {gameMeta.title}・等待大廳
           </div>
           <h2 className="text-xl font-black text-stone-900 sm:text-2xl">
-            分享房號，邀請朋友加入！
+            分享網址或房號，邀請朋友進房集合！
           </h2>
-          <p className="mt-0.5 text-xs text-stone-500">
-            {adapter.mode === 'local'
-              ? '本機模式：可另開分頁輸入此房號，或點擊「加入模擬玩家」測試多人搶答。'
-              : '請大家打開同一個網址並輸入下方 4 碼房號即可即時連線。'}
+          <p className="mt-0.5 truncate text-xs text-stone-500" title={inviteUrl}>
+            邀請連結：<span className="font-mono text-stone-600">{inviteUrl}</span>
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Primary Share Invite URL Button */}
+          <button
+            type="button"
+            onClick={() => void handleCopyInviteUrl()}
+            className={`inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-black shadow-md transition active:scale-95 ${
+              copiedLink
+                ? 'bg-emerald-600 text-white'
+                : 'bg-gradient-to-r from-rose-500 to-amber-500 text-white hover:brightness-105'
+            }`}
+          >
+            {copiedLink ? (
+              <>
+                <Check className="h-4 w-4" /> 已複製邀請網址！
+              </>
+            ) : (
+              <>
+                <Link2 className="h-4 w-4" /> 複製邀請網址
+              </>
+            )}
+          </button>
+
+          {canNativeShare && (
+            <button
+              type="button"
+              onClick={() => void handleNativeShare()}
+              title="系統分享"
+              className="inline-flex items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-3.5 py-3 text-xs font-extrabold text-stone-700 transition hover:bg-stone-50"
+            >
+              <Share2 className="h-4 w-4" />
+              <span className="hidden sm:inline">分享</span>
+            </button>
+          )}
+
+          {/* Compact Room Code Copy Badge */}
           <button
             type="button"
             onClick={() => void handleCopyCode()}
-            className="group flex items-center gap-3 rounded-2xl border-2 border-stone-900 bg-stone-900 px-5 py-3 text-white shadow-md transition hover:bg-stone-800 active:scale-95"
+            title="點擊複製房號"
+            className="flex items-center gap-2 rounded-2xl border border-stone-900 bg-stone-900 px-3.5 py-2.5 text-white transition hover:bg-stone-800 active:scale-95"
           >
-            <div className="text-left">
-              <div className="text-[10px] font-bold tracking-wider text-stone-400">
+            <div className="text-left leading-tight">
+              <div className="text-[9px] font-bold tracking-wider text-stone-400">
                 房號
               </div>
-              <div className="font-mono text-2xl font-black tracking-[0.2em]">
+              <div className="font-mono text-base font-black tracking-[0.18em]">
                 {room.meta.code}
               </div>
             </div>
-            {copied ? (
-              <Check className="h-5 w-5 text-emerald-400" />
+            {copiedCode ? (
+              <Check className="h-4 w-4 text-emerald-400" />
             ) : (
-              <Copy className="h-5 w-5 text-stone-400 transition group-hover:text-white" />
+              <Copy className="h-4 w-4 text-stone-400" />
             )}
           </button>
+
           <button
             type="button"
             onClick={() => void onLeave()}
             title="離開房間"
-            className="rounded-2xl border border-stone-200 bg-white p-3.5 text-stone-500 transition hover:bg-rose-50 hover:text-rose-600"
+            className="rounded-2xl border border-stone-200 bg-white p-3 text-stone-500 transition hover:bg-rose-50 hover:text-rose-600"
           >
-            <LogOut className="h-5 w-5" />
+            <LogOut className="h-4 w-4" />
           </button>
         </div>
       </motion.div>
 
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
-        {/* Left Column: Players List + Avatar Picker */}
-        <div className="space-y-5 md:col-span-7">
-          {/* Avatar Selection Card in Waiting Room */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Main Visual Room Stage + Avatar Picker + Compact Roster */}
+        <div className="space-y-4 lg:col-span-7 xl:col-span-8">
+          <LobbyRoomStage
+            roomCode={room.meta.code}
+            players={players}
+            hostId={room.meta.hostId}
+            currentUserId={currentUserId}
+            canAddBot={isHost && adapter.mode === 'local'}
+            onAddBot={() => void handleAddBot()}
+          />
+
+          {/* In-Room Avatar Picker */}
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.03 }}
-            className="rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-md"
+            transition={{ delay: 0.04 }}
+            className="rounded-3xl border border-stone-200/80 bg-white/95 p-4 shadow-md sm:p-5"
           >
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
-                <Smile className="h-4 w-4 text-rose-500" /> 選擇你的頭像
+            <div className="mb-2.5 flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-xs font-extrabold text-stone-900 sm:text-sm">
+                <Smile className="h-4 w-4 text-rose-500" /> 更換你的角色頭像
               </h3>
               <span className="text-xs font-bold text-stone-500">
-                目前：{myAvatar} {me?.name || ''}
+                {myAvatar} {me?.name || ''}
               </span>
             </div>
             <div className="grid grid-cols-8 gap-1.5">
@@ -296,7 +402,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                   key={emoji}
                   type="button"
                   onClick={() => void handleSelectAvatar(emoji)}
-                  className={`flex h-10 items-center justify-center rounded-xl text-xl transition ${
+                  className={`flex h-9 items-center justify-center rounded-xl text-lg transition ${
                     myAvatar === emoji
                       ? 'scale-105 bg-rose-100 ring-2 ring-rose-500'
                       : 'bg-stone-50 hover:bg-stone-100'
@@ -308,85 +414,63 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             </div>
           </motion.div>
 
-          {/* Players List */}
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.06 }}
-            className="rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-md"
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
-                <Users className="h-4 w-4 text-rose-500" /> 已加入玩家（{players.length}）
-              </h3>
-              {isHost && adapter.mode === 'local' && (
-                <button
-                  type="button"
-                  onClick={() => void handleAddBot()}
-                  className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-bold text-stone-700 transition hover:bg-stone-100"
-                >
-                  <Bot className="h-3.5 w-3.5 text-rose-500" /> 加入模擬玩家
-                </button>
-              )}
+          {/* Compact Player Chips Roster */}
+          <div className="rounded-3xl border border-stone-200/80 bg-white/90 px-4 py-3.5 shadow-sm sm:px-5">
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-extrabold text-stone-600">
+              <Users className="h-3.5 w-3.5 text-rose-500" /> 房內名單（{players.length}）
             </div>
-
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            <div className="flex flex-wrap gap-2">
               {players.map((p) => {
                 const isRoomHost = p.id === room.meta.hostId;
                 const isMe = p.id === currentUserId;
                 return (
                   <div
                     key={p.id}
-                    className={`relative flex flex-col items-center rounded-2xl border p-3.5 text-center transition ${
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
                       isMe
-                        ? 'border-rose-300 bg-rose-50/70'
-                        : 'border-stone-200/80 bg-stone-50/60'
+                        ? 'border-rose-300 bg-rose-50 text-rose-950'
+                        : 'border-stone-200 bg-stone-50 text-stone-700'
                     }`}
                   >
+                    <span>{p.avatar}</span>
+                    {isRoomHost && (
+                      <Crown className="h-3 w-3 text-amber-500" />
+                    )}
+                    <span>{p.name}</span>
+                    {isMe && (
+                      <span className="rounded bg-rose-500 px-1 text-[9px] font-black text-white">
+                        你
+                      </span>
+                    )}
                     {isHost && p.isBot && (
                       <button
                         type="button"
-                        onClick={() => void adapter.removePlayer(room.meta.code, p.id)}
-                        className="absolute right-1.5 top-1.5 rounded-lg p-1 text-stone-400 hover:bg-rose-100 hover:text-rose-600"
-                        title="移除"
+                        onClick={() =>
+                          void adapter.removePlayer(room.meta.code, p.id)
+                        }
+                        className="ml-0.5 rounded-full p-0.5 text-stone-400 hover:bg-rose-100 hover:text-rose-600"
+                        title="移除模擬玩家"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
                     )}
-                    <div className="relative text-3xl">
-                      {p.avatar}
-                      <span
-                        className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white ${
-                          p.online ? 'bg-emerald-500' : 'bg-stone-300'
-                        }`}
-                      />
-                    </div>
-                    <div className="mt-1.5 flex max-w-full items-center gap-1 text-xs font-extrabold text-stone-900">
-                      {isRoomHost && (
-                        <Crown className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                      )}
-                      <span className="truncate">{p.name}</span>
-                    </div>
-                    <div className="mt-0.5 text-[10px] font-semibold text-stone-500">
-                      {isRoomHost ? '房主' : p.isBot ? '模擬玩家' : isMe ? '你' : '已就緒'}
-                    </div>
                   </div>
                 );
               })}
             </div>
-          </motion.div>
+          </div>
         </div>
 
-        {/* Right Column: Game Settings Panel */}
+        {/* Right Column: Question Bank & Game Settings */}
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="flex flex-col justify-between gap-5 rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-md md:col-span-5"
+          transition={{ delay: 0.08 }}
+          className="flex flex-col justify-between gap-5 rounded-3xl border border-stone-200/80 bg-white/95 p-5 shadow-md lg:col-span-5 xl:col-span-4"
         >
           <div className="space-y-4">
             <h3 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
-              <SlidersHorizontal className="h-4 w-4 text-rose-500" /> 遊戲規則設定
+              <SlidersHorizontal className="h-4 w-4 text-rose-500" /> 題庫與遊戲設定
             </h3>
 
             {/* Question Bank Picker */}
@@ -470,7 +554,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                     key={sec}
                     type="button"
                     disabled={!isHost}
-                    onClick={() => void handleUpdateSettings({ timeLimitSec: sec })}
+                    onClick={() =>
+                      void handleUpdateSettings({ timeLimitSec: sec })
+                    }
                     className={`rounded-xl py-2 text-xs font-extrabold transition ${
                       settings.timeLimitSec === sec
                         ? 'bg-stone-900 text-white'
@@ -485,7 +571,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
             <div className="rounded-2xl border border-stone-100 bg-stone-50 p-3 text-xs leading-relaxed text-stone-600">
               <strong className="text-stone-900">計分規則：</strong>
-              答對獲得 <strong>500</strong> 基本分＋最多 <strong>500</strong> 速度加分（越快作答分數越高，最高 <strong>1,000</strong> 分/題）。
+              答對獲得 <strong>500</strong> 基本分＋最多 <strong>500</strong>{' '}
+              速度加分（越快作答分數越高，最高 <strong>1,000</strong> 分/題）。
             </div>
 
             {isHost && (
