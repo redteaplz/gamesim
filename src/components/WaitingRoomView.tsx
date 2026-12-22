@@ -3,7 +3,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   BookOpen,
   Check,
-  CheckCircle2,
   Copy,
   Crown,
   Edit3,
@@ -13,13 +12,10 @@ import {
   LogOut,
   Mic2,
   Music,
-  Play,
   Search,
   Share2,
   SlidersHorizontal,
   Target,
-  Trash2,
-  Users,
   X,
 } from 'lucide-react';
 import {
@@ -59,7 +55,9 @@ import type {
 import { getGameMeta } from '../platform/gameRegistry';
 import {
   pickSeatForPlayer,
+  pushOutsideObstacles,
   randomFloorSpot,
+  type ChairDef,
   type RoomPropDef,
 } from '../platform/roomGeometry';
 import type {
@@ -72,7 +70,6 @@ import {
   pickRandomUnusedColor,
   sfx,
 } from '../platform/utils';
-import { CrewmateBadge } from './CrewmateAvatar';
 import { LobbyRoomStage } from './LobbyRoomStage';
 import { WardrobeModal } from './WardrobeModal';
 
@@ -332,12 +329,83 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   const handleMovePose = (pose: PlayerLobbyPose) => {
-    void adapter.updatePlayer(room.meta.code, currentUserId, { pos: pose });
+    const shouldUnready =
+      !isHost && myReady && pose.c === null && pose.pr !== 'arcade';
+    void adapter.updatePlayer(
+      room.meta.code,
+      currentUserId,
+      shouldUnready ? { ready: false, pos: pose } : { pos: pose }
+    );
+  };
+
+  const handleChairClick = (chair: ChairDef) => {
+    if (hostStarting) return;
+    const now = adapter.getServerNow();
+
+    // Clicking own occupied chair stands up (and cancels ready for non-hosts)
+    if (me?.pos?.c === chair.id) {
+      sfx.click();
+      const dx = chair.x - 50;
+      const dy = chair.y - 54.5;
+      const len = Math.hypot(dx, dy) || 1;
+      const standSpot = pushOutsideObstacles(
+        chair.x + (dx / len) * 9,
+        chair.y + (dy / len) * 9
+      );
+      const standPose: PlayerLobbyPose = {
+        x: standSpot.x,
+        y: standSpot.y,
+        c: null,
+        pr: null,
+        em: null,
+        t: now,
+      };
+      void adapter.updatePlayer(
+        room.meta.code,
+        currentUserId,
+        !isHost ? { ready: false, pos: standPose } : { pos: standPose }
+      );
+      return;
+    }
+
+    // Ignore chairs already occupied by another player
+    const takenByOther = players.some(
+      (p) => p.id !== currentUserId && p.pos?.c === chair.id
+    );
+    if (takenByOther) return;
+
+    if (wardrobeOpen) {
+      void handleCloseWardrobe();
+    }
+    if (arcadeOpen) {
+      setArcadeOpen(false);
+    }
+
+    const seatPose: PlayerLobbyPose = {
+      x: chair.x,
+      y: Math.round((chair.y - 1.5) * 10) / 10,
+      c: chair.id,
+      pr: null,
+      em: null,
+      t: now,
+    };
+
+    if (!isHost) {
+      sfx.ready();
+      void adapter.updatePlayer(room.meta.code, currentUserId, {
+        ready: true,
+        pos: seatPose,
+      });
+    } else {
+      sfx.click();
+      void adapter.updatePlayer(room.meta.code, currentUserId, {
+        pos: seatPose,
+      });
+    }
   };
 
   const handleWardrobeClick = async (prop: RoomPropDef) => {
-    // Only non-host ready players are locked to their seat; Host can always use the wardrobe!
-    if ((!isHost && myReady) || hostStarting || wardrobeAcquiringRef.current) {
+    if (hostStarting || wardrobeAcquiringRef.current) {
       return;
     }
     wardrobeAcquiringRef.current = true;
@@ -445,37 +513,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     await adapter.updatePlayer(room.meta.code, currentUserId, {
       hat: hatId,
     });
-  };
-
-  const handleToggleReady = async () => {
-    if (isHost) return;
-    if (wardrobeOpen) {
-      await handleCloseWardrobe();
-    }
-    if (arcadeOpen) {
-      setArcadeOpen(false);
-    }
-    const nextReady = !myReady;
-    if (nextReady) {
-      sfx.ready();
-      const seat = pickSeatForPlayer(currentUserId, players, maxPlayers);
-      await adapter.updatePlayer(room.meta.code, currentUserId, {
-        ready: true,
-        pos: {
-          x: seat.x,
-          y: Math.round((seat.y - 1.5) * 10) / 10,
-          c: seat.id,
-          pr: null,
-          em: null,
-          t: adapter.getServerNow(),
-        },
-      });
-    } else {
-      sfx.click();
-      await adapter.updatePlayer(room.meta.code, currentUserId, {
-        ready: false,
-      });
-    }
   };
 
   // --- Quick Quiz Settings Handlers ---
@@ -678,15 +715,27 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const canStartContent = isMusicQuiz
     ? musicMode === 'versus' || maxMusicCount > 0
     : resolvedQuestions.length > 0;
+  const isPlaylistLoading =
+    isMusicQuiz && musicMode === 'playlist' && loadingPlaylistId !== null;
+  const canStartGame =
+    isHost &&
+    allOthersReady &&
+    !hostStarting &&
+    canStartContent &&
+    !needsMorePlayers &&
+    !isPlaylistLoading;
+  const startBlockedReason = needsMorePlayers
+    ? `互相出題至少需 2 人`
+    : isPlaylistLoading
+      ? '歌單載入中...'
+      : !canStartContent
+        ? isMusicQuiz
+          ? '請先至遊戲機設歌單'
+          : '請先至遊戲機設題庫'
+        : null;
 
   const handleStartGame = async () => {
-    if (
-      !isHost ||
-      !allOthersReady ||
-      hostStarting ||
-      !canStartContent ||
-      needsMorePlayers
-    ) {
+    if (!canStartGame) {
       return;
     }
 
@@ -950,9 +999,15 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           canAddBot={isHost && adapter.mode === 'local'}
           onAddBot={() => void handleAddBot()}
           onMovePose={handleMovePose}
+          onChairClick={handleChairClick}
           wardrobeLockOwner={wardrobeLockOwner}
           onWardrobeClick={(prop) => void handleWardrobeClick(prop)}
           onArcadeClick={handleArcadeClick}
+          readyCount={readyNonHostCount}
+          totalReadyTarget={nonHostPlayers.length}
+          canStartGame={canStartGame}
+          startBlockedReason={startBlockedReason}
+          onStartGame={() => void handleStartGame()}
         />
 
         {wardrobeNotice && (
@@ -960,151 +1015,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             {wardrobeNotice}
           </div>
         )}
-
-        {/* Compact Footer: Player Chips Roster + Host Start / Player Ready CTA */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.06 }}
-          className="flex flex-col gap-4 rounded-3xl border border-stone-200/80 bg-white/95 p-4 shadow-md sm:p-5 lg:flex-row lg:items-center lg:justify-between"
-        >
-          {/* Compact Player Chips Roster */}
-          <div className="min-w-0 flex-1">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-stone-600">
-              <span className="inline-flex items-center gap-1.5">
-                <Users className="h-3.5 w-3.5 text-rose-500" /> 房內名單（
-                {players.length} / {maxPlayers}）
-              </span>
-              {nonHostPlayers.length > 0 && (
-                <span className="text-[11px] font-bold text-emerald-700">
-                  已準備 {readyNonHostCount} / {nonHostPlayers.length}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {players.map((p) => {
-                const isRoomHost = p.id === room.meta.hostId;
-                const isMe = p.id === currentUserId;
-                return (
-                  <div
-                    key={p.id}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold ${
-                      isMe
-                        ? 'border-rose-300 bg-rose-50 text-rose-950'
-                        : 'border-stone-200 bg-stone-50 text-stone-700'
-                    }`}
-                  >
-                    <CrewmateBadge
-                      color={p.color}
-                      hat={p.hat}
-                      seed={p.id}
-                      size="xs"
-                    />
-                    {isRoomHost && (
-                      <Crown className="h-3 w-3 text-amber-500" />
-                    )}
-                    <span>{p.name}</span>
-                    {isRoomHost ? (
-                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-black text-amber-800">
-                        房主
-                      </span>
-                    ) : p.ready ? (
-                      <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[9px] font-black text-white">
-                        READY
-                      </span>
-                    ) : (
-                      <span className="rounded bg-stone-200 px-1.5 py-0.5 text-[9px] font-bold text-stone-500">
-                        未準備
-                      </span>
-                    )}
-                    {isHost && p.isBot && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void adapter.removePlayer(room.meta.code, p.id)
-                        }
-                        className="ml-0.5 rounded-full p-0.5 text-stone-400 hover:bg-rose-100 hover:text-rose-600"
-                        title="移除模擬玩家"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Host Start Button vs Player Ready Toggle */}
-          <div className="shrink-0 lg:w-72">
-            {isHost ? (
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  disabled={
-                    !allOthersReady ||
-                    hostStarting ||
-                    !canStartContent ||
-                    needsMorePlayers ||
-                    (musicMode === 'playlist' && loadingPlaylistId !== null)
-                  }
-                  onClick={() => void handleStartGame()}
-                  className={`flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-base font-black text-white shadow-lg transition hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:from-stone-300 disabled:to-stone-300 disabled:shadow-none ${
-                    isMusicQuiz
-                      ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500 shadow-violet-200'
-                      : 'bg-gradient-to-r from-rose-500 to-amber-500 shadow-rose-200'
-                  }`}
-                >
-                  <Play className="h-5 w-5 fill-current" />
-                  {hostStarting
-                    ? '入座中，即將開始...'
-                    : needsMorePlayers
-                      ? `至少需 2 位玩家（目前 ${players.length} 人）`
-                      : !canStartContent
-                        ? isMusicQuiz
-                          ? '請先到遊戲機設定歌單'
-                          : '請先到遊戲機設定題庫'
-                        : allOthersReady
-                          ? '開始遊戲！'
-                          : `等待準備（${readyNonHostCount}/${nonHostPlayers.length}）`}
-                </button>
-                {needsMorePlayers ? (
-                  <p className="text-center text-[11px] font-semibold text-amber-600">
-                    {adapter.mode === 'local'
-                      ? '請點上方「投放模擬玩家」或分享連結（至少 2 人）'
-                      : '互相出題至少需 2 位玩家才能開始'}
-                  </p>
-                ) : (
-                  !allOthersReady && (
-                    <p className="text-center text-[11px] font-semibold text-stone-400">
-                      所有其他玩家按下「準備完成」坐好後即可開始
-                    </p>
-                  )
-                )}
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  onClick={() => void handleToggleReady()}
-                  className={`flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-base font-black shadow-lg transition active:scale-[0.98] ${
-                    myReady
-                      ? 'border-2 border-emerald-500 bg-emerald-50 text-emerald-800 shadow-emerald-100 hover:bg-emerald-100'
-                      : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-emerald-200 hover:brightness-105'
-                  }`}
-                >
-                  <CheckCircle2 className="h-5 w-5" />
-                  {myReady ? '已準備就緒（點擊取消）' : '準備完成並入座！'}
-                </button>
-                <p className="text-center text-[11px] font-semibold text-stone-400">
-                  {myReady
-                    ? '已坐好等待房主開始遊戲'
-                    : '按下後角色會自動坐到椅子上並同步顯示 READY'}
-                </p>
-              </div>
-            )}
-          </div>
-        </motion.div>
       </div>
 
       {/* Arcade Machine Game Settings Modal */}

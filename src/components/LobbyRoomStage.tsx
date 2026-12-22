@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bot, Check, Crown, Lock, MousePointerClick } from 'lucide-react';
+import { Bot, Check, Crown, Loader2, Lock, MousePointerClick, Play } from 'lucide-react';
 import type { QuizRoundResultItem } from '../games/quick-quiz/types';
 import {
   distance2D,
@@ -34,12 +34,24 @@ interface LobbyRoomStageProps {
   onAddBot?: () => void;
   /** Strategy B: only called when the local player clicks floor, chair, or prop */
   onMovePose?: (pose: PlayerLobbyPose) => void;
+  /** Called when local player clicks a chair (non-host sitting marks ready; clicking own chair stands up) */
+  onChairClick?: (chair: ChairDef) => void;
   /** Player currently locking the wardrobe (if any) */
   wardrobeLockOwner?: PlayerState | null;
   /** Called when local player clicks the wardrobe prop */
   onWardrobeClick?: (prop: RoomPropDef) => void;
   /** Called when local player clicks the arcade machine (opens game settings) */
   onArcadeClick?: (prop: RoomPropDef) => void;
+  /** Number of non-host players who are ready (seated) */
+  readyCount?: number;
+  /** Total number of non-host players */
+  totalReadyTarget?: number;
+  /** Whether the host can press the central table START button */
+  canStartGame?: boolean;
+  /** Short reason why host cannot start yet (e.g., 需至少 2 位玩家) */
+  startBlockedReason?: string | null;
+  /** Called when the host clicks the central table START button */
+  onStartGame?: () => void;
   // Game-in-progress props
   pickerId?: string | null;
   totalGuessers?: number;
@@ -94,9 +106,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   canAddBot,
   onAddBot,
   onMovePose,
+  onChairClick,
   wardrobeLockOwner = null,
   onWardrobeClick,
   onArcadeClick,
+  readyCount,
+  totalReadyTarget,
+  canStartGame = false,
+  startBlockedReason = null,
+  onStartGame,
   pickerId = null,
   totalGuessers,
   answeredPlayerIds = [],
@@ -330,11 +348,24 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   }, [sortedPlayers, visuals, clockNow]);
 
   const currentPlayer = sortedPlayers.find((p) => p.id === currentUserId);
-  const isCurrentLockedReady =
+  const isCurrentHost = currentUserId === hostId;
+  const isCurrentSeated =
+    isWaiting &&
+    typeof currentPlayer?.pos?.c === 'number' &&
+    currentPlayer.pos.c >= 0 &&
+    currentPlayer.pos.c < chairs.length;
+  const isCurrentReadyNonHost =
     isWaiting &&
     Boolean(currentPlayer) &&
-    currentUserId !== hostId &&
+    !isCurrentHost &&
     Boolean(currentPlayer?.ready);
+
+  const nonHostList = sortedPlayers.filter((p) => p.id !== hostId);
+  const resolvedTotalReady = totalReadyTarget ?? nonHostList.length;
+  const resolvedReadyCount =
+    readyCount ?? nonHostList.filter((p) => p.ready).length;
+  const allReadyDone =
+    resolvedTotalReady > 0 && resolvedReadyCount >= resolvedTotalReady;
 
   const emitThrottledPose = (pose: PlayerLobbyPose) => {
     if (!onMovePose) return;
@@ -345,7 +376,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   };
 
   const moveSelfToFloor = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!isWaiting || isCurrentLockedReady || hostStarting || !onMovePose) return;
+    if (!isWaiting || hostStarting || !onMovePose) return;
     if (!stageRef.current) return;
     const rect = stageRef.current.getBoundingClientRect();
     const rawX = ((e.clientX - rect.left) / rect.width) * 100;
@@ -354,23 +385,37 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     const now = Date.now();
 
     setClickPing({ x: target.x, y: target.y, key: now });
-    emitThrottledPose({
+    const pose: PlayerLobbyPose = {
       x: target.x,
       y: target.y,
       c: null,
       pr: null,
       em: null,
       t: now,
-    });
+    };
+    // Bypass walk throttle when standing up from a chair so ready cancellation is instant
+    if (isCurrentSeated || isCurrentReadyNonHost) {
+      lastMoveSentAtRef.current = now;
+      onMovePose(pose);
+      return;
+    }
+    emitThrottledPose(pose);
   };
 
   const sitSelfOnChair = (chair: ChairDef, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!isWaiting || isCurrentLockedReady || hostStarting || !onMovePose) return;
-    if (occupiedChairIds.has(chair.id)) return;
+    if (!isWaiting || hostStarting) return;
+    const isMyChair = currentPlayer?.pos?.c === chair.id;
+    if (occupiedChairIds.has(chair.id) && !isMyChair) return;
+    if (onChairClick) {
+      onChairClick(chair);
+      return;
+    }
+    if (!onMovePose || isMyChair) return;
     sfx.click();
     const now = Date.now();
-    emitThrottledPose({
+    lastMoveSentAtRef.current = now;
+    onMovePose({
       x: chair.x,
       y: Math.round((chair.y - 1.5) * 10) / 10,
       c: chair.id,
@@ -387,7 +432,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       onArcadeClick?.(prop);
       return;
     }
-    if (isCurrentLockedReady) return;
     if (prop.id === 'wardrobe') {
       onWardrobeClick?.(prop);
       return;
@@ -401,20 +445,36 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       sfx.click();
     }
     const now = Date.now();
-    emitThrottledPose({
+    const pose: PlayerLobbyPose = {
       x: prop.standX,
       y: prop.standY,
       c: null,
       pr: prop.id,
       em: pickEmote(prop),
       t: now,
-    });
+    };
+    if (isCurrentSeated || isCurrentReadyNonHost) {
+      lastMoveSentAtRef.current = now;
+      onMovePose(pose);
+      return;
+    }
+    emitThrottledPose(pose);
   };
 
   const chairSizeClass =
     chairs.length > 12
       ? 'h-5 w-5 sm:h-6 sm:w-6'
       : 'h-7 w-7 sm:h-8.5 sm:w-8.5';
+
+  const waitingHintText = isCurrentHost
+    ? startBlockedReason
+      ? `${startBlockedReason}（點「遊戲機」可調整設定）`
+      : canStartGame
+        ? '全員已準備完成！點擊桌子中央綠色按鈕開始遊戲！'
+        : '等所有玩家坐上椅子準備後，即可點中央按鈕開始遊戲'
+    : isCurrentReadyNonHost
+      ? '已入座準備完成！點地板、衣櫥或原座位即可起身取消'
+      : '點擊桌子旁的椅子坐下即準備完成！點「衣櫥」換裝、「遊戲機」看設定';
 
   return (
     <div className="space-y-2">
@@ -426,12 +486,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               {players.length} / {maxPlayers} 人
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="hidden items-center gap-1 text-[11px] font-medium text-stone-400 sm:inline-flex">
-              <MousePointerClick className="h-3 w-3" />
-              {isCurrentLockedReady
-                ? '已準備入座（仍可點「遊戲機」查看設定）'
-                : '點「衣櫥」換裝、「遊戲機」設定、「咖啡吧」發光、「點唱機」熱舞！'}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500">
+              <MousePointerClick className="h-3 w-3 shrink-0 text-stone-400" />
+              {waitingHintText}
             </span>
             {canAddBot && onAddBot && players.length < maxPlayers && (
               <button
@@ -505,9 +563,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               Boolean(
                 wardrobeLockOwner && wardrobeLockOwner.id !== currentUserId
               );
-            const disableProp =
-              hostStarting ||
-              (prop.id !== 'arcade' && isCurrentLockedReady);
+            const disableProp = hostStarting;
             return (
               <button
                 key={prop.id}
@@ -740,14 +796,29 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         {/* Dynamic Chairs around Central Table (z=14, ALWAYS below characters & nameplates) */}
         {chairs.map((chair) => {
           const isOccupied = occupiedChairIds.has(chair.id);
+          const isMyChair = isWaiting && currentPlayer?.pos?.c === chair.id;
+          const isInviteToSit =
+            isWaiting && !isCurrentHost && !isCurrentReadyNonHost && !isOccupied && !hostStarting;
+          const canClickChair =
+            isWaiting && !hostStarting && (!isOccupied || isMyChair);
           return (
             <button
               key={chair.id}
               type="button"
-              disabled={!isWaiting || isOccupied || isCurrentLockedReady}
+              disabled={!canClickChair}
               onClick={(e) => sitSelfOnChair(chair, e)}
               title={
-                !isWaiting ? '' : isOccupied ? '已有人入座' : '點擊入座'
+                !isWaiting
+                  ? ''
+                  : isMyChair
+                    ? isCurrentHost
+                      ? '點擊起身離開座位'
+                      : '點擊起身取消準備'
+                    : isOccupied
+                      ? '已有人入座'
+                      : isCurrentHost
+                        ? '點擊入座'
+                        : '點擊入座即準備完成'
               }
               style={{
                 left: `${chair.x}%`,
@@ -755,11 +826,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 zIndex: 14,
               }}
               className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-xs transition ${chairSizeClass} ${
-                isOccupied
-                  ? 'border-amber-700/40 bg-amber-200/85'
-                  : isWaiting && !isCurrentLockedReady
-                    ? 'cursor-pointer border-amber-800/35 bg-amber-100 hover:scale-110 hover:border-rose-500 hover:bg-rose-100'
-                    : 'border-amber-800/25 bg-amber-100/75'
+                isMyChair
+                  ? 'cursor-pointer border-emerald-500 bg-emerald-200 ring-2 ring-emerald-300/70 hover:scale-105 hover:bg-emerald-300/80'
+                  : isOccupied
+                    ? 'border-amber-700/40 bg-amber-200/85'
+                    : isInviteToSit
+                      ? 'cursor-pointer border-emerald-500/80 bg-emerald-100 ring-2 ring-emerald-300/60 hover:scale-115 hover:border-emerald-600 hover:bg-emerald-200'
+                      : canClickChair
+                        ? 'cursor-pointer border-amber-800/35 bg-amber-100 hover:scale-110 hover:border-rose-500 hover:bg-rose-100'
+                        : 'border-amber-800/25 bg-amber-100/75'
               }`}
             >
               <span className="block h-full w-full rounded-full border-2 border-white/60" />
@@ -979,13 +1054,95 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 </div>
               )
             ) : (
-              <div className="flex flex-col items-center">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-rose-200 bg-gradient-to-b from-rose-400 to-rose-600 text-lg shadow-md sm:h-12 sm:w-12 sm:text-xl">
-                  ⚡
-                </div>
-                <span className="mt-1 hidden rounded-full bg-stone-900/65 px-2 py-0.5 text-[9px] font-black tracking-wider text-amber-100 sm:inline-block">
-                  {maxPlayers} SEATS
+              <div
+                className="pointer-events-auto flex flex-col items-center gap-1"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {isCurrentHost ? (
+                  <button
+                    type="button"
+                    disabled={!canStartGame || hostStarting}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (canStartGame && !hostStarting) {
+                        onStartGame?.();
+                      }
+                    }}
+                    title={
+                      hostStarting
+                        ? '入座中，即將開始...'
+                        : canStartGame
+                          ? '點擊開始遊戲！'
+                          : startBlockedReason ||
+                            `等待所有玩家坐上椅子準備（${resolvedReadyCount}/${resolvedTotalReady}）`
+                    }
+                    className={`relative flex h-12 w-12 flex-col items-center justify-center rounded-full border-2 text-white shadow-md transition sm:h-15 sm:w-15 ${
+                      hostStarting
+                        ? 'border-amber-200 bg-gradient-to-b from-amber-400 to-orange-500 shadow-amber-400/50'
+                        : canStartGame
+                          ? 'cursor-pointer border-emerald-100 bg-gradient-to-b from-emerald-400 via-emerald-500 to-teal-600 shadow-[0_0_20px_rgba(16,185,129,0.65)] ring-4 ring-emerald-300/60 hover:scale-105 hover:brightness-105 active:scale-95'
+                          : 'cursor-not-allowed border-stone-300/80 bg-gradient-to-b from-stone-400 to-stone-500 opacity-90 shadow-stone-700/20'
+                    }`}
+                  >
+                    {canStartGame && !hostStarting && (
+                      <span className="pointer-events-none absolute -inset-1 animate-ping rounded-full border-2 border-emerald-300/60" />
+                    )}
+                    {hostStarting ? (
+                      <Loader2 className="h-5 w-5 animate-spin sm:h-6 sm:w-6" />
+                    ) : canStartGame ? (
+                      <>
+                        <Play className="ml-0.5 h-4 w-4 fill-current sm:h-5 sm:w-5" />
+                        <span className="mt-0.5 text-[9px] font-black leading-none sm:text-[10px]">
+                          開始
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="h-3.5 w-3.5 opacity-90 sm:h-4 sm:w-4" />
+                        <span className="mt-0.5 text-[8px] font-black leading-none opacity-95 sm:text-[9px]">
+                          等待中
+                        </span>
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <div
+                    className={`flex h-11 w-11 flex-col items-center justify-center rounded-full border-2 text-white shadow-md transition sm:h-13 sm:w-13 ${
+                      allReadyDone
+                        ? 'border-emerald-100 bg-gradient-to-b from-emerald-400 to-teal-600 shadow-[0_0_16px_rgba(16,185,129,0.5)]'
+                        : 'border-stone-300/80 bg-gradient-to-b from-stone-400 to-stone-500 opacity-90'
+                    }`}
+                    title={
+                      allReadyDone
+                        ? '所有人已準備，等待房主按中央按鈕開始'
+                        : '點擊椅子坐下即可準備完成'
+                    }
+                  >
+                    {allReadyDone ? (
+                      <Check className="h-5 w-5 stroke-[3] sm:h-6 sm:w-6" />
+                    ) : (
+                      <span className="text-base leading-none sm:text-lg">
+                        ⚡
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <span
+                  className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[9px] font-black tracking-wide shadow-sm tabular-nums sm:text-[10px] ${
+                    allReadyDone
+                      ? 'bg-emerald-700/95 text-emerald-50 ring-1 ring-emerald-200/70'
+                      : 'bg-stone-900/75 text-amber-100'
+                  }`}
+                >
+                  已準備 {resolvedReadyCount}/{resolvedTotalReady}
                 </span>
+
+                {startBlockedReason && !hostStarting && (
+                  <span className="whitespace-nowrap rounded-full border border-amber-200/80 bg-amber-500/95 px-2 py-0.5 text-[8px] font-black text-white shadow-sm sm:text-[9px]">
+                    {startBlockedReason}
+                  </span>
+                )}
               </div>
             )}
           </div>
