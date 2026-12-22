@@ -150,6 +150,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const [wardrobeNotice, setWardrobeNotice] = useState('');
+  const [settingsNotice, setSettingsNotice] = useState('');
   const [lockClockTick, setLockClockTick] = useState(0);
   const [loadingPlaylistId, setLoadingPlaylistId] = useState<string | null>(null);
   const [playlistProgress, setPlaylistProgress] = useState<{
@@ -159,7 +160,116 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [customVersion, setCustomVersion] = useState(0);
   const [hostStarting, setHostStarting] = useState(false);
   const wardrobeNoticeTimerRef = useRef<number | null>(null);
+  const settingsNoticeTimerRef = useRef<number | null>(null);
+  const prevSettingsRef = useRef<Record<string, unknown> | null>(null);
   const wardrobeAcquiringRef = useRef(false);
+
+  // Watch synced room.meta.settings and notify all lobby players whenever the host modifies settings
+  const settingsSignature = JSON.stringify(room.meta.settings || {});
+  useEffect(() => {
+    const cur = (room.meta.settings || {}) as Record<string, unknown>;
+    if (prevSettingsRef.current === null) {
+      prevSettingsRef.current = { ...cur };
+      return;
+    }
+    const prev = prevSettingsRef.current;
+    prevSettingsRef.current = { ...cur };
+
+    if (room.meta.status !== 'waiting') return;
+
+    const changes: string[] = [];
+    if (isMusicQuiz) {
+      const prevMode = (prev.mode as string) || 'playlist';
+      const curMode = (cur.mode as string) || 'playlist';
+      if (prevMode !== curMode) {
+        changes.push(
+          `模式改為「${curMode === 'versus' ? '互相出題' : '題庫出題'}」`
+        );
+      }
+
+      const playlistChanged =
+        prev.playlistId !== cur.playlistId ||
+        prev.playlistName !== cur.playlistName;
+      if (playlistChanged) {
+        const label =
+          (cur.playlistName as string) ||
+          (cur.playlistId === CUSTOM_PLAYLIST_ID ? '自訂歌單' : String(cur.playlistId || ''));
+        changes.push(`歌單改為「${label}」`);
+      } else if (
+        prev.playlistVersion !== cur.playlistVersion &&
+        cur.playlistId === CUSTOM_PLAYLIST_ID
+      ) {
+        changes.push(`已更新自訂歌單（${Number(cur.totalAvailable || 0)} 首）`);
+      }
+
+      if (prev.roundCount !== cur.roundCount && cur.roundCount != null) {
+        changes.push(`猜歌曲數改為 ${String(cur.roundCount)} 首`);
+      }
+      if (prev.timeLimitSec !== cur.timeLimitSec && cur.timeLimitSec != null) {
+        changes.push(`作答時間改為 ${String(cur.timeLimitSec)} 秒`);
+      }
+      if (
+        prev.pickTimeLimitSec !== cur.pickTimeLimitSec &&
+        cur.pickTimeLimitSec != null
+      ) {
+        changes.push(`挑歌時間改為 ${String(cur.pickTimeLimitSec)} 秒`);
+      }
+      if (prev.targetScore !== cur.targetScore && cur.targetScore != null) {
+        changes.push(
+          `目標分數改為 ${Number(cur.targetScore).toLocaleString()} 分`
+        );
+      }
+    } else {
+      const bankChanged =
+        prev.bankId !== cur.bankId || prev.bankName !== cur.bankName;
+      if (bankChanged) {
+        const label =
+          (cur.bankName as string) ||
+          (cur.bankId === CUSTOM_BANK_ID ? '自訂題庫' : String(cur.bankId || ''));
+        changes.push(`題庫改為「${label}」`);
+      } else if (
+        prev.customVersion !== cur.customVersion &&
+        cur.bankId === CUSTOM_BANK_ID
+      ) {
+        changes.push(`已更新自訂題庫（${Number(cur.totalAvailable || 0)} 題）`);
+      }
+
+      if (
+        prev.questionCount !== cur.questionCount &&
+        cur.questionCount != null
+      ) {
+        changes.push(`總題數改為 ${String(cur.questionCount)} 題`);
+      }
+      if (prev.timeLimitSec !== cur.timeLimitSec && cur.timeLimitSec != null) {
+        changes.push(`作答時間改為 ${String(cur.timeLimitSec)} 秒`);
+      }
+    }
+
+    if (changes.length === 0) return;
+
+    const msg = `⚙️ 房主已修改設定：${changes.join('、')}`;
+    const showTimer = window.setTimeout(() => {
+      setSettingsNotice(msg);
+      if (settingsNoticeTimerRef.current) {
+        window.clearTimeout(settingsNoticeTimerRef.current);
+      }
+      settingsNoticeTimerRef.current = window.setTimeout(() => {
+        setSettingsNotice('');
+      }, 4800);
+    }, 0);
+
+    return () => {
+      window.clearTimeout(showTimer);
+    };
+  }, [settingsSignature, room.meta.settings, room.meta.status, isMusicQuiz]);
+
+  useEffect(() => {
+    return () => {
+      if (settingsNoticeTimerRef.current) {
+        window.clearTimeout(settingsNoticeTimerRef.current);
+      }
+    };
+  }, []);
 
   const WARDROBE_LOCK_TTL_MS = 45_000;
   const wardrobeLock = room.meta.wardrobeLock || null;
@@ -1044,11 +1154,32 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           />
         )}
 
-        {wardrobeNotice && (
-          <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-center text-xs font-extrabold text-amber-900 shadow-sm">
-            {wardrobeNotice}
-          </div>
-        )}
+        <AnimatePresence>
+          {wardrobeNotice && (
+            <motion.div
+              key="wardrobe-notice"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2 }}
+              className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-center text-xs font-extrabold text-amber-900 shadow-sm"
+            >
+              {wardrobeNotice}
+            </motion.div>
+          )}
+          {settingsNotice && (
+            <motion.div
+              key={settingsNotice}
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.22 }}
+              className="rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-center text-xs font-extrabold text-indigo-900 shadow-sm"
+            >
+              {settingsNotice}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Arcade Machine Game Settings Modal */}

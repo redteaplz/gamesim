@@ -44,6 +44,7 @@ interface QuickQuizViewProps {
   hideStage?: boolean;
   topBarTarget?: HTMLElement | null;
   onRemainingSecChange?: (sec: number | undefined) => void;
+  onRegisterNextAction?: (fn: (() => void) | null) => void;
 }
 
 const OPTION_STYLES = [
@@ -82,6 +83,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   hideStage = false,
   topBarTarget = null,
   onRemainingSecChange,
+  onRegisterNextAction,
 }) => {
   const isHost = room.meta.hostId === currentUserId;
   const gameState = room.state as unknown as QuizGameState | null;
@@ -337,6 +339,16 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       state: nextState,
     });
   };
+
+  const handleNextRef = useRef(handleNext);
+  useEffect(() => {
+    handleNextRef.current = handleNext;
+  });
+  useEffect(() => {
+    if (!onRegisterNextAction) return;
+    onRegisterNextAction(() => void handleNextRef.current());
+    return () => onRegisterNextAction(null);
+  }, [onRegisterNextAction]);
 
   // Single atomic multi-path write for replay (always fresh random order & subset)
   const handleReplay = async () => {
@@ -903,32 +915,34 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
           )}
 
           {/* Host Controls */}
-          <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-            {isHost && !isReveal && (
-              <button
-                onClick={() => void handleReveal()}
-                className="rounded-xl border border-stone-200 bg-white px-3 py-1 text-[11px] font-bold text-stone-700 transition hover:bg-stone-50"
-              >
-                提前揭曉答案
-              </button>
-            )}
-            {isHost && isReveal && (
-              <button
-                onClick={() => void handleNext()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 px-4 py-2 text-xs font-extrabold text-white shadow-md shadow-rose-200 transition hover:brightness-105 active:scale-95"
-              >
-                {gameState.roundIndex + 1 >= gameState.totalRounds
-                  ? '查看最終排名'
-                  : '下一題'}
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            )}
-            {!isHost && isReveal && (
-              <span className="text-xs font-semibold text-stone-400">
-                等待房主切換下一題...
-              </span>
-            )}
-          </div>
+          {((isHost && !isReveal) || (!hideStage && isReveal)) && (
+            <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+              {isHost && !isReveal && (
+                <button
+                  onClick={() => void handleReveal()}
+                  className="rounded-xl border border-stone-200 bg-white px-3 py-1 text-[11px] font-bold text-stone-700 transition hover:bg-stone-50"
+                >
+                  提前揭曉答案
+                </button>
+              )}
+              {!hideStage && isHost && isReveal && (
+                <button
+                  onClick={() => void handleNext()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 px-4 py-2 text-xs font-extrabold text-white shadow-md shadow-rose-200 transition hover:brightness-105 active:scale-95"
+                >
+                  {gameState.roundIndex + 1 >= gameState.totalRounds
+                    ? '查看最終排名'
+                    : '下一題'}
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              )}
+              {!hideStage && !isHost && isReveal && (
+                <span className="text-xs font-semibold text-stone-400">
+                  等待房主切換下一題...
+                </span>
+              )}
+            </div>
+          )}
         </motion.div>
       </AnimatePresence>
 

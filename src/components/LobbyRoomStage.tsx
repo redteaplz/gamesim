@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  ArrowRight,
   Bot,
   Check,
   Copy,
@@ -23,6 +24,7 @@ import {
   type RoomPropDef,
 } from '../platform/roomGeometry';
 import type {
+  CoffeeEffect,
   PlayerLobbyPose,
   PlayerState,
   RoomPropId,
@@ -83,6 +85,11 @@ interface LobbyRoomStageProps {
   tableTheme?: 'default' | 'turntable';
   isTurntableSpinning?: boolean;
   turntableArtworkUrl?: string | null;
+  // Integrated reveal next-round button on table
+  nextActionLabel?: string | null;
+  nextActionHighlight?: boolean;
+  nextWaitingText?: string | null;
+  onNextAction?: () => void;
 }
 
 interface LocalVisualState {
@@ -96,6 +103,10 @@ interface LocalVisualState {
   lastPoseTs: number;
   glowStartAt?: number;
   glowUntil?: number;
+  effectType?: CoffeeEffect | null;
+  effectStartAt?: number;
+  effectUntil?: number;
+  respawnForTs?: number;
 }
 
 const GREETINGS = ['嗨大家！', '空降報到！', '準備開玩！', '加入房間！', '哈囉～'];
@@ -154,6 +165,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   tableTheme = 'default',
   isTurntableSpinning = false,
   turntableArtworkUrl = null,
+  nextActionLabel = null,
+  nextActionHighlight = false,
+  nextWaitingText = null,
+  onNextAction,
 }) => {
   const isWaiting = stageMode === 'waiting';
   const isPlayingStage = !isWaiting;
@@ -293,8 +308,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               ? Math.min(1.8, Math.max(0.32, movedDist / speed))
               : 0.2;
           const nextArrivesAt = now + dur * 1000;
-          const triggeredCoffeeGlow =
+          const triggeredCoffee =
             p.pos?.pr === 'coffee' && poseTs !== existing.lastPoseTs;
+          const coffeeEffect: CoffeeEffect = p.pos?.ef || 'glow';
+
+          if (triggeredCoffee && p.id !== currentUserId) {
+            if (coffeeEffect === 'giant') sfx.marioGrow();
+            else if (coffeeEffect === 'dead') sfx.amongUsDeath();
+            else sfx.powerup();
+          }
 
           next[p.id] = {
             ...existing,
@@ -314,12 +336,27 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             moveDuration: dur,
             arrivesAt: nextArrivesAt,
             lastPoseTs: poseTs,
-            ...(triggeredCoffeeGlow
+            ...(triggeredCoffee
               ? {
-                  glowStartAt: nextArrivesAt - 60,
-                  glowUntil: nextArrivesAt + 5000,
+                  glowStartAt:
+                    coffeeEffect === 'glow' ? nextArrivesAt - 60 : undefined,
+                  glowUntil:
+                    coffeeEffect === 'glow' ? nextArrivesAt + 5000 : undefined,
+                  effectType: coffeeEffect,
+                  effectStartAt: nextArrivesAt - 60,
+                  effectUntil: nextArrivesAt + 5000,
+                  respawnForTs: coffeeEffect === 'dead' ? poseTs : undefined,
                 }
-              : {}),
+              : p.pos?.pr !== 'coffee'
+                ? {
+                    glowStartAt: undefined,
+                    glowUntil: undefined,
+                    effectType: null,
+                    effectStartAt: undefined,
+                    effectUntil: undefined,
+                    respawnForTs: undefined,
+                  }
+                : {}),
           };
         } else {
           next[p.id] = existing;
@@ -329,21 +366,48 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       return next;
     });
     setClockNow(now);
-  }, [isWaiting, poseSignature, chairs, hostId, hostStarting, sortedPlayers]);
+  }, [isWaiting, poseSignature, chairs, hostId, hostStarting, sortedPlayers, currentUserId]);
 
-  // Lightweight local animation clock (only updates while someone is walking, dropping, or glowing)
+  // Lightweight local animation clock (updates while walking, dropping, or under timed effects, and triggers 5s death respawn)
   useEffect(() => {
     if (!isWaiting) return;
     const hasActiveTransition = Object.values(visuals).some(
       (v) =>
         clockNow < v.arrivesAt + 120 ||
         (v.greeting && clockNow - v.droppedAt < 2700) ||
-        (v.glowUntil !== undefined && clockNow < v.glowUntil + 120)
+        (v.glowUntil !== undefined && clockNow < v.glowUntil + 120) ||
+        (v.effectUntil !== undefined && clockNow < v.effectUntil + 220)
     );
     if (!hasActiveTransition) return;
 
     const timer = window.setInterval(() => {
-      setClockNow(Date.now());
+      const now = Date.now();
+      setClockNow(now);
+      setVisuals((prev) => {
+        let changed = false;
+        const next: Record<string, LocalVisualState> = { ...prev };
+        for (const [id, v] of Object.entries(prev)) {
+          if (
+            v.effectType === 'dead' &&
+            v.effectUntil !== undefined &&
+            now >= v.effectUntil
+          ) {
+            changed = true;
+            sfx.dropIn();
+            next[id] = {
+              ...v,
+              droppedAt: now,
+              arrivesAt: now + 780,
+              greeting: '🔄 復活歸隊！',
+              effectType: null,
+              effectStartAt: undefined,
+              effectUntil: undefined,
+              respawnForTs: undefined,
+            };
+          }
+        }
+        return changed ? next : prev;
+      });
     }, 180);
     return () => window.clearInterval(timer);
   }, [isWaiting, visuals, clockNow]);
@@ -389,6 +453,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     Boolean(currentPlayer) &&
     !isCurrentHost &&
     Boolean(currentPlayer?.ready);
+  const myVisual = visuals[currentUserId];
+  const isCurrentDead =
+    isWaiting &&
+    myVisual?.effectType === 'dead' &&
+    myVisual.effectUntil !== undefined &&
+    clockNow < myVisual.effectUntil;
 
   const nonHostList = sortedPlayers.filter((p) => p.id !== hostId);
   const resolvedTotalReady = totalReadyTarget ?? nonHostList.length;
@@ -406,7 +476,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   };
 
   const moveSelfToFloor = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!isWaiting || hostStarting || !onMovePose) return;
+    if (!isWaiting || hostStarting || isCurrentDead || !onMovePose) return;
     if (!stageRef.current) return;
     const rect = stageRef.current.getBoundingClientRect();
     const rawX = ((e.clientX - rect.left) / rect.width) * 100;
@@ -421,6 +491,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       c: null,
       pr: null,
       em: null,
+      ef: null,
       t: now,
     };
     // Bypass walk throttle when standing up from a chair so ready cancellation is instant
@@ -434,7 +505,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
   const sitSelfOnChair = (chair: ChairDef, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!isWaiting || hostStarting) return;
+    if (!isWaiting || hostStarting || isCurrentDead) return;
     const isMyChair = currentPlayer?.pos?.c === chair.id;
     if (occupiedChairIds.has(chair.id) && !isMyChair) return;
     if (onChairClick) {
@@ -451,6 +522,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       c: chair.id,
       pr: null,
       em: null,
+      ef: null,
       t: now,
     });
   };
@@ -462,15 +534,31 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       onArcadeClick?.(prop);
       return;
     }
+    if (isCurrentDead) return;
     if (prop.id === 'wardrobe') {
       onWardrobeClick?.(prop);
       return;
     }
     if (!onMovePose) return;
+
+    let ef: CoffeeEffect | null = null;
+    let em = pickEmote(prop);
     if (prop.id === 'jukebox') {
       sfx.dance();
     } else if (prop.id === 'coffee') {
-      sfx.powerup();
+      const roll = Math.random();
+      if (roll < 0.05) {
+        ef = 'giant';
+        em = '🍄 變超大啦！！';
+        sfx.marioGrow();
+      } else if (roll < 0.1) {
+        ef = 'dead';
+        em = '💀 喝太濃倒地...';
+        sfx.amongUsDeath();
+      } else {
+        ef = 'glow';
+        sfx.powerup();
+      }
     } else {
       sfx.click();
     }
@@ -480,10 +568,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       y: prop.standY,
       c: null,
       pr: prop.id,
-      em: pickEmote(prop),
+      em,
+      ef,
       t: now,
     };
-    if (isCurrentSeated || isCurrentReadyNonHost) {
+    if (isCurrentSeated || isCurrentReadyNonHost || prop.id === 'coffee') {
       lastMoveSentAtRef.current = now;
       onMovePose(pose);
       return;
@@ -792,7 +881,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         : prop.id === 'jukebox'
                           ? '點擊前往點唱機跟著音樂熱舞！'
                           : prop.id === 'coffee'
-                            ? '點擊前往咖啡吧發光 5 秒！'
+                            ? '點擊前往咖啡吧碰運氣（發光／神秘彩蛋！）'
                             : `點擊前往「${prop.label}」互動`
                   }
                   style={{ left: `${prop.x}%`, top: `${prop.y}%`, zIndex: 12 }}
@@ -1228,14 +1317,32 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     </div>
                   </div>
 
-                  {/* Compact Bottom Status Pill */}
-                  <div className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/25 bg-stone-900/90 px-2.5 py-0.5 text-[9px] font-black tracking-wide text-amber-100 shadow-md tabular-nums sm:text-[10px]">
-                    {stageMode === 'picking'
-                      ? `🎤 挑歌中${remainingSec !== undefined ? `・${remainingSec}s` : ''}`
-                      : stageMode === 'reveal'
-                        ? '🎵 正解揭曉'
-                        : `${answeredPlayerIds.length}/${totalGuessers ?? players.length} 猜中`}
-                  </div>
+                  {/* Compact Bottom Status Pill / Host Next Button on Turntable */}
+                  {stageMode === 'reveal' && isCurrentHost && nextActionLabel && onNextAction ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onNextAction();
+                      }}
+                      className={`pointer-events-auto absolute -bottom-4 left-1/2 inline-flex -translate-x-1/2 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-white px-3 py-1 text-[10px] font-black text-white shadow-lg transition hover:scale-105 active:scale-95 sm:-bottom-4.5 sm:px-3.5 sm:py-1 sm:text-xs ${
+                        nextActionHighlight
+                          ? 'bg-gradient-to-r from-amber-500 to-rose-500 shadow-amber-400/50 ring-2 ring-amber-200/80'
+                          : 'bg-gradient-to-r from-violet-600 to-fuchsia-600 shadow-violet-400/50 ring-2 ring-violet-200/80'
+                      }`}
+                    >
+                      <span>{nextActionLabel}</span>
+                      <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                    </button>
+                  ) : (
+                    <div className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/25 bg-stone-900/90 px-2.5 py-0.5 text-[9px] font-black tracking-wide text-amber-100 shadow-md tabular-nums sm:text-[10px]">
+                      {stageMode === 'picking'
+                        ? `🎤 挑歌中${remainingSec !== undefined ? `・${remainingSec}s` : ''}`
+                        : stageMode === 'reveal'
+                          ? nextWaitingText || '🎵 正解揭曉'
+                          : `${answeredPlayerIds.length}/${totalGuessers ?? players.length} 猜中`}
+                    </div>
+                  )}
                 </motion.div>
               ) : stageMode === 'picking' ? (
                 <motion.div
@@ -1262,11 +1369,32 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.65 }}
                   transition={{ type: 'spring', stiffness: 340, damping: 22 }}
-                  className="flex flex-col items-center"
+                  className="flex flex-col items-center gap-1.5"
                 >
-                  <div className="rounded-xl border-2 border-emerald-200 bg-emerald-600 px-3 py-1 text-xs font-black text-white shadow-md sm:text-sm">
+                  <div className="rounded-xl border-2 border-emerald-200 bg-emerald-600 px-3 py-0.5 text-xs font-black text-white shadow-md sm:text-sm">
                     正解 {correctOptionLabel || ''}
                   </div>
+                  {isCurrentHost && nextActionLabel && onNextAction ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onNextAction();
+                      }}
+                      className={`pointer-events-auto inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-white px-3 py-1 text-[10px] font-black text-white shadow-lg transition hover:scale-105 active:scale-95 sm:px-3.5 sm:text-xs ${
+                        nextActionHighlight
+                          ? 'bg-gradient-to-r from-amber-500 to-rose-500 shadow-amber-400/50 ring-2 ring-amber-200/80'
+                          : 'bg-gradient-to-r from-rose-500 to-amber-500 shadow-rose-400/50 ring-2 ring-rose-200/80'
+                      }`}
+                    >
+                      <span>{nextActionLabel}</span>
+                      <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                    </button>
+                  ) : nextWaitingText ? (
+                    <span className="whitespace-nowrap rounded-full bg-stone-900/75 px-2 py-0.5 text-[9px] font-bold text-amber-100 shadow-sm sm:text-[10px]">
+                      {nextWaitingText}
+                    </span>
+                  ) : null}
                 </motion.div>
               ) : (
                 <motion.div
@@ -1432,6 +1560,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             let isInteracting = false;
             let isDropping = false;
             let isGlowing = false;
+            let isGiant = false;
+            let isDead = false;
+            let deadRemainSec = 0;
+            let droppedAtKey = 0;
             let activeProp: RoomPropId | null = null;
             let facing: 'left' | 'right' = 'right';
             let bubbleText: string | undefined;
@@ -1451,6 +1583,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               posY = vis.y;
               moveDur = vis.moveDuration;
               facing = vis.facing;
+              droppedAtKey = vis.droppedAt;
 
               const sinceDrop = clockNow - vis.droppedAt;
               isDropping = sinceDrop < 850;
@@ -1466,13 +1599,39 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               isSitting = arrived && hasChair;
               isInteracting = arrived && Boolean(propId);
               activeProp = isInteracting ? propId : null;
+
+              const effectActive =
+                vis.effectStartAt !== undefined &&
+                vis.effectUntil !== undefined &&
+                clockNow >= vis.effectStartAt &&
+                clockNow < vis.effectUntil;
+              isGiant = effectActive && vis.effectType === 'giant';
+              isDead = effectActive && vis.effectType === 'dead';
+              if (isDead && vis.effectUntil !== undefined) {
+                deadRemainSec = Math.max(
+                  1,
+                  Math.ceil((vis.effectUntil - clockNow) / 1000)
+                );
+              }
               isGlowing =
                 vis.glowStartAt !== undefined &&
                 vis.glowUntil !== undefined &&
                 clockNow >= vis.glowStartAt &&
-                clockNow < vis.glowUntil;
+                clockNow < vis.glowUntil &&
+                !isGiant &&
+                !isDead;
 
-              if (player.pos?.em && arrived) {
+              const expiredCoffeeEasterEgg =
+                (player.pos?.ef === 'dead' && !isDead) ||
+                (player.pos?.ef === 'giant' &&
+                  vis.effectUntil !== undefined &&
+                  clockNow >= vis.effectUntil);
+
+              if (isDead) {
+                bubbleText = `💀 復活 ${deadRemainSec}s`;
+              } else if (vis.greeting === '🔄 復活歸隊！' && sinceDrop < 2600) {
+                bubbleText = vis.greeting;
+              } else if (player.pos?.em && arrived && !expiredCoffeeEasterEgg) {
                 bubbleText = player.pos.em;
               } else if (vis.greeting && sinceDrop < 2600) {
                 bubbleText = vis.greeting;
@@ -1480,7 +1639,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             }
 
             const isDancing =
-              isWaiting && isInteracting && activeProp === 'jukebox';
+              isWaiting &&
+              isInteracting &&
+              activeProp === 'jukebox' &&
+              !isDead;
 
             const isPicker = Boolean(pickerId && player.id === pickerId);
             const hasAnswered = answeredSet.has(player.id);
@@ -1499,7 +1661,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             const showReadyBadge =
               isWaiting && !isHost && player.ready && isSitting;
 
-            const z = 40 + Math.round(posY);
+            const z = 40 + Math.round(posY) + (isGiant ? 20 : 0);
             const compactBody = maxPlayers > 12;
 
             return (
@@ -1531,9 +1693,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       : { scale: 1, opacity: 0.3 }
                   }
                   animate={
-                    isDancing
-                      ? { scale: [1, 0.8, 1.05, 0.85, 1], opacity: 0.3 }
-                      : { scale: 1, opacity: 0.3 }
+                    isGiant
+                      ? { scale: 1.75, opacity: 0.36 }
+                      : isDead
+                        ? { scale: 1.15, opacity: 0.22 }
+                        : isDancing
+                          ? { scale: [1, 0.8, 1.05, 0.85, 1], opacity: 0.3 }
+                          : { scale: 1, opacity: 0.3 }
                   }
                   transition={
                     isDancing
@@ -1545,9 +1711,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                   className="absolute bottom-4 left-1/2 h-2.5 w-8 -translate-x-1/2 rounded-full bg-stone-900 blur-[1.5px] sm:w-9"
                 />
 
-                {/* Dual Landing Impact Dust Rings on Drop-In */}
+                {/* Dual Landing Impact Dust Rings on Drop-In / Respawn */}
                 {isWaiting && isDropping && (
-                  <>
+                  <React.Fragment key={`dust-${droppedAtKey}`}>
                     <motion.div
                       initial={{ scale: 0.2, opacity: 0 }}
                       animate={{ scale: [0.2, 1.9, 2.4], opacity: [0, 0.85, 0] }}
@@ -1560,11 +1726,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       transition={{ duration: 0.45, delay: 0.38, ease: 'easeOut' }}
                       className="absolute bottom-4 left-1/2 h-3 w-7 -translate-x-1/2 rounded-full bg-amber-300/45 blur-[2px]"
                     />
-                  </>
+                  </React.Fragment>
                 )}
 
                 {/* Dramatic Drop-From-Ceiling + Squash-and-Stretch Wrapper */}
                 <motion.div
+                  key={`drop-${droppedAtKey}`}
                   initial={
                     isWaiting
                       ? { y: -380, scaleX: 0.8, scaleY: 1.24 }
@@ -1767,7 +1934,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     </>
                   )}
 
-                  {/* 5-Second Coffee Bar Golden Glow Aura & Sparkles */}
+                  {/* 5-Second Coffee Bar Effects: Glow (90%), Mario Giant (5%), Among Us Death (5%) */}
                   {isGlowing && (
                     <>
                       <motion.div
@@ -1830,79 +1997,192 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     </>
                   )}
 
-                  {/* Cute Among Us-style Character Body with Headwear & Jukebox Dance */}
+                  {isGiant && (
+                    <>
+                      <motion.div
+                        animate={{
+                          scale: [1.05, 1.65, 1.15],
+                          opacity: [0.45, 0.85, 0.45],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 0.9,
+                          ease: 'easeInOut',
+                        }}
+                        className="pointer-events-none absolute -inset-5 rounded-full bg-radial from-amber-200/85 via-rose-300/45 to-transparent blur-md"
+                      />
+                      <motion.span
+                        animate={{
+                          y: [-8, -28, -36],
+                          x: [-14, -22, -26],
+                          opacity: [0, 1, 0],
+                          scale: [0.7, 1.25, 0.8],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 1.15,
+                          ease: 'easeOut',
+                        }}
+                        className="pointer-events-none absolute -left-3 -top-2 text-sm"
+                      >
+                        🍄
+                      </motion.span>
+                      <motion.span
+                        animate={{
+                          y: [-6, -26, -34],
+                          x: [14, 22, 26],
+                          opacity: [0, 1, 0],
+                          scale: [0.7, 1.25, 0.8],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 1.1,
+                          delay: 0.35,
+                          ease: 'easeOut',
+                        }}
+                        className="pointer-events-none absolute -right-3 -top-2 text-sm"
+                      >
+                        ⭐
+                      </motion.span>
+                    </>
+                  )}
+
+                  {isDead && (
+                    <>
+                      <motion.span
+                        animate={{
+                          y: [0, -14, -24],
+                          x: [-2, 4, -2],
+                          opacity: [0.95, 0.75, 0],
+                          scale: [0.75, 1.05, 0.9],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 1.6,
+                          ease: 'easeOut',
+                        }}
+                        className="pointer-events-none absolute -top-3 text-sm opacity-90 drop-shadow-xs"
+                      >
+                        👻
+                      </motion.span>
+                      <motion.span
+                        animate={{
+                          rotate: [0, 360],
+                          scale: [0.85, 1.15, 0.85],
+                        }}
+                        transition={{
+                          repeat: Infinity,
+                          duration: 1.4,
+                          ease: 'linear',
+                        }}
+                        className="pointer-events-none absolute -right-3 top-0 text-[11px]"
+                      >
+                        💫
+                      </motion.span>
+                    </>
+                  )}
+
+                  {/* Cute Among Us-style Character Body with Headwear, Jukebox Dance, Giant Grow & Death */}
                   <motion.div
-                    key={`${player.color || ''}-${player.hat || ''}-${stageMode}-${hasAnswered ? 'a' : 'w'}-${isCorrectReveal ? 'c' : isWrongReveal ? 'x' : 'n'}-${isInteracting ? activeProp : 'none'}`}
+                    key={`${player.color || ''}-${player.hat || ''}-${stageMode}-${hasAnswered ? 'a' : 'w'}-${isCorrectReveal ? 'c' : isWrongReveal ? 'x' : 'n'}-${isInteracting ? activeProp : 'none'}-${isGiant ? 'giant' : isDead ? 'dead' : 'norm'}`}
+                    style={{ transformOrigin: 'bottom center' }}
                     initial={
-                      stageMode === 'question' && hasAnswered
-                        ? { scale: 1.2, y: -8 }
-                        : { scale: 1 }
+                      isGiant
+                        ? { scale: 1, y: 0 }
+                        : isDead
+                          ? { scaleX: 1.32, scaleY: 0.58, rotate: -14 }
+                          : stageMode === 'question' && hasAnswered
+                            ? { scale: 1.2, y: -8 }
+                            : { scale: 1 }
                     }
                     animate={
-                      isCorrectReveal
+                      isGiant
                         ? {
-                            scale: [1, 1.12, 1],
-                            y: [0, -13, 0, -7, 0],
-                            rotate: [0, -6, 6, 0],
+                            scale: [1, 1.28, 1.06, 1.54, 1.34, 1.78],
+                            y: [0, -6, 0, -9, -2, 0],
+                            rotate: 0,
                           }
-                        : isWrongReveal
+                        : isDead
                           ? {
-                              x: [0, -7, 7, -6, 6, -3, 3, 0],
-                              rotate: [0, -16, 16, -12, 10, -12],
-                              y: [0, 2, 0, 3, 2],
+                              scaleX: [1.32, 0.94, 1.06, 1],
+                              scaleY: [0.58, 1.08, 0.96, 1],
+                              rotate: [ -14, 6, -3, 0 ],
+                              y: 0,
                             }
-                          : isDancing
+                          : isCorrectReveal
                             ? {
-                                y: [0, -9, -1, -7, 0],
-                                rotate: [-14, 14, -12, 12, -14],
-                                scaleX: [1, 1.09, 0.93, 1.07, 1],
-                                scaleY: [1, 0.92, 1.08, 0.94, 1],
+                                scale: [1, 1.12, 1],
+                                y: [0, -13, 0, -7, 0],
+                                rotate: [0, -6, 6, 0],
                               }
-                            : isInteracting && activeProp === 'arcade'
-                              ? { rotate: [-4, 4, -4], y: [0, -3, 0] }
-                              : isInteracting
-                                ? { y: [0, -2.5, 0], rotate: [0, -3, 0] }
-                                : isWalking
-                                  ? { rotate: [-5, 5, -5], y: [0, -3, 0] }
-                                  : isSitting
-                                    ? { rotate: 0, y: [0, -1, 0] }
-                                    : { rotate: 0, y: [0, -1.5, 0] }
+                            : isWrongReveal
+                              ? {
+                                  x: [0, -7, 7, -6, 6, -3, 3, 0],
+                                  rotate: [0, -16, 16, -12, 10, -12],
+                                  y: [0, 2, 0, 3, 2],
+                                }
+                              : isDancing
+                                ? {
+                                    y: [0, -9, -1, -7, 0],
+                                    rotate: [-14, 14, -12, 12, -14],
+                                    scaleX: [1, 1.09, 0.93, 1.07, 1],
+                                    scaleY: [1, 0.92, 1.08, 0.94, 1],
+                                  }
+                                : isInteracting && activeProp === 'arcade'
+                                  ? { rotate: [-4, 4, -4], y: [0, -3, 0] }
+                                  : isInteracting
+                                    ? { y: [0, -2.5, 0], rotate: [0, -3, 0] }
+                                    : isWalking
+                                      ? { rotate: [-5, 5, -5], y: [0, -3, 0] }
+                                      : isSitting
+                                        ? { rotate: 0, y: [0, -1, 0] }
+                                        : { rotate: 0, y: [0, -1.5, 0] }
                     }
                     transition={
-                      isCorrectReveal
-                        ? { duration: 0.75, ease: 'easeOut' }
-                        : isWrongReveal
-                          ? { duration: 0.65, ease: 'easeInOut' }
-                          : isDancing
-                            ? {
-                                repeat: Infinity,
-                                duration: 0.72,
-                                ease: 'easeInOut',
-                              }
-                            : isInteracting
-                              ? {
-                                  repeat: Infinity,
-                                  duration: activeProp === 'arcade' ? 0.35 : 0.65,
-                                  ease: 'easeInOut',
-                                }
-                              : isWalking
+                      isGiant
+                        ? {
+                            duration: 0.95,
+                            times: [0, 0.2, 0.36, 0.58, 0.78, 1],
+                            ease: 'easeInOut',
+                          }
+                        : isDead
+                          ? { duration: 0.48, ease: 'easeOut' }
+                          : isCorrectReveal
+                            ? { duration: 0.75, ease: 'easeOut' }
+                            : isWrongReveal
+                              ? { duration: 0.65, ease: 'easeInOut' }
+                              : isDancing
                                 ? {
                                     repeat: Infinity,
-                                    duration: 0.34,
+                                    duration: 0.72,
                                     ease: 'easeInOut',
                                   }
-                                : {
-                                    repeat: Infinity,
-                                    duration: 2.2,
-                                    ease: 'easeInOut',
-                                  }
+                                : isInteracting
+                                  ? {
+                                      repeat: Infinity,
+                                      duration: activeProp === 'arcade' ? 0.35 : 0.65,
+                                      ease: 'easeInOut',
+                                    }
+                                  : isWalking
+                                    ? {
+                                        repeat: Infinity,
+                                        duration: 0.34,
+                                        ease: 'easeInOut',
+                                      }
+                                    : {
+                                        repeat: Infinity,
+                                        duration: 2.2,
+                                        ease: 'easeInOut',
+                                      }
                     }
                     className={`relative flex flex-col items-center transition-[filter] duration-300 ${
                       isWrongReveal
                         ? 'saturate-50 brightness-95'
                         : isGlowing
                           ? 'brightness-125 drop-shadow-[0_0_12px_rgba(250,204,21,0.95)]'
-                          : ''
+                          : isGiant
+                            ? 'brightness-110 drop-shadow-[0_0_14px_rgba(251,146,60,0.8)]'
+                            : ''
                     }`}
                   >
                     <CrewmateBody
@@ -1913,13 +2193,16 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       sitting={isSitting}
                       compact={compactBody}
                       dancing={isDancing}
+                      dead={isDead}
                       size="stage"
                     />
                   </motion.div>
 
                   {/* Nameplate (Host Crown sits cleanly inside nameplate so hats never collide!) */}
                   <div
-                    className={`mt-0.5 flex items-center gap-1 rounded-full px-1.5 py-0.5 font-black shadow-sm ${
+                    className={`flex items-center gap-1 rounded-full px-1.5 py-0.5 font-black shadow-sm transition-[margin] duration-300 ${
+                      isGiant ? 'mt-1.5' : 'mt-0.5'
+                    } ${
                       compactBody
                         ? 'text-[9px] sm:text-[10px]'
                         : 'text-[10px] sm:text-[11px]'

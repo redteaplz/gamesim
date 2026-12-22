@@ -71,6 +71,7 @@ interface MusicQuizViewProps {
   topBarTarget?: HTMLElement | null;
   onTurntableSpinningChange?: (spinning: boolean) => void;
   onRemainingSecChange?: (sec: number | undefined) => void;
+  onRegisterNextAction?: (fn: (() => void) | null) => void;
 }
 
 const BOT_WRONG_GUESSES = [
@@ -104,6 +105,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   topBarTarget = null,
   onTurntableSpinningChange,
   onRemainingSecChange,
+  onRegisterNextAction,
 }) => {
   const isHost = room.meta.hostId === currentUserId;
   const gameState = room.state as unknown as MusicGameState | null;
@@ -889,6 +891,16 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       state: nextState,
     });
   };
+
+  const handleNextRef = useRef(handleNext);
+  useEffect(() => {
+    handleNextRef.current = handleNext;
+  });
+  useEffect(() => {
+    if (!onRegisterNextAction) return;
+    onRegisterNextAction(() => void handleNextRef.current());
+    return () => onRegisterNextAction(null);
+  }, [onRegisterNextAction]);
 
   const handleReplay = async () => {
     if (!isHost) return;
@@ -1981,34 +1993,36 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-2">
-                {isHost ? (
-                  <button
-                    type="button"
-                    onClick={() => void handleNext()}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-extrabold text-white shadow-md transition hover:brightness-105 active:scale-95 sm:text-sm ${
-                      hasTargetWinner
-                        ? 'bg-gradient-to-r from-amber-500 to-rose-500 shadow-amber-200'
-                        : 'bg-gradient-to-r from-violet-500 to-fuchsia-500 shadow-violet-200'
-                    }`}
-                  >
-                    {isVersus
-                      ? hasTargetWinner
-                        ? `🏆 已達 ${formatScore(targetScore)} 分！查看最終排名`
-                        : `下一輪（換 ${nextPickerPlayer?.name || '下一位'} 出題）`
-                      : gameState.roundIndex + 1 >= gameState.totalRounds
-                        ? '查看最終排名'
-                        : '下一首歌'}
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
-                ) : (
-                  <span className="text-xs font-semibold text-stone-400">
-                    {hasTargetWinner
-                      ? '🏆 已有玩家達標！等待房主進入頒獎台...'
-                      : '等待房主切換下一輪...'}
-                  </span>
-                )}
-              </div>
+              {!hideStage && (
+                <div className="flex items-center justify-end gap-2">
+                  {isHost ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleNext()}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-extrabold text-white shadow-md transition hover:brightness-105 active:scale-95 sm:text-sm ${
+                        hasTargetWinner
+                          ? 'bg-gradient-to-r from-amber-500 to-rose-500 shadow-amber-200'
+                          : 'bg-gradient-to-r from-violet-500 to-fuchsia-500 shadow-violet-200'
+                      }`}
+                    >
+                      {isVersus
+                        ? hasTargetWinner
+                          ? `🏆 已達 ${formatScore(targetScore)} 分！查看最終排名`
+                          : `下一輪（換 ${nextPickerPlayer?.name || '下一位'} 出題）`
+                        : gameState.roundIndex + 1 >= gameState.totalRounds
+                          ? '查看最終排名'
+                          : '下一首歌'}
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <span className="text-xs font-semibold text-stone-400">
+                      {hasTargetWinner
+                        ? '🏆 已有玩家達標！等待房主進入頒獎台...'
+                        : '等待房主切換下一輪...'}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </motion.div>

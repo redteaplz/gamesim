@@ -4,12 +4,15 @@ export type RoomStatus = 'waiting' | 'playing' | 'finished';
 
 export type RoomPropId = 'wardrobe' | 'arcade' | 'coffee' | 'jukebox';
 
+export type CoffeeEffect = 'glow' | 'giant' | 'dead';
+
 export interface PlayerLobbyPose {
   x: number;
   y: number;
   c?: number | null; // synced chair index
   pr?: RoomPropId | null; // synced interactive prop id
   em?: string | null; // synced interaction emote
+  ef?: CoffeeEffect | null; // synced coffee bar easter egg effect
   t: number; // timestamp
 }
 
