@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowRight,
@@ -66,6 +67,10 @@ interface MusicQuizViewProps {
   tracks: MusicTrack[] | null;
   adapter: RoomAdapter;
   onBackToLobby: () => void;
+  hideStage?: boolean;
+  topBarTarget?: HTMLElement | null;
+  onTurntableSpinningChange?: (spinning: boolean) => void;
+  onRemainingSecChange?: (sec: number | undefined) => void;
 }
 
 const BOT_WRONG_GUESSES = [
@@ -95,6 +100,10 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   tracks,
   adapter,
   onBackToLobby,
+  hideStage = false,
+  topBarTarget = null,
+  onTurntableSpinningChange,
+  onRemainingSecChange,
 }) => {
   const isHost = room.meta.hostId === currentUserId;
   const gameState = room.state as unknown as MusicGameState | null;
@@ -246,6 +255,22 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     0,
     Math.min(100, (remainingMs / timeLimitMs) * 100)
   );
+
+  useEffect(() => {
+    if (!onTurntableSpinningChange) return;
+    onTurntableSpinningChange(
+      gameState?.phase === 'question' && isAudioPlaying
+    );
+  }, [onTurntableSpinningChange, gameState?.phase, isAudioPlaying]);
+
+  useEffect(() => {
+    if (!onRemainingSecChange) return;
+    onRemainingSecChange(
+      gameState?.phase === 'question' || gameState?.phase === 'picking'
+        ? remainingSec
+        : undefined
+    );
+  }, [onRemainingSecChange, gameState?.phase, remainingSec]);
 
   // Reset per-round local state
   useEffect(() => {
@@ -1219,54 +1244,73 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   // ===================== PICKING VIEW (VERSUS MODE) =====================
   if (gameState.phase === 'picking') {
+    const pickingTopBar = (
+      <motion.div
+        initial={{ opacity: 0, y: -8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25 }}
+        className="overflow-hidden rounded-2xl border border-stone-200/80 bg-white/90 shadow-sm backdrop-blur"
+      >
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4 sm:py-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <span className="rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-black text-violet-700 sm:px-2.5 sm:text-xs">
+              🎤 第 {gameState.roundIndex + 1} 輪・互相出題
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-black text-amber-800 sm:text-xs">
+              <Target className="h-3 w-3" /> 目標 {formatScore(targetScore)} 分
+            </span>
+          </div>
+
+          <div
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-black tabular-nums sm:px-2.5 sm:text-sm ${
+              remainingSec <= 10
+                ? 'animate-pulse bg-rose-500 text-white'
+                : 'bg-stone-100 text-stone-800'
+            }`}
+          >
+            <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+            {remainingSec}s
+          </div>
+        </div>
+        <div className="h-1 w-full bg-stone-200/70">
+          <div
+            className="h-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all duration-100"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      </motion.div>
+    );
+
     return (
-      <div className="mx-auto w-full max-w-4xl space-y-2 pb-4 sm:space-y-3">
+      <div
+        className={
+          hideStage
+            ? 'space-y-2 pb-4 sm:space-y-3'
+            : 'mx-auto w-full max-w-4xl space-y-2 pb-4 sm:space-y-3'
+        }
+      >
         {hiddenAudio}
 
         {/* Top Bar */}
-        <div className="overflow-hidden rounded-2xl border border-stone-200/80 bg-white/90 shadow-sm backdrop-blur">
-          <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4 sm:py-2">
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <span className="rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-black text-violet-700 sm:px-2.5 sm:text-xs">
-                🎤 第 {gameState.roundIndex + 1} 輪・互相出題
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-black text-amber-800 sm:text-xs">
-                <Target className="h-3 w-3" /> 目標 {formatScore(targetScore)} 分
-              </span>
-            </div>
+        {topBarTarget
+          ? createPortal(pickingTopBar, topBarTarget)
+          : pickingTopBar}
 
-            <div
-              className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-black tabular-nums sm:px-2.5 sm:text-sm ${
-                remainingSec <= 10
-                  ? 'animate-pulse bg-rose-500 text-white'
-                  : 'bg-stone-100 text-stone-800'
-              }`}
-            >
-              <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-              {remainingSec}s
-            </div>
-          </div>
-          <div className="h-1 w-full bg-stone-200/70">
-            <div
-              className="h-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all duration-100"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Party Table Stage */}
-        <LobbyRoomStage
-          roomCode={room.meta.code}
-          players={players}
-          maxPlayers={room.meta.maxPlayers || Math.max(8, players.length)}
-          hostId={room.meta.hostId}
-          currentUserId={currentUserId}
-          stageMode="picking"
-          pickerId={pickerId}
-          remainingSec={remainingSec}
-          tableTheme="turntable"
-          isTurntableSpinning={false}
-        />
+        {/* Party Table Stage (skipped when hosted by persistent RoomStageShell) */}
+        {!hideStage && (
+          <LobbyRoomStage
+            roomCode={room.meta.code}
+            players={players}
+            maxPlayers={room.meta.maxPlayers || Math.max(8, players.length)}
+            hostId={room.meta.hostId}
+            currentUserId={currentUserId}
+            stageMode="picking"
+            pickerId={pickerId}
+            remainingSec={remainingSec}
+            tableTheme="turntable"
+            isTurntableSpinning={false}
+          />
+        )}
 
         {/* Picking Panel */}
         <div className="rounded-2xl border border-violet-200/80 bg-white/95 p-3.5 shadow-lg shadow-violet-100/40 sm:rounded-3xl sm:p-5">
@@ -1569,93 +1613,112 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     ? room.players?.[getNextPickerId(gameState.roundIndex)]
     : undefined;
 
+  const questionTopBar = (
+    <motion.div
+      initial={{ opacity: 0, y: -8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25 }}
+      className="overflow-hidden rounded-2xl border border-stone-200/80 bg-white/90 shadow-sm backdrop-blur"
+    >
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4 sm:py-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <span className="rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-black text-violet-700 sm:px-2.5 sm:text-xs">
+            {isVersus
+              ? `🎤 第 ${gameState.roundIndex + 1} 輪`
+              : `🎵 第 ${gameState.roundIndex + 1}/${gameState.totalRounds} 首`}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-bold text-stone-600 sm:text-xs">
+            <Users className="h-3 w-3" />
+            {solvedCount}/{totalGuessers} 猜中
+          </span>
+          {isVersus && (
+            <span className="hidden items-center gap-1 rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-black text-amber-800 sm:inline-flex">
+              <Target className="h-3 w-3" /> 目標 {formatScore(targetScore)}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMuted((m) => !m)}
+            title={muted ? '取消靜音' : '靜音'}
+            className="rounded-lg border border-stone-200 bg-stone-50 p-1 text-stone-600 transition hover:bg-stone-100"
+          >
+            {muted ? (
+              <VolumeX className="h-3.5 w-3.5 text-rose-500" />
+            ) : (
+              <Volume2 className="h-3.5 w-3.5 text-violet-600" />
+            )}
+          </button>
+          {!isReveal && (
+            <div
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-black tabular-nums transition sm:px-2.5 sm:text-sm ${
+                remainingSec <= 5
+                  ? 'animate-pulse bg-rose-500 text-white'
+                  : remainingSec <= 10
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-stone-100 text-stone-800'
+              }`}
+            >
+              <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+              {remainingSec}s
+            </div>
+          )}
+        </div>
+      </div>
+      {!isReveal && (
+        <div className="h-1 w-full bg-stone-200/70">
+          <div
+            className={`h-full transition-all duration-100 ${
+              remainingSec <= 5
+                ? 'bg-rose-500'
+                : remainingSec <= 10
+                  ? 'bg-amber-500'
+                  : 'bg-gradient-to-r from-violet-500 to-fuchsia-500'
+            }`}
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      )}
+    </motion.div>
+  );
+
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-2 pb-3 sm:space-y-3 sm:pb-5">
+    <div
+      className={
+        hideStage
+          ? 'space-y-2 pb-2 sm:space-y-3 sm:pb-4'
+          : 'mx-auto w-full max-w-4xl space-y-2 pb-3 sm:space-y-3 sm:pb-5'
+      }
+    >
       {hiddenAudio}
 
       {/* Slim Top Status Bar */}
-      <div className="overflow-hidden rounded-2xl border border-stone-200/80 bg-white/90 shadow-sm backdrop-blur">
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4 sm:py-2">
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <span className="rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-black text-violet-700 sm:px-2.5 sm:text-xs">
-              {isVersus
-                ? `🎤 第 ${gameState.roundIndex + 1} 輪`
-                : `🎵 第 ${gameState.roundIndex + 1}/${gameState.totalRounds} 首`}
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-bold text-stone-600 sm:text-xs">
-              <Users className="h-3 w-3" />
-              {solvedCount}/{totalGuessers} 猜中
-            </span>
-            {isVersus && (
-              <span className="hidden items-center gap-1 rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-black text-amber-800 sm:inline-flex">
-                <Target className="h-3 w-3" /> 目標 {formatScore(targetScore)}
-              </span>
-            )}
-          </div>
+      {topBarTarget
+        ? createPortal(questionTopBar, topBarTarget)
+        : questionTopBar}
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setMuted((m) => !m)}
-              title={muted ? '取消靜音' : '靜音'}
-              className="rounded-lg border border-stone-200 bg-stone-50 p-1 text-stone-600 transition hover:bg-stone-100"
-            >
-              {muted ? (
-                <VolumeX className="h-3.5 w-3.5 text-rose-500" />
-              ) : (
-                <Volume2 className="h-3.5 w-3.5 text-violet-600" />
-              )}
-            </button>
-            {!isReveal && (
-              <div
-                className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-black tabular-nums transition sm:px-2.5 sm:text-sm ${
-                  remainingSec <= 5
-                    ? 'animate-pulse bg-rose-500 text-white'
-                    : remainingSec <= 10
-                      ? 'bg-amber-100 text-amber-800'
-                      : 'bg-stone-100 text-stone-800'
-                }`}
-              >
-                <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-                {remainingSec}s
-              </div>
-            )}
-          </div>
-        </div>
-        {!isReveal && (
-          <div className="h-1 w-full bg-stone-200/70">
-            <div
-              className={`h-full transition-all duration-100 ${
-                remainingSec <= 5
-                  ? 'bg-rose-500'
-                  : remainingSec <= 10
-                    ? 'bg-amber-500'
-                    : 'bg-gradient-to-r from-violet-500 to-fuchsia-500'
-              }`}
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-        )}
-      </div>
-
-      {/* Prominent Party Table Stage */}
-      <LobbyRoomStage
-        roomCode={room.meta.code}
-        players={players}
-        maxPlayers={room.meta.maxPlayers || Math.max(8, players.length)}
-        hostId={room.meta.hostId}
-        currentUserId={currentUserId}
-        stageMode={isReveal ? 'reveal' : 'question'}
-        pickerId={pickerId}
-        totalGuessers={totalGuessers}
-        answeredPlayerIds={solvedPlayerIds}
-        roundResults={gameState.lastRoundResults}
-        remainingSec={remainingSec}
-        correctOptionLabel="🎵"
-        tableTheme="turntable"
-        isTurntableSpinning={isAudioPlaying}
-        turntableArtworkUrl={isReveal ? track.artworkUrl || null : null}
-      />
+      {/* Prominent Party Table Stage (skipped when hosted by persistent RoomStageShell) */}
+      {!hideStage && (
+        <LobbyRoomStage
+          roomCode={room.meta.code}
+          players={players}
+          maxPlayers={room.meta.maxPlayers || Math.max(8, players.length)}
+          hostId={room.meta.hostId}
+          currentUserId={currentUserId}
+          stageMode={isReveal ? 'reveal' : 'question'}
+          pickerId={pickerId}
+          totalGuessers={totalGuessers}
+          answeredPlayerIds={solvedPlayerIds}
+          roundResults={gameState.lastRoundResults}
+          remainingSec={remainingSec}
+          correctOptionLabel="🎵"
+          tableTheme="turntable"
+          isTurntableSpinning={isAudioPlaying}
+          turntableArtworkUrl={isReveal ? track.artworkUrl || null : null}
+        />
+      )}
 
       {/* Gartic-style Music Hint & Live Guess Panel */}
       <AnimatePresence mode="wait">

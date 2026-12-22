@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Database, Laptop } from 'lucide-react';
 import { LobbyView } from './components/LobbyView';
-import { WaitingRoomView } from './components/WaitingRoomView';
+import { RoomStageShell } from './components/RoomStageShell';
 import {
   DEFAULT_PLAYLIST_ID,
   loadPresetPlaylist,
   PRESET_PLAYLISTS,
 } from './games/music-quiz/itunesApi';
-import { MusicQuizView } from './games/music-quiz/MusicQuizView';
 import type { MusicQuizSettings, MusicTrack } from './games/music-quiz/types';
 import {
   buildBankQuestionIds,
@@ -15,7 +14,6 @@ import {
   DEFAULT_BANK_ID,
   getBankById,
 } from './games/quick-quiz/questionBanks';
-import { QuickQuizView } from './games/quick-quiz/QuickQuizView';
 import type { QuizQuestion, QuizSettings } from './games/quick-quiz/types';
 import { getRoomAdapter } from './platform/roomService';
 import type { RoomAdapter, RoomData } from './platform/types';
@@ -326,32 +324,17 @@ export function App() {
             onJoinRoom={handleJoinRoom}
             loading={loading}
           />
-        ) : room.meta.status === 'waiting' ? (
-          <WaitingRoomView
+        ) : (
+          <RoomStageShell
+            key={room.meta.code}
             room={room}
             currentUserId={currentUserId}
             customQuestions={customQuestions}
             musicTracks={musicTracks}
+            adapter={adapter}
             onCustomQuestionsLoaded={setCustomQuestions}
             onMusicTracksLoaded={setMusicTracks}
-            adapter={adapter}
             onLeave={handleLeaveRoom}
-          />
-        ) : room.meta.gameId === 'music-quiz' ? (
-          <MusicQuizView
-            room={room}
-            currentUserId={currentUserId}
-            tracks={musicTracks}
-            adapter={adapter}
-            onBackToLobby={() => void handleLeaveRoom()}
-          />
-        ) : (
-          <QuickQuizView
-            room={room}
-            currentUserId={currentUserId}
-            customQuestions={customQuestions}
-            adapter={adapter}
-            onBackToLobby={() => void handleLeaveRoom()}
           />
         )}
       </main>

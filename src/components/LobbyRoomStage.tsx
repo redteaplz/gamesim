@@ -508,40 +508,51 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
   return (
     <div className="space-y-2">
-      {isWaiting && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2 text-xs font-extrabold text-stone-700">
-            <span>🛋️ 休息室大廳</span>
-            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-black text-rose-700 tabular-nums">
-              {players.length} / {maxPlayers} 人
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500">
-              <MousePointerClick className="h-3 w-3 shrink-0 text-stone-400" />
-              {waitingHintText}
-            </span>
-            {canAddBot && onAddBot && players.length < maxPlayers && (
-              <button
-                type="button"
-                onClick={onAddBot}
-                className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1 text-xs font-bold text-stone-700 shadow-xs transition hover:border-rose-300 hover:bg-rose-50"
-              >
-                <Bot className="h-3.5 w-3.5 text-rose-500" /> 投放模擬玩家
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {isWaiting && (
+          <motion.div
+            key="waiting-stage-header"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-0.5">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-stone-700">
+                <span>🛋️ 休息室大廳</span>
+                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-black text-rose-700 tabular-nums">
+                  {players.length} / {maxPlayers} 人
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500">
+                  <MousePointerClick className="h-3 w-3 shrink-0 text-stone-400" />
+                  {waitingHintText}
+                </span>
+                {canAddBot && onAddBot && players.length < maxPlayers && (
+                  <button
+                    type="button"
+                    onClick={onAddBot}
+                    className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1 text-xs font-bold text-stone-700 shadow-xs transition hover:border-rose-300 hover:bg-rose-50"
+                  >
+                    <Bot className="h-3.5 w-3.5 text-rose-500" /> 投放模擬玩家
+                  </button>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {/* Interactive 2.5D Room Canvas — isolated stacking context so it NEVER covers modals */}
+      {/* Interactive 2.5D Room Canvas — isolated stacking context & smooth height transition */}
       <div
         ref={stageRef}
         onClick={moveSelfToFloor}
-        className={`relative isolate z-0 w-full overflow-hidden rounded-3xl border-2 border-stone-800/15 bg-[#f7efe6] shadow-lg shadow-stone-900/5 select-none ${
+        className={`relative isolate z-0 w-full overflow-hidden rounded-3xl border-2 border-stone-800/15 bg-[#f7efe6] shadow-lg shadow-stone-900/5 select-none transition-[height,min-height,max-height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isPlayingStage
             ? 'h-[46dvh] min-h-[300px] max-h-[420px] sm:h-[400px] sm:max-h-none'
-            : 'min-h-[370px] aspect-[4/3] cursor-pointer sm:min-h-[500px] sm:aspect-[16/10]'
+            : 'h-[54dvh] min-h-[370px] max-h-[560px] cursor-pointer sm:h-[540px] sm:max-h-none'
         }`}
         style={{
           backgroundImage:
@@ -551,7 +562,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       >
         {/* Top Back Wall with Left Space Viewport, Integrated Room Console, and Right Exit Door */}
         <div
-          className={`pointer-events-none absolute inset-x-0 top-0 border-b-4 border-[#d6c2ae] bg-gradient-to-b from-[#3b3348] via-[#4a405a] to-[#584c6b] ${
+          className={`pointer-events-none absolute inset-x-0 top-0 border-b-4 border-[#d6c2ae] bg-gradient-to-b from-[#3b3348] via-[#4a405a] to-[#584c6b] transition-[height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isPlayingStage ? 'h-[13.5%]' : 'h-[16.5%]'
           }`}
           style={{ zIndex: 2 }}
@@ -561,143 +572,182 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               <SpaceViewport side="left" />
             </div>
 
-            {isPlayingStage ? (
-              <div className="rounded-lg border border-amber-300/40 bg-stone-900/75 px-2.5 py-0.5 text-center shadow-sm backdrop-blur-xs">
-                <span className="font-mono text-[9px] font-black tracking-[0.2em] text-amber-300 sm:text-[11px]">
-                  {tableTheme === 'turntable'
-                    ? stageMode === 'picking'
-                      ? 'DJ PICKING'
-                      : stageMode === 'reveal'
-                        ? 'NOW REVEALING'
-                        : 'NOW PLAYING'
-                    : stageMode === 'reveal'
-                      ? 'ANSWER REVEAL'
-                      : 'LIVE TABLE'}
-                </span>
-              </div>
-            ) : (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="pointer-events-auto flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-amber-300/45 bg-stone-900/85 px-2 py-1 shadow-md backdrop-blur-xs sm:flex-row sm:gap-2.5 sm:px-3.5 sm:py-1.5"
-              >
-                {/* Room Code Copy Button */}
-                <button
-                  type="button"
-                  onClick={() => onCopyCode?.()}
-                  title="點擊複製房號"
-                  className="group flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-1.5 py-0.5 transition hover:bg-white/10 active:scale-95"
+            <AnimatePresence mode="wait" initial={false}>
+              {isPlayingStage ? (
+                <motion.div
+                  key={`wall-playing-${tableTheme}-${stageMode}`}
+                  initial={{ opacity: 0, y: -6, scale: 0.92 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.92 }}
+                  transition={{ duration: 0.22, ease: 'easeOut' }}
+                  className="rounded-lg border border-amber-300/40 bg-stone-900/75 px-2.5 py-0.5 text-center shadow-sm backdrop-blur-xs"
                 >
-                  {gameIcon && (
-                    <span className="hidden text-xs sm:inline" title={gameTitle}>
-                      {gameIcon}
-                    </span>
-                  )}
-                  <span className="font-mono text-[10px] font-black tracking-[0.16em] text-amber-300 sm:text-xs">
-                    ROOM {roomCode}
+                  <span className="font-mono text-[9px] font-black tracking-[0.2em] text-amber-300 sm:text-[11px]">
+                    {tableTheme === 'turntable'
+                      ? stageMode === 'picking'
+                        ? 'DJ PICKING'
+                        : stageMode === 'reveal'
+                          ? 'NOW REVEALING'
+                          : 'NOW PLAYING'
+                      : stageMode === 'reveal'
+                        ? 'ANSWER REVEAL'
+                        : 'LIVE TABLE'}
                   </span>
-                  {codeCopied ? (
-                    <Check className="h-3 w-3 text-emerald-400" />
-                  ) : (
-                    <Copy className="h-2.5 w-2.5 text-amber-200/70 transition group-hover:text-amber-200 sm:h-3 sm:w-3" />
-                  )}
-                </button>
-
-                <span className="hidden h-4 w-px bg-white/20 sm:inline-block" />
-
-                {/* Invite URL Share Controls */}
-                <div className="flex items-center gap-1">
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="wall-waiting-console"
+                  initial={{ opacity: 0, y: -6, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.9 }}
+                  transition={{ duration: 0.22, ease: 'easeOut' }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="pointer-events-auto flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-amber-300/45 bg-stone-900/85 px-2 py-1 shadow-md backdrop-blur-xs sm:flex-row sm:gap-2.5 sm:px-3.5 sm:py-1.5"
+                >
+                  {/* Room Code Copy Button */}
                   <button
                     type="button"
-                    onClick={() => onCopyInviteUrl?.()}
-                    title="複製遊戲邀請網址"
-                    className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2 py-0.5 text-[9px] font-black shadow-xs transition active:scale-95 sm:px-2.5 sm:py-1 sm:text-[11px] ${
-                      inviteCopied
-                        ? 'bg-emerald-500 text-white'
-                        : 'bg-gradient-to-r from-rose-500 to-amber-500 text-white hover:brightness-110'
-                    }`}
+                    onClick={() => onCopyCode?.()}
+                    title="點擊複製房號"
+                    className="group flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-1.5 py-0.5 transition hover:bg-white/10 active:scale-95"
                   >
-                    {inviteCopied ? (
-                      <>
-                        <Check className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
-                        <span>已複製</span>
-                      </>
+                    {gameIcon && (
+                      <span className="hidden text-xs sm:inline" title={gameTitle}>
+                        {gameIcon}
+                      </span>
+                    )}
+                    <span className="font-mono text-[10px] font-black tracking-[0.16em] text-amber-300 sm:text-xs">
+                      ROOM {roomCode}
+                    </span>
+                    {codeCopied ? (
+                      <Check className="h-3 w-3 text-emerald-400" />
                     ) : (
-                      <>
-                        <Link2 className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
-                        <span>複製網址</span>
-                      </>
+                      <Copy className="h-2.5 w-2.5 text-amber-200/70 transition group-hover:text-amber-200 sm:h-3 sm:w-3" />
                     )}
                   </button>
 
-                  {canNativeShare && onNativeShare && (
+                  <span className="hidden h-4 w-px bg-white/20 sm:inline-block" />
+
+                  {/* Invite URL Share Controls */}
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => onNativeShare()}
-                      title="系統分享連結"
-                      className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-white/10 p-1 text-amber-100 transition hover:bg-white/20 active:scale-95 sm:p-1.5"
+                      onClick={() => onCopyInviteUrl?.()}
+                      title="複製遊戲邀請網址"
+                      className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2 py-0.5 text-[9px] font-black shadow-xs transition active:scale-95 sm:px-2.5 sm:py-1 sm:text-[11px] ${
+                        inviteCopied
+                          ? 'bg-emerald-500 text-white'
+                          : 'bg-gradient-to-r from-rose-500 to-amber-500 text-white hover:brightness-110'
+                      }`}
                     >
-                      <Share2 className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                      {inviteCopied ? (
+                        <>
+                          <Check className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                          <span>已複製</span>
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                          <span>複製網址</span>
+                        </>
+                      )}
                     </button>
-                  )}
-                </div>
-              </div>
-            )}
 
-            {/* Right Wall Exit Door */}
-            <div className="flex h-full shrink-0 items-end justify-end">
-              {isWaiting ? (
-                <button
-                  type="button"
-                  disabled={hostStarting}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onLeaveClick?.();
-                  }}
-                  title="點擊離開大廳"
-                  aria-label="離開大廳"
-                  className="pointer-events-auto group relative flex flex-col items-center justify-end pb-[2px] transition disabled:cursor-default disabled:opacity-60"
-                >
-                  {/* Glowing EXIT Sign */}
-                  <span className="mb-0.5 rounded-[3px] border border-emerald-200/70 bg-emerald-600/95 px-1 py-[1px] font-mono text-[6px] font-black leading-none tracking-[0.14em] text-emerald-50 shadow-[0_0_8px_rgba(16,185,129,0.75)] transition group-hover:bg-rose-500 group-hover:border-rose-200 group-hover:shadow-[0_0_10px_rgba(244,63,94,0.8)] sm:px-1.5 sm:text-[7px]">
-                    EXIT
-                  </span>
-
-                  {/* Metallic Double-Panel Airlock Door */}
-                  <div className="relative flex h-10 w-9 items-stretch overflow-hidden rounded-t-lg border-2 border-b-0 border-[#9c92b0] bg-stone-950 shadow-[0_-1px_6px_rgba(0,0,0,0.45)] transition group-hover:border-rose-300 sm:h-14 sm:w-12 sm:rounded-t-xl md:h-16 md:w-14">
-                    {/* Dark Exterior Reveal on Hover */}
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-gradient-to-b from-stone-950 via-[#1b1427] to-[#2a1d3a] text-[10px] opacity-0 transition-opacity duration-200 group-hover:opacity-100 sm:text-xs">
-                      <span className="translate-y-0.5 font-black text-rose-200">
-                        ↗
-                      </span>
-                    </div>
-
-                    {/* Left Sliding Door Leaf */}
-                    <div className="relative flex w-1/2 flex-col items-center justify-between border-r border-stone-900/70 bg-gradient-to-b from-[#cfd6e3] via-[#a7b1c4] to-[#7d889d] py-1 transition-transform duration-200 ease-out group-hover:-translate-x-[30%] sm:py-1.5">
-                      <span className="h-2 w-2 rounded-full border border-stone-700/60 bg-gradient-to-b from-sky-200 to-indigo-900/80 shadow-inner sm:h-2.5 sm:w-2.5" />
-                      <span className="h-2.5 w-0.5 self-end rounded-full bg-amber-300 shadow-xs mr-[1.5px] sm:h-3.5" />
-                    </div>
-
-                    {/* Right Sliding Door Leaf */}
-                    <div className="relative flex w-1/2 flex-col items-center justify-between border-l border-white/25 bg-gradient-to-b from-[#c2cad8] via-[#9aa5b8] to-[#707b91] py-1 transition-transform duration-200 ease-out group-hover:translate-x-[30%] sm:py-1.5">
-                      <span className="h-2 w-2 rounded-full border border-stone-700/60 bg-gradient-to-b from-sky-200 to-indigo-900/80 shadow-inner sm:h-2.5 sm:w-2.5" />
-                      <span className="h-2.5 w-0.5 self-start rounded-full bg-amber-300 shadow-xs ml-[1.5px] sm:h-3.5" />
-                    </div>
+                    {canNativeShare && onNativeShare && (
+                      <button
+                        type="button"
+                        onClick={() => onNativeShare()}
+                        title="系統分享連結"
+                        className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-white/10 p-1 text-amber-100 transition hover:bg-white/20 active:scale-95 sm:p-1.5"
+                      >
+                        <Share2 className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                      </button>
+                    )}
                   </div>
-                </button>
-              ) : (
-                <div
-                  className="flex flex-col items-center justify-end pb-[2px] opacity-85"
-                  aria-hidden="true"
-                >
-                  <span className="mb-0.5 rounded-[3px] border border-stone-400/50 bg-stone-800/80 px-1 py-[1px] font-mono text-[6px] font-black leading-none tracking-[0.14em] text-stone-300 sm:px-1.5 sm:text-[7px]">
-                    LOCK
-                  </span>
-                  <div className="relative flex h-8 w-8 items-stretch overflow-hidden rounded-t-lg border-2 border-b-0 border-[#7b6e91] bg-stone-900 sm:h-11 sm:w-10">
-                    <div className="w-1/2 border-r border-stone-900/70 bg-gradient-to-b from-[#9aa5b8] to-[#687387]" />
-                    <div className="w-1/2 border-l border-white/15 bg-gradient-to-b from-[#8f9ab0] to-[#5e697d]" />
-                  </div>
-                </div>
+                </motion.div>
               )}
+            </AnimatePresence>
+
+            {/* Right Wall Exit Door (persistent element smoothly transitions EXIT <-> LOCK) */}
+            <div className="flex h-full shrink-0 items-end justify-end">
+              <button
+                type="button"
+                disabled={!isWaiting || hostStarting}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (isWaiting && !hostStarting) onLeaveClick?.();
+                }}
+                title={isWaiting ? '點擊離開大廳' : '遊戲進行中'}
+                aria-label={isWaiting ? '離開大廳' : '門已上鎖'}
+                className={`group relative flex flex-col items-center justify-end pb-[2px] transition duration-300 ${
+                  isWaiting
+                    ? 'pointer-events-auto cursor-pointer disabled:cursor-default disabled:opacity-60'
+                    : 'pointer-events-none opacity-85'
+                }`}
+              >
+                {/* Glowing EXIT / LOCK Sign */}
+                <span
+                  className={`mb-0.5 rounded-[3px] border px-1 py-[1px] font-mono text-[6px] font-black leading-none tracking-[0.14em] transition-all duration-300 sm:px-1.5 sm:text-[7px] ${
+                    isWaiting
+                      ? 'border-emerald-200/70 bg-emerald-600/95 text-emerald-50 shadow-[0_0_8px_rgba(16,185,129,0.75)] group-hover:border-rose-200 group-hover:bg-rose-500 group-hover:shadow-[0_0_10px_rgba(244,63,94,0.8)]'
+                      : 'border-stone-400/50 bg-stone-800/80 text-stone-300 shadow-none'
+                  }`}
+                >
+                  {isWaiting ? 'EXIT' : 'LOCK'}
+                </span>
+
+                {/* Metallic Double-Panel Airlock Door */}
+                <div
+                  className={`relative flex items-stretch overflow-hidden rounded-t-lg border-2 border-b-0 bg-stone-950 shadow-[0_-1px_6px_rgba(0,0,0,0.45)] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:rounded-t-xl ${
+                    isWaiting
+                      ? 'h-10 w-9 border-[#9c92b0] group-hover:border-rose-300 sm:h-14 sm:w-12 md:h-16 md:w-14'
+                      : 'h-8 w-8 border-[#7b6e91] sm:h-11 sm:w-10'
+                  }`}
+                >
+                  {/* Dark Exterior Reveal on Hover */}
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-gradient-to-b from-stone-950 via-[#1b1427] to-[#2a1d3a] text-[10px] opacity-0 transition-opacity duration-200 group-hover:opacity-100 sm:text-xs">
+                    <span className="translate-y-0.5 font-black text-rose-200">
+                      ↗
+                    </span>
+                  </div>
+
+                  {/* Left Sliding Door Leaf */}
+                  <div
+                    className={`relative flex w-1/2 flex-col items-center justify-between border-r border-stone-900/70 bg-gradient-to-b from-[#cfd6e3] via-[#a7b1c4] to-[#7d889d] py-1 transition-transform duration-200 ease-out sm:py-1.5 ${
+                      isWaiting ? 'group-hover:-translate-x-[30%]' : ''
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full border border-stone-700/60 bg-gradient-to-b from-sky-200 to-indigo-900/80 shadow-inner transition-opacity duration-300 sm:h-2.5 sm:w-2.5 ${
+                        isWaiting ? 'opacity-100' : 'opacity-40'
+                      }`}
+                    />
+                    <span
+                      className={`mr-[1.5px] h-2.5 w-0.5 self-end rounded-full shadow-xs transition-colors duration-300 sm:h-3.5 ${
+                        isWaiting ? 'bg-amber-300' : 'bg-rose-400/80'
+                      }`}
+                    />
+                  </div>
+
+                  {/* Right Sliding Door Leaf */}
+                  <div
+                    className={`relative flex w-1/2 flex-col items-center justify-between border-l border-white/25 bg-gradient-to-b from-[#c2cad8] via-[#9aa5b8] to-[#707b91] py-1 transition-transform duration-200 ease-out sm:py-1.5 ${
+                      isWaiting ? 'group-hover:translate-x-[30%]' : ''
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full border border-stone-700/60 bg-gradient-to-b from-sky-200 to-indigo-900/80 shadow-inner transition-opacity duration-300 sm:h-2.5 sm:w-2.5 ${
+                        isWaiting ? 'opacity-100' : 'opacity-40'
+                      }`}
+                    />
+                    <span
+                      className={`ml-[1.5px] h-2.5 w-0.5 self-start rounded-full shadow-xs transition-colors duration-300 sm:h-3.5 ${
+                        isWaiting ? 'bg-amber-300' : 'bg-rose-400/80'
+                      }`}
+                    />
+                  </div>
+                </div>
+              </button>
             </div>
           </div>
           <div className="absolute inset-x-0 bottom-0 h-1 bg-[#ead9c8]" />
@@ -710,41 +760,44 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         />
 
         {/* Interactive Waiting Room Props */}
-        {isWaiting &&
-          ROOM_PROPS.map((prop) => {
-            const isActive = activePropIds.has(prop.id);
-            const isWardrobeBusyByOther =
-              prop.id === 'wardrobe' &&
-              Boolean(
-                wardrobeLockOwner && wardrobeLockOwner.id !== currentUserId
-              );
-            const disableProp = hostStarting;
-            return (
-              <button
-                key={prop.id}
-                type="button"
-                disabled={disableProp}
-                onClick={(e) => interactSelfWithProp(prop, e)}
-                title={
-                  prop.id === 'wardrobe'
-                    ? isWardrobeBusyByOther
-                      ? `${wardrobeLockOwner?.name} 正在使用衣櫥`
-                      : '點擊開啟衣櫥更換顏色與頭飾'
-                    : prop.id === 'arcade'
-                      ? currentUserId === hostId
-                        ? '點擊開啟遊戲設定（房主可調整）'
-                        : '點擊觀看遊戲設定'
-                      : prop.id === 'jukebox'
-                        ? '點擊前往點唱機跟著音樂熱舞！'
-                        : prop.id === 'coffee'
-                          ? '點擊前往咖啡吧發光 5 秒！'
-                          : `點擊前往「${prop.label}」互動`
-                }
-                style={{ left: `${prop.x}%`, top: `${prop.y}%`, zIndex: 12 }}
-                className={`group absolute -translate-x-1/2 -translate-y-1/2 transition hover:scale-105 disabled:cursor-default ${
-                  isActive ? 'scale-105' : ''
-                }`}
-              >
+        <AnimatePresence>
+          {isWaiting &&
+            ROOM_PROPS.map((prop) => {
+              const isActive = activePropIds.has(prop.id);
+              const isWardrobeBusyByOther =
+                prop.id === 'wardrobe' &&
+                Boolean(
+                  wardrobeLockOwner && wardrobeLockOwner.id !== currentUserId
+                );
+              const disableProp = hostStarting;
+              return (
+                <motion.button
+                  key={prop.id}
+                  type="button"
+                  disabled={disableProp}
+                  initial={{ opacity: 0, scale: 0.78 }}
+                  animate={{ opacity: 1, scale: isActive ? 1.05 : 1 }}
+                  exit={{ opacity: 0, scale: 0.68 }}
+                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  onClick={(e) => interactSelfWithProp(prop, e)}
+                  title={
+                    prop.id === 'wardrobe'
+                      ? isWardrobeBusyByOther
+                        ? `${wardrobeLockOwner?.name} 正在使用衣櫥`
+                        : '點擊開啟衣櫥更換顏色與頭飾'
+                      : prop.id === 'arcade'
+                        ? currentUserId === hostId
+                          ? '點擊開啟遊戲設定（房主可調整）'
+                          : '點擊觀看遊戲設定'
+                        : prop.id === 'jukebox'
+                          ? '點擊前往點唱機跟著音樂熱舞！'
+                          : prop.id === 'coffee'
+                            ? '點擊前往咖啡吧發光 5 秒！'
+                            : `點擊前往「${prop.label}」互動`
+                  }
+                  style={{ left: `${prop.x}%`, top: `${prop.y}%`, zIndex: 12 }}
+                  className="group absolute -translate-x-1/2 -translate-y-1/2 transition-transform hover:scale-105 disabled:cursor-default"
+                >
                 {prop.id === 'wardrobe' && (
                   <div className="relative flex flex-col items-center">
                     {isWardrobeBusyByOther && (
@@ -929,9 +982,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     </span>
                   </div>
                 )}
-              </button>
-            );
-          })}
+                </motion.button>
+              );
+            })}
+        </AnimatePresence>
 
         {/* Click-to-move Floor Ping */}
         <AnimatePresence>
@@ -980,7 +1034,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 top: `${chair.y}%`,
                 zIndex: 14,
               }}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-xs transition ${chairSizeClass} ${
+              className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-xs transition-[left,top,width,height,background-color,border-color,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${chairSizeClass} ${
                 isMyChair
                   ? 'cursor-pointer border-emerald-500 bg-emerald-200 ring-2 ring-emerald-300/70 hover:scale-105 hover:bg-emerald-300/80'
                   : isOccupied
@@ -999,7 +1053,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
         {/* Central Table Ground Shadow (z=16) */}
         <div
-          className={`pointer-events-none absolute left-1/2 top-[57.5%] -translate-x-1/2 -translate-y-1/2 rounded-[999px] bg-stone-900/15 blur-md ${
+          className={`pointer-events-none absolute left-1/2 top-[57.5%] -translate-x-1/2 -translate-y-1/2 rounded-[999px] bg-stone-900/15 blur-md transition-[width,height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isPlayingStage ? 'h-[32%] w-[41%]' : 'h-[29%] w-[40%]'
           }`}
           style={{ zIndex: 16 }}
@@ -1007,18 +1061,26 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
         {/* Central Large Party Table (z=18, ALWAYS below characters & nameplates) */}
         <div
-          className={`pointer-events-none absolute left-1/2 top-[54.5%] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-[999px] border-4 border-[#9a6b43] bg-gradient-to-b from-[#d8a472] via-[#c78d58] to-[#b57a45] shadow-lg ${
+          className={`pointer-events-none absolute left-1/2 top-[54.5%] flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-[999px] border-4 border-[#9a6b43] bg-gradient-to-b from-[#d8a472] via-[#c78d58] to-[#b57a45] shadow-lg transition-[width,height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isPlayingStage ? 'h-[33%] w-[41%]' : 'h-[29%] w-[39%]'
           }`}
           style={{ zIndex: 18 }}
         >
           <div className="flex h-[82%] w-[88%] items-center justify-center rounded-[999px] border border-amber-100/40 bg-gradient-to-b from-[#e0b282]/55 to-transparent">
-            {isPlayingStage ? (
-              tableTheme === 'turntable' ? (
-                /* ========== DJ VINYL TURNTABLE CENTERPIECE ========== */
-                <div className="relative flex items-center justify-center">
-                  {/* Floating Music Notes when Spinning */}
-                  {isTurntableSpinning && (
+            <AnimatePresence mode="wait" initial={false}>
+              {isPlayingStage ? (
+                tableTheme === 'turntable' ? (
+                  /* ========== DJ VINYL TURNTABLE CENTERPIECE ========== */
+                  <motion.div
+                    key="center-turntable"
+                    initial={{ opacity: 0, scale: 0.48, rotate: -48 }}
+                    animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                    exit={{ opacity: 0, scale: 0.6, rotate: 24 }}
+                    transition={{ type: 'spring', stiffness: 260, damping: 20 }}
+                    className="relative flex items-center justify-center"
+                  >
+                    {/* Floating Music Notes when Spinning */}
+                    {isTurntableSpinning && (
                     <>
                       <motion.span
                         animate={{
@@ -1174,9 +1236,16 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         ? '🎵 正解揭曉'
                         : `${answeredPlayerIds.length}/${totalGuessers ?? players.length} 猜中`}
                   </div>
-                </div>
+                </motion.div>
               ) : stageMode === 'picking' ? (
-                <div className="flex flex-col items-center">
+                <motion.div
+                  key="center-picking"
+                  initial={{ opacity: 0, scale: 0.6 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.65 }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+                  className="flex flex-col items-center"
+                >
                   <div className="rounded-xl border-2 border-violet-200 bg-violet-600 px-3 py-1 text-xs font-black text-white shadow-md sm:text-sm">
                     🎤 挑歌出題中
                   </div>
@@ -1185,15 +1254,29 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       剩餘 {remainingSec}s
                     </span>
                   )}
-                </div>
+                </motion.div>
               ) : stageMode === 'reveal' ? (
-                <div className="flex flex-col items-center">
+                <motion.div
+                  key="center-reveal"
+                  initial={{ opacity: 0, scale: 0.55 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.65 }}
+                  transition={{ type: 'spring', stiffness: 340, damping: 22 }}
+                  className="flex flex-col items-center"
+                >
                   <div className="rounded-xl border-2 border-emerald-200 bg-emerald-600 px-3 py-1 text-xs font-black text-white shadow-md sm:text-sm">
                     正解 {correctOptionLabel || ''}
                   </div>
-                </div>
+                </motion.div>
               ) : (
-                <div className="flex flex-col items-center">
+                <motion.div
+                  key="center-question"
+                  initial={{ opacity: 0, scale: 0.5 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.6 }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+                  className="flex flex-col items-center"
+                >
                   <div
                     className={`flex h-10 w-10 items-center justify-center rounded-full border-2 text-xs font-black tabular-nums shadow-md sm:h-12 sm:w-12 sm:text-sm ${
                       (remainingSec ?? 30) <= 5
@@ -1206,10 +1289,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                   <span className="mt-1 rounded-full bg-stone-900/70 px-2 py-0.5 text-[9px] font-bold text-amber-100 tabular-nums sm:text-[10px]">
                     {answeredPlayerIds.length}/{totalGuessers ?? players.length} 已答
                   </span>
-                </div>
+                </motion.div>
               )
             ) : (
-              <div
+              <motion.div
+                key="center-waiting"
+                initial={{ opacity: 0, scale: 0.65 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.52, rotate: -18 }}
+                transition={{ duration: 0.22, ease: 'easeOut' }}
                 className="pointer-events-auto flex flex-col items-center gap-1"
                 onClick={(e) => e.stopPropagation()}
               >
@@ -1298,19 +1386,36 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     {startBlockedReason}
                   </span>
                 )}
-              </div>
+              </motion.div>
             )}
+            </AnimatePresence>
           </div>
-          {!isPlayingStage && (
-            <>
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs opacity-80 sm:left-5 sm:text-sm">
+          <AnimatePresence>
+            {!isPlayingStage && (
+              <motion.span
+                key="snack-cup"
+                initial={{ opacity: 0, scale: 0.7 }}
+                animate={{ opacity: 0.85, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.5 }}
+                transition={{ duration: 0.25 }}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs sm:left-5 sm:text-sm"
+              >
                 🥤
-              </span>
-              <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs opacity-80 sm:right-5 sm:text-sm">
+              </motion.span>
+            )}
+            {!isPlayingStage && (
+              <motion.span
+                key="snack-popcorn"
+                initial={{ opacity: 0, scale: 0.7 }}
+                animate={{ opacity: 0.85, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.5 }}
+                transition={{ duration: 0.25 }}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs sm:right-5 sm:text-sm"
+              >
                 🍿
-              </span>
-            </>
-          )}
+              </motion.span>
+            )}
+          </AnimatePresence>
         </div>
 
         {/* Animated Characters (z = 40 + y, synced positions & identical seating order across all clients) */}
@@ -1321,7 +1426,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
             let posX = 50;
             let posY = 50;
-            let moveDur = 0.4;
+            let moveDur = 0.55;
             let isWalking = false;
             let isSitting = false;
             let isInteracting = false;
@@ -1336,6 +1441,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               const chair = chairs[seatId % chairs.length];
               posX = chair.x;
               posY = chair.y - 2;
+              moveDur = 0.55;
               isSitting = true;
               facing = chair.x < 50 ? 'right' : 'left';
             } else {

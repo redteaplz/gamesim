@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowRight,
@@ -40,6 +41,9 @@ interface QuickQuizViewProps {
   customQuestions: QuizQuestion[] | null;
   adapter: RoomAdapter;
   onBackToLobby: () => void;
+  hideStage?: boolean;
+  topBarTarget?: HTMLElement | null;
+  onRemainingSecChange?: (sec: number | undefined) => void;
 }
 
 const OPTION_STYLES = [
@@ -75,6 +79,9 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   customQuestions,
   adapter,
   onBackToLobby,
+  hideStage = false,
+  topBarTarget = null,
+  onRemainingSecChange,
 }) => {
   const isHost = room.meta.hostId === currentUserId;
   const gameState = room.state as unknown as QuizGameState | null;
@@ -136,6 +143,13 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     0,
     Math.min(100, (remainingMs / timeLimitMs) * 100)
   );
+
+  useEffect(() => {
+    if (!onRemainingSecChange) return;
+    onRemainingSecChange(
+      gameState?.phase === 'question' ? remainingSec : undefined
+    );
+  }, [onRemainingSecChange, gameState?.phase, remainingSec]);
 
   // Reset revealing lock on new round
   useEffect(() => {
@@ -642,73 +656,90 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     OPTION_STYLES[gameState.lastCorrectIndex ?? activeQuestion.correctIndex]
       ?.label || '';
 
-  return (
-    <div className="mx-auto w-full max-w-4xl space-y-2 pb-3 sm:space-y-3 sm:pb-5">
-      {/* Slim Top Status Bar with Integrated Countdown Bar */}
-      <div className="overflow-hidden rounded-2xl border border-stone-200/80 bg-white/90 shadow-sm backdrop-blur">
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4 sm:py-2">
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <span className="rounded-lg bg-rose-100 px-2 py-0.5 text-[11px] font-black text-rose-700 sm:px-2.5 sm:text-xs">
-              第 {gameState.roundIndex + 1}/{gameState.totalRounds} 題
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-bold text-stone-600 sm:text-xs">
-              <Users className="h-3 w-3" />
-              {answeredCount}/{players.length} 已答
-            </span>
-          </div>
+  const topBarNode = (
+    <motion.div
+      initial={{ opacity: 0, y: -8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.25 }}
+      className="overflow-hidden rounded-2xl border border-stone-200/80 bg-white/90 shadow-sm backdrop-blur"
+    >
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4 sm:py-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <span className="rounded-lg bg-rose-100 px-2 py-0.5 text-[11px] font-black text-rose-700 sm:px-2.5 sm:text-xs">
+            第 {gameState.roundIndex + 1}/{gameState.totalRounds} 題
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-bold text-stone-600 sm:text-xs">
+            <Users className="h-3 w-3" />
+            {answeredCount}/{players.length} 已答
+          </span>
+        </div>
 
-          <div className="flex items-center gap-2">
-            {!isReveal && (
-              <div
-                className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-black tabular-nums transition sm:px-2.5 sm:text-sm ${
-                  remainingSec <= 5
-                    ? 'animate-pulse bg-rose-500 text-white'
-                    : remainingSec <= 10
-                      ? 'bg-amber-100 text-amber-800'
-                      : 'bg-stone-100 text-stone-800'
-                }`}
-              >
-                <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-                {remainingSec}s
-              </div>
-            )}
-            <div className="hidden items-center gap-1 text-xs font-bold text-stone-500 sm:inline-flex">
-              房號
-              <span className="rounded-lg bg-stone-900 px-2 py-0.5 font-mono text-white">
-                {room.meta.code}
-              </span>
+        <div className="flex items-center gap-2">
+          {!isReveal && (
+            <div
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-black tabular-nums transition sm:px-2.5 sm:text-sm ${
+                remainingSec <= 5
+                  ? 'animate-pulse bg-rose-500 text-white'
+                  : remainingSec <= 10
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-stone-100 text-stone-800'
+              }`}
+            >
+              <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+              {remainingSec}s
             </div>
+          )}
+          <div className="hidden items-center gap-1 text-xs font-bold text-stone-500 sm:inline-flex">
+            房號
+            <span className="rounded-lg bg-stone-900 px-2 py-0.5 font-mono text-white">
+              {room.meta.code}
+            </span>
           </div>
         </div>
-        {!isReveal && (
-          <div className="h-1 w-full bg-stone-200/70">
-            <div
-              className={`h-full transition-all duration-100 ${
-                remainingSec <= 5
-                  ? 'bg-rose-500'
-                  : remainingSec <= 10
-                    ? 'bg-amber-500'
-                    : 'bg-gradient-to-r from-rose-500 to-amber-500'
-              }`}
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-        )}
       </div>
+      {!isReveal && (
+        <div className="h-1 w-full bg-stone-200/70">
+          <div
+            className={`h-full transition-all duration-100 ${
+              remainingSec <= 5
+                ? 'bg-rose-500'
+                : remainingSec <= 10
+                  ? 'bg-amber-500'
+                  : 'bg-gradient-to-r from-rose-500 to-amber-500'
+            }`}
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      )}
+    </motion.div>
+  );
 
-      {/* Prominent Party Table Stage */}
-      <LobbyRoomStage
-        roomCode={room.meta.code}
-        players={players}
-        maxPlayers={room.meta.maxPlayers || Math.max(8, players.length)}
-        hostId={room.meta.hostId}
-        currentUserId={currentUserId}
-        stageMode={isReveal ? 'reveal' : 'question'}
-        answeredPlayerIds={answeredPlayerIds}
-        roundResults={gameState.lastRoundResults}
-        remainingSec={remainingSec}
-        correctOptionLabel={correctOptionLabel}
-      />
+  return (
+    <div
+      className={
+        hideStage
+          ? 'space-y-2 pb-2 sm:space-y-3 sm:pb-4'
+          : 'mx-auto w-full max-w-4xl space-y-2 pb-3 sm:space-y-3 sm:pb-5'
+      }
+    >
+      {/* Slim Top Status Bar with Integrated Countdown Bar */}
+      {topBarTarget ? createPortal(topBarNode, topBarTarget) : topBarNode}
+
+      {/* Prominent Party Table Stage (skipped when hosted by persistent RoomStageShell) */}
+      {!hideStage && (
+        <LobbyRoomStage
+          roomCode={room.meta.code}
+          players={players}
+          maxPlayers={room.meta.maxPlayers || Math.max(8, players.length)}
+          hostId={room.meta.hostId}
+          currentUserId={currentUserId}
+          stageMode={isReveal ? 'reveal' : 'question'}
+          answeredPlayerIds={answeredPlayerIds}
+          roundResults={gameState.lastRoundResults}
+          remainingSec={remainingSec}
+          correctOptionLabel={correctOptionLabel}
+        />
+      )}
 
       {/* Compact Question & 2x2 Options Card */}
       <AnimatePresence mode="wait">
