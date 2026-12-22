@@ -64,9 +64,10 @@ export function getSuitColor(
     const found = SUIT_COLOR_OPTIONS.find((c) => c.id === colorId);
     if (found) return found;
   }
+  const safeSeed = typeof fallbackSeed === 'string' ? fallbackSeed : '';
   let hash = 0;
-  for (let i = 0; i < fallbackSeed.length; i++) {
-    hash = (hash * 31 + fallbackSeed.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < safeSeed.length; i++) {
+    hash = (hash * 31 + safeSeed.charCodeAt(i)) >>> 0;
   }
   return SUIT_COLOR_OPTIONS[hash % SUIT_COLOR_OPTIONS.length];
 }

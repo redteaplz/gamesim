@@ -75,10 +75,14 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   const maxPlayers = room.meta.maxPlayers || 8;
   const players = useMemo(
     () =>
-      Object.values(room.players || {}).sort((a, b) => {
-        if (a.joinedAt !== b.joinedAt) return a.joinedAt - b.joinedAt;
-        return a.id.localeCompare(b.id);
-      }),
+      Object.values(room.players || {})
+        .filter((p): p is PlayerState => Boolean(p && typeof p.id === 'string' && p.id))
+        .sort((a, b) => {
+          if ((a.joinedAt || 0) !== (b.joinedAt || 0)) {
+            return (a.joinedAt || 0) - (b.joinedAt || 0);
+          }
+          return a.id.localeCompare(b.id);
+        }),
     [room.players]
   );
 

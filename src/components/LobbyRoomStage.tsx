@@ -115,10 +115,11 @@ function pickEmote(prop: RoomPropDef): string {
   return prop.emotes[Math.floor(Math.random() * prop.emotes.length)];
 }
 
-function deterministicFallbackSpot(playerId: string): { x: number; y: number } {
+function deterministicFallbackSpot(playerId?: string): { x: number; y: number } {
+  const safeId = typeof playerId === 'string' ? playerId : '';
   let hash = 0;
-  for (let i = 0; i < playerId.length; i++) {
-    hash = (hash * 31 + playerId.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < safeId.length; i++) {
+    hash = (hash * 31 + safeId.charCodeAt(i)) >>> 0;
   }
   const angle = ((hash % 360) * Math.PI) / 180;
   return pushOutsideObstacles(
@@ -202,10 +203,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
   const sortedPlayers = useMemo(
     () =>
-      [...players].sort((a, b) => {
-        if (a.joinedAt !== b.joinedAt) return a.joinedAt - b.joinedAt;
-        return a.id.localeCompare(b.id);
-      }),
+      [...players]
+        .filter((p): p is PlayerState => Boolean(p && typeof p.id === 'string' && p.id))
+        .sort((a, b) => {
+          if ((a.joinedAt || 0) !== (b.joinedAt || 0)) {
+            return (a.joinedAt || 0) - (b.joinedAt || 0);
+          }
+          return a.id.localeCompare(b.id);
+        }),
     [players]
   );
 

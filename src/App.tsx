@@ -92,11 +92,11 @@ export function App() {
   }, [adapter, roomCode]);
 
   // Fetch out-of-band quiz/playlist data via one-time get() from roomQuizzes/{code}
-  const gameId = room?.meta.gameId;
-  const quizSettings = room?.meta.settings as unknown as
+  const gameId = room?.meta?.gameId;
+  const quizSettings = room?.meta?.settings as unknown as
     | QuizSettings
     | undefined;
-  const musicSettings = room?.meta.settings as unknown as
+  const musicSettings = room?.meta?.settings as unknown as
     | MusicQuizSettings
     | undefined;
 

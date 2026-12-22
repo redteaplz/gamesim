@@ -127,10 +127,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const isMusicQuiz = room.meta.gameId === 'music-quiz';
   const gameMeta = getGameMeta(room.meta.gameId);
   const maxPlayers = room.meta.maxPlayers || 8;
-  const players = Object.values(room.players || {}).sort((a, b) => {
-    if (a.joinedAt !== b.joinedAt) return a.joinedAt - b.joinedAt;
-    return a.id.localeCompare(b.id);
-  });
+  const players = Object.values(room.players || {})
+    .filter((p) => Boolean(p && typeof p.id === 'string' && p.id))
+    .sort((a, b) => {
+      if ((a.joinedAt || 0) !== (b.joinedAt || 0)) {
+        return (a.joinedAt || 0) - (b.joinedAt || 0);
+      }
+      return a.id.localeCompare(b.id);
+    });
   const me = room.players?.[currentUserId];
   const myReady = Boolean(me?.ready);
 
