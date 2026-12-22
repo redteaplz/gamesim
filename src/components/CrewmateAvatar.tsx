@@ -438,6 +438,7 @@ interface CrewmateBodyProps {
   sitting?: boolean;
   compact?: boolean;
   dancing?: boolean;
+  dead?: boolean;
   size?: 'stage' | 'preview';
 }
 
@@ -452,10 +453,96 @@ export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
   sitting = false,
   compact = false,
   dancing = false,
+  dead = false,
   size = 'stage',
 }) => {
   const suit = getSuitColor(color, seed);
   const isPreview = size === 'preview';
+
+  if (dead) {
+    const scale = isPreview ? 1.8 : compact ? 0.85 : 1;
+    return (
+      <div
+        className="relative flex flex-col items-center justify-end"
+        style={{
+          transform: `scale(${scale})`,
+          transformOrigin: 'bottom center',
+        }}
+      >
+        <svg
+          width="48"
+          height="42"
+          viewBox="0 0 48 42"
+          fill="none"
+          className="overflow-visible drop-shadow-xs"
+        >
+          {/* Cartoon coffee/crimson splash puddle */}
+          <ellipse cx="24" cy="36.5" rx="18" ry="4.5" fill="#7f1d1d" opacity="0.28" />
+          <ellipse cx="26" cy="37" rx="12" ry="3" fill="#ef4444" opacity="0.35" />
+
+          {/* Lower body shadow / fallen backpack bump */}
+          <rect
+            x="9"
+            y="22"
+            width="6.5"
+            height="10"
+            rx="3"
+            fill={suit.shade}
+            stroke="#1c1917"
+            strokeWidth="1.8"
+          />
+
+          {/* Sliced half-body ("drumstick") torso */}
+          <path
+            d="M12.5 22C12.5 18.8 18 17 25 17C32 17 37.5 18.8 37.5 22V31.5C37.5 34 35.5 35.5 33 35.5H28.5V31.5C28.5 30.2 27 29.3 25 29.3C23 29.3 21.5 30.2 21.5 31.5V35.5H17C14.5 35.5 12.5 34 12.5 31.5V22Z"
+            fill={suit.body}
+            stroke="#1c1917"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          {/* Subtle lower belly shading */}
+          <path
+            d="M13.8 25.5C15.5 27.6 19.8 28.6 25 28.6C30.2 28.6 34.5 27.6 36.2 25.5V31.2C36.2 33 34.8 34.2 32.8 34.2H29.6V31.1C29.6 29.3 27.7 28 25 28C22.3 28 20.4 29.3 20.4 31.1V34.2H17.2C15.2 34.2 13.8 33 13.8 31.2V25.5Z"
+            fill={suit.shade}
+            opacity="0.45"
+          />
+
+          {/* Meat cross-section top oval */}
+          <ellipse
+            cx="25"
+            cy="21"
+            rx="12.2"
+            ry="4.2"
+            fill="#fca5a5"
+            stroke="#1c1917"
+            strokeWidth="1.9"
+          />
+          <ellipse cx="25" cy="21" rx="8.8" ry="2.7" fill="#dc2626" opacity="0.6" />
+
+          {/* Iconic white cartoon bone sticking straight up */}
+          <path
+            d="M22.2 20.8V11.2C20.1 11 18.8 9.4 19 7.6C19.2 5.7 21.1 4.6 23 5.4C23.8 5.7 24.4 6.2 25 6.8C25.6 6.2 26.2 5.7 27 5.4C28.9 4.6 30.8 5.7 31 7.6C31.2 9.4 29.9 11 27.8 11.2V20.8C27.8 21.8 26.5 22.3 25 22.3C23.5 22.3 22.2 21.8 22.2 20.8Z"
+            fill="#ffffff"
+            stroke="#1c1917"
+            strokeWidth="1.9"
+            strokeLinejoin="round"
+          />
+          <ellipse cx="23.5" cy="7.5" rx="1.4" ry="0.9" fill="#e2e8f0" />
+          <path d="M23.8 12.5V19.2" stroke="#e2e8f0" strokeWidth="1.3" strokeLinecap="round" />
+        </svg>
+
+        {/* Knocked-off hat lying gently to the side */}
+        {hat && hat !== 'none' && (
+          <div
+            className="pointer-events-none absolute -right-3 bottom-1 opacity-90"
+            style={{ transform: 'rotate(28deg) scale(0.72)' }}
+          >
+            <CrewmateHat hat={hat} scale={1} />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const torsoClass = isPreview
     ? 'h-20 w-16 rounded-t-full rounded-b-2xl border-[3px]'

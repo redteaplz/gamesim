@@ -90,11 +90,19 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
     null
   );
   const waitingHandlersRef = useRef<WaitingStageHandlers | null>(null);
+  const nextActionRef = useRef<(() => void) | null>(null);
 
   // Live audio/timer state pushed from active game views
   const [isTurntableSpinning, setIsTurntableSpinning] = useState(false);
   const [liveRemainingSec, setLiveRemainingSec] = useState<number | undefined>(
     undefined
+  );
+
+  const handleRegisterNextAction = useCallback(
+    (fn: (() => void) | null) => {
+      nextActionRef.current = fn;
+    },
+    []
   );
 
   const handleWaitingStateChange = useCallback(
@@ -194,6 +202,14 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         )
       );
 
+      const isReveal = stageMode === 'reveal';
+      const hasTargetWinner =
+        isVersus &&
+        players.some((p) => (p.score || 0) >= (musicState.targetScore || 3000));
+      const isEnding =
+        hasTargetWinner ||
+        (!isVersus && musicState.roundIndex + 1 >= musicState.totalRounds);
+
       return {
         stageMode,
         pickerId,
@@ -205,6 +221,21 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         tableTheme: 'turntable' as const,
         isTurntableSpinning: stageMode === 'question' && isTurntableSpinning,
         turntableArtworkUrl: artworkUrl,
+        nextActionLabel: isReveal
+          ? isEnding
+            ? '查看排名 🏆'
+            : isVersus
+              ? '下一輪'
+              : '下一首'
+          : null,
+        nextActionHighlight: isReveal && isEnding,
+        nextWaitingText: isReveal
+          ? isEnding
+            ? '等待房主看排名...'
+            : isVersus
+              ? '等待房主下一輪...'
+              : '等待房主下一首...'
+          : null,
       };
     }
 
@@ -228,6 +259,8 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         typeof quizState.lastCorrectIndex === 'number'
           ? quizState.lastCorrectIndex
           : -1;
+      const isReveal = stageMode === 'reveal';
+      const isLastRound = quizState.roundIndex + 1 >= quizState.totalRounds;
 
       return {
         stageMode,
@@ -240,6 +273,17 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         tableTheme: 'default' as const,
         isTurntableSpinning: false,
         turntableArtworkUrl: null,
+        nextActionLabel: isReveal
+          ? isLastRound
+            ? '查看排名 🏆'
+            : '下一題'
+          : null,
+        nextActionHighlight: isReveal && isLastRound,
+        nextWaitingText: isReveal
+          ? isLastRound
+            ? '等待房主看排名...'
+            : '等待房主下一題...'
+          : null,
       };
     }
 
@@ -256,6 +300,9 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         | 'turntable',
       isTurntableSpinning: false,
       turntableArtworkUrl: null,
+      nextActionLabel: null as string | null,
+      nextActionHighlight: false,
+      nextWaitingText: null as string | null,
     };
   }, [
     isPlaying,
@@ -270,7 +317,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
     isTurntableSpinning,
   ]);
 
-  // Stable ref-backed callback wrappers for waiting room stage actions
+  // Stable ref-backed callback wrappers for waiting room & game table actions
   const stageCallbacks = useMemo(
     () => ({
       onAddBot: () => waitingHandlersRef.current?.onAddBot(),
@@ -287,6 +334,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
       onCopyInviteUrl: () => waitingHandlersRef.current?.onCopyInviteUrl(),
       onNativeShare: () => waitingHandlersRef.current?.onNativeShare(),
       onLeaveClick: () => waitingHandlersRef.current?.onLeaveClick(),
+      onNextAction: () => nextActionRef.current?.(),
     }),
     []
   );
@@ -343,6 +391,10 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           tableTheme={playingStageProps?.tableTheme ?? 'default'}
           isTurntableSpinning={playingStageProps?.isTurntableSpinning ?? false}
           turntableArtworkUrl={playingStageProps?.turntableArtworkUrl ?? null}
+          nextActionLabel={playingStageProps?.nextActionLabel ?? null}
+          nextActionHighlight={playingStageProps?.nextActionHighlight ?? false}
+          nextWaitingText={playingStageProps?.nextWaitingText ?? null}
+          onNextAction={stageCallbacks.onNextAction}
         />
       )}
 
@@ -371,6 +423,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           topBarTarget={topBarEl}
           onTurntableSpinningChange={handleTurntableSpinningChange}
           onRemainingSecChange={handleRemainingSecChange}
+          onRegisterNextAction={handleRegisterNextAction}
         />
       ) : (
         <QuickQuizView
@@ -382,6 +435,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           hideStage
           topBarTarget={topBarEl}
           onRemainingSecChange={handleRemainingSecChange}
+          onRegisterNextAction={handleRegisterNextAction}
         />
       )}
     </div>

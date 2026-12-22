@@ -197,6 +197,23 @@ export const sfx = {
     playTone(783.99, 0.16, 'triangle', 0.08, 0.2);
     playTone(1046.5, 0.45, 'triangle', 0.09, 0.32);
   },
+  marioGrow: () => {
+    const notes = [
+      261.63, 329.63, 392.0, 329.63, 392.0, 523.25, 392.0, 523.25, 659.25,
+      523.25, 659.25, 783.99, 1046.5,
+    ];
+    notes.forEach((freq, i) => {
+      playTone(freq, 0.075, 'square', 0.032, i * 0.048);
+    });
+  },
+  amongUsDeath: () => {
+    playTone(190, 0.09, 'sawtooth', 0.06, 0);
+    playTone(145, 0.11, 'square', 0.055, 0.07);
+    playTone(110, 0.22, 'sawtooth', 0.055, 0.15);
+    playTone(72, 0.34, 'triangle', 0.085, 0.22);
+    playTone(480, 0.08, 'sine', 0.03, 0.02);
+    playTone(320, 0.14, 'sine', 0.025, 0.1);
+  },
 };
 
 const PROFILE_KEY = 'partyhub_profile_v1';
