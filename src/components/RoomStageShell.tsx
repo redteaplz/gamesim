@@ -1,0 +1,389 @@
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { getGameMeta } from '../platform/gameRegistry';
+import type { ChairDef, RoomPropDef } from '../platform/roomGeometry';
+import type {
+  PlayerLobbyPose,
+  PlayerState,
+  RoomAdapter,
+  RoomData,
+} from '../platform/types';
+import type { MusicGameState, MusicTrack } from '../games/music-quiz/types';
+import { MusicQuizView } from '../games/music-quiz/MusicQuizView';
+import type { QuizGameState, QuizQuestion } from '../games/quick-quiz/types';
+import { QuickQuizView } from '../games/quick-quiz/QuickQuizView';
+import { LobbyRoomStage } from './LobbyRoomStage';
+import { WaitingRoomView } from './WaitingRoomView';
+
+export interface WaitingStageState {
+  hostStarting: boolean;
+  canAddBot: boolean;
+  wardrobeLockOwner: PlayerState | null;
+  readyCount: number;
+  totalReadyTarget: number;
+  canStartGame: boolean;
+  startBlockedReason: string | null;
+  gameIcon: string;
+  gameTitle: string;
+  codeCopied: boolean;
+  inviteCopied: boolean;
+  canNativeShare: boolean;
+}
+
+export interface WaitingStageHandlers {
+  onAddBot: () => void;
+  onMovePose: (pose: PlayerLobbyPose) => void;
+  onChairClick: (chair: ChairDef) => void;
+  onWardrobeClick: (prop: RoomPropDef) => void;
+  onArcadeClick: (prop: RoomPropDef) => void;
+  onStartGame: () => void;
+  onCopyCode: () => void;
+  onCopyInviteUrl: () => void;
+  onNativeShare: () => void;
+  onLeaveClick: () => void;
+}
+
+interface RoomStageShellProps {
+  room: RoomData;
+  currentUserId: string;
+  customQuestions: QuizQuestion[] | null;
+  musicTracks: MusicTrack[] | null;
+  adapter: RoomAdapter;
+  onCustomQuestionsLoaded: (questions: QuizQuestion[] | null) => void;
+  onMusicTracksLoaded: (tracks: MusicTrack[] | null) => void;
+  onLeave: () => Promise<void>;
+}
+
+const OPTION_LABELS = ['A', 'B', 'C', 'D'];
+
+export const RoomStageShell: React.FC<RoomStageShellProps> = ({
+  room,
+  currentUserId,
+  customQuestions,
+  musicTracks,
+  adapter,
+  onCustomQuestionsLoaded,
+  onMusicTracksLoaded,
+  onLeave,
+}) => {
+  const isMusicQuiz = room.meta.gameId === 'music-quiz';
+  const status = room.meta.status;
+  const isWaiting = status === 'waiting';
+  const isPlaying = status === 'playing';
+  const showStage = isWaiting || isPlaying;
+
+  const gameMeta = getGameMeta(room.meta.gameId);
+  const maxPlayers = room.meta.maxPlayers || 8;
+  const players = useMemo(
+    () =>
+      Object.values(room.players || {}).sort((a, b) => {
+        if (a.joinedAt !== b.joinedAt) return a.joinedAt - b.joinedAt;
+        return a.id.localeCompare(b.id);
+      }),
+    [room.players]
+  );
+
+  // Portal container for game slim top status/countdown bars
+  const [topBarEl, setTopBarEl] = useState<HTMLDivElement | null>(null);
+
+  // Waiting-room dynamic display state + ref-backed callbacks (no re-render loops)
+  const [waitingState, setWaitingState] = useState<WaitingStageState | null>(
+    null
+  );
+  const waitingHandlersRef = useRef<WaitingStageHandlers | null>(null);
+
+  // Live audio/timer state pushed from active game views
+  const [isTurntableSpinning, setIsTurntableSpinning] = useState(false);
+  const [liveRemainingSec, setLiveRemainingSec] = useState<number | undefined>(
+    undefined
+  );
+
+  const handleWaitingStateChange = useCallback(
+    (next: WaitingStageState, handlers: WaitingStageHandlers) => {
+      waitingHandlersRef.current = handlers;
+      setWaitingState((prev) => {
+        if (
+          prev &&
+          prev.hostStarting === next.hostStarting &&
+          prev.canAddBot === next.canAddBot &&
+          prev.wardrobeLockOwner?.id === next.wardrobeLockOwner?.id &&
+          prev.readyCount === next.readyCount &&
+          prev.totalReadyTarget === next.totalReadyTarget &&
+          prev.canStartGame === next.canStartGame &&
+          prev.startBlockedReason === next.startBlockedReason &&
+          prev.gameIcon === next.gameIcon &&
+          prev.gameTitle === next.gameTitle &&
+          prev.codeCopied === next.codeCopied &&
+          prev.inviteCopied === next.inviteCopied &&
+          prev.canNativeShare === next.canNativeShare
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleTurntableSpinningChange = useCallback((spinning: boolean) => {
+    setIsTurntableSpinning(spinning);
+  }, []);
+
+  const handleRemainingSecChange = useCallback((sec: number | undefined) => {
+    setLiveRemainingSec(sec);
+  }, []);
+
+  // Derive frame-0 playing stage props directly from RTDB room snapshot so there is ZERO flicker
+  const musicState = isMusicQuiz
+    ? (room.state as unknown as MusicGameState | undefined)
+    : undefined;
+  const quizState = !isMusicQuiz
+    ? (room.state as unknown as QuizGameState | undefined)
+    : undefined;
+
+  const nonHostPlayers = useMemo(
+    () => players.filter((p) => p.id !== room.meta.hostId),
+    [players, room.meta.hostId]
+  );
+  const readyNonHostCount = useMemo(
+    () => nonHostPlayers.filter((p) => p.ready).length,
+    [nonHostPlayers]
+  );
+
+  const playingStageProps = useMemo(() => {
+    if (!isPlaying) return null;
+
+    if (isMusicQuiz && musicState) {
+      const isVersus = musicState.mode === 'versus';
+      const pickerId = isVersus ? musicState.pickerId || null : null;
+      const solveBucket = `r${musicState.roundIndex}`;
+      const roundSolves = room.actions?.[solveBucket] as
+        | Record<string, unknown>
+        | undefined;
+      const solvedPlayerIds = roundSolves
+        ? Object.keys(roundSolves).filter((uid) => uid !== pickerId)
+        : [];
+      const totalGuessers = isVersus
+        ? Math.max(1, players.length - (pickerId ? 1 : 0))
+        : players.length;
+
+      let artworkUrl: string | null = null;
+      if (musicState.phase === 'reveal') {
+        artworkUrl =
+          musicState.currentTrack?.artworkUrl ||
+          musicTracks?.find((t) => t.id === musicState.trackId)?.artworkUrl ||
+          null;
+      }
+
+      const stageMode: 'picking' | 'question' | 'reveal' =
+        musicState.phase === 'picking'
+          ? 'picking'
+          : musicState.phase === 'reveal'
+            ? 'reveal'
+            : 'question';
+
+      const fallbackLimitSec =
+        stageMode === 'picking'
+          ? musicState.pickTimeLimitSec || 45
+          : musicState.timeLimitSec || 30;
+      const fallbackRemaining = Math.max(
+        0,
+        Math.ceil(
+          (fallbackLimitSec * 1000 -
+            (adapter.getServerNow() - (musicState.roundStartedAt || 0))) /
+            1000
+        )
+      );
+
+      return {
+        stageMode,
+        pickerId,
+        totalGuessers,
+        answeredPlayerIds: solvedPlayerIds,
+        roundResults: musicState.lastRoundResults ?? null,
+        remainingSec: liveRemainingSec ?? fallbackRemaining,
+        correctOptionLabel: '🎵',
+        tableTheme: 'turntable' as const,
+        isTurntableSpinning: stageMode === 'question' && isTurntableSpinning,
+        turntableArtworkUrl: artworkUrl,
+      };
+    }
+
+    if (!isMusicQuiz && quizState) {
+      const roundBucket = `r${quizState.roundIndex}`;
+      const roundActions = room.actions?.[roundBucket] as
+        | Record<string, unknown>
+        | undefined;
+      const answeredPlayerIds = roundActions ? Object.keys(roundActions) : [];
+      const stageMode: 'question' | 'reveal' =
+        quizState.phase === 'reveal' ? 'reveal' : 'question';
+      const fallbackRemaining = Math.max(
+        0,
+        Math.ceil(
+          ((quizState.timeLimitSec || 30) * 1000 -
+            (adapter.getServerNow() - (quizState.roundStartedAt || 0))) /
+            1000
+        )
+      );
+      const correctIdx =
+        typeof quizState.lastCorrectIndex === 'number'
+          ? quizState.lastCorrectIndex
+          : -1;
+
+      return {
+        stageMode,
+        pickerId: null,
+        totalGuessers: players.length,
+        answeredPlayerIds,
+        roundResults: quizState.lastRoundResults ?? null,
+        remainingSec: liveRemainingSec ?? fallbackRemaining,
+        correctOptionLabel: OPTION_LABELS[correctIdx] || '',
+        tableTheme: 'default' as const,
+        isTurntableSpinning: false,
+        turntableArtworkUrl: null,
+      };
+    }
+
+    return {
+      stageMode: 'question' as const,
+      pickerId: null,
+      totalGuessers: players.length,
+      answeredPlayerIds: [] as string[],
+      roundResults: null,
+      remainingSec: undefined,
+      correctOptionLabel: '',
+      tableTheme: (isMusicQuiz ? 'turntable' : 'default') as
+        | 'default'
+        | 'turntable',
+      isTurntableSpinning: false,
+      turntableArtworkUrl: null,
+    };
+  }, [
+    isPlaying,
+    isMusicQuiz,
+    musicState,
+    quizState,
+    room.actions,
+    players,
+    musicTracks,
+    adapter,
+    liveRemainingSec,
+    isTurntableSpinning,
+  ]);
+
+  // Stable ref-backed callback wrappers for waiting room stage actions
+  const stageCallbacks = useMemo(
+    () => ({
+      onAddBot: () => waitingHandlersRef.current?.onAddBot(),
+      onMovePose: (pose: PlayerLobbyPose) =>
+        waitingHandlersRef.current?.onMovePose(pose),
+      onChairClick: (chair: ChairDef) =>
+        waitingHandlersRef.current?.onChairClick(chair),
+      onWardrobeClick: (prop: RoomPropDef) =>
+        waitingHandlersRef.current?.onWardrobeClick(prop),
+      onArcadeClick: (prop: RoomPropDef) =>
+        waitingHandlersRef.current?.onArcadeClick(prop),
+      onStartGame: () => waitingHandlersRef.current?.onStartGame(),
+      onCopyCode: () => waitingHandlersRef.current?.onCopyCode(),
+      onCopyInviteUrl: () => waitingHandlersRef.current?.onCopyInviteUrl(),
+      onNativeShare: () => waitingHandlersRef.current?.onNativeShare(),
+      onLeaveClick: () => waitingHandlersRef.current?.onLeaveClick(),
+    }),
+    []
+  );
+
+  return (
+    <div
+      className={`mx-auto w-full space-y-2 transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:space-y-3 ${
+        isWaiting ? 'max-w-5xl pb-8' : 'max-w-4xl pb-4'
+      }`}
+    >
+      {/* Portal slot for slim playing-mode top status bar */}
+      <div
+        ref={setTopBarEl}
+        className={isPlaying ? 'empty:hidden' : 'hidden'}
+      />
+
+      {/* Single Persistent LobbyRoomStage — NEVER unmounts between waiting / picking / question / reveal */}
+      {showStage && (
+        <LobbyRoomStage
+          roomCode={room.meta.code}
+          players={players}
+          maxPlayers={isPlaying ? Math.max(maxPlayers, players.length) : maxPlayers}
+          hostId={room.meta.hostId}
+          currentUserId={currentUserId}
+          stageMode={isWaiting ? 'waiting' : playingStageProps?.stageMode || 'question'}
+          hostStarting={isWaiting ? (waitingState?.hostStarting ?? false) : false}
+          canAddBot={isWaiting ? (waitingState?.canAddBot ?? false) : false}
+          onAddBot={stageCallbacks.onAddBot}
+          onMovePose={stageCallbacks.onMovePose}
+          onChairClick={stageCallbacks.onChairClick}
+          wardrobeLockOwner={isWaiting ? (waitingState?.wardrobeLockOwner ?? null) : null}
+          onWardrobeClick={stageCallbacks.onWardrobeClick}
+          onArcadeClick={stageCallbacks.onArcadeClick}
+          readyCount={isWaiting ? (waitingState?.readyCount ?? readyNonHostCount) : readyNonHostCount}
+          totalReadyTarget={isWaiting ? (waitingState?.totalReadyTarget ?? nonHostPlayers.length) : nonHostPlayers.length}
+          canStartGame={isWaiting ? (waitingState?.canStartGame ?? false) : false}
+          startBlockedReason={isWaiting ? (waitingState?.startBlockedReason ?? null) : null}
+          onStartGame={stageCallbacks.onStartGame}
+          gameIcon={waitingState?.gameIcon ?? gameMeta.icon}
+          gameTitle={waitingState?.gameTitle ?? gameMeta.title}
+          codeCopied={waitingState?.codeCopied ?? false}
+          inviteCopied={waitingState?.inviteCopied ?? false}
+          canNativeShare={waitingState?.canNativeShare ?? false}
+          onCopyCode={stageCallbacks.onCopyCode}
+          onCopyInviteUrl={stageCallbacks.onCopyInviteUrl}
+          onNativeShare={stageCallbacks.onNativeShare}
+          onLeaveClick={stageCallbacks.onLeaveClick}
+          pickerId={playingStageProps?.pickerId ?? null}
+          totalGuessers={playingStageProps?.totalGuessers}
+          answeredPlayerIds={playingStageProps?.answeredPlayerIds}
+          roundResults={playingStageProps?.roundResults ?? null}
+          remainingSec={playingStageProps?.remainingSec}
+          correctOptionLabel={playingStageProps?.correctOptionLabel}
+          tableTheme={playingStageProps?.tableTheme ?? 'default'}
+          isTurntableSpinning={playingStageProps?.isTurntableSpinning ?? false}
+          turntableArtworkUrl={playingStageProps?.turntableArtworkUrl ?? null}
+        />
+      )}
+
+      {/* Active View Body (modals/notices in waiting, question/guess UI in playing, scoreboard in finished) */}
+      {isWaiting ? (
+        <WaitingRoomView
+          room={room}
+          currentUserId={currentUserId}
+          customQuestions={customQuestions}
+          musicTracks={musicTracks}
+          onCustomQuestionsLoaded={onCustomQuestionsLoaded}
+          onMusicTracksLoaded={onMusicTracksLoaded}
+          adapter={adapter}
+          onLeave={onLeave}
+          externalStage
+          onStageStateChange={handleWaitingStateChange}
+        />
+      ) : isMusicQuiz ? (
+        <MusicQuizView
+          room={room}
+          currentUserId={currentUserId}
+          tracks={musicTracks}
+          adapter={adapter}
+          onBackToLobby={() => void onLeave()}
+          hideStage
+          topBarTarget={topBarEl}
+          onTurntableSpinningChange={handleTurntableSpinningChange}
+          onRemainingSecChange={handleRemainingSecChange}
+        />
+      ) : (
+        <QuickQuizView
+          room={room}
+          currentUserId={currentUserId}
+          customQuestions={customQuestions}
+          adapter={adapter}
+          onBackToLobby={() => void onLeave()}
+          hideStage
+          topBarTarget={topBarEl}
+          onRemainingSecChange={handleRemainingSecChange}
+        />
+      )}
+    </div>
+  );
+};

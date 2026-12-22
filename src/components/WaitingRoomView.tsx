@@ -67,6 +67,10 @@ import {
   sfx,
 } from '../platform/utils';
 import { LobbyRoomStage } from './LobbyRoomStage';
+import type {
+  WaitingStageHandlers,
+  WaitingStageState,
+} from './RoomStageShell';
 import { WardrobeModal } from './WardrobeModal';
 
 interface WaitingRoomViewProps {
@@ -78,6 +82,11 @@ interface WaitingRoomViewProps {
   onMusicTracksLoaded: (tracks: MusicTrack[] | null) => void;
   adapter: RoomAdapter;
   onLeave: () => Promise<void>;
+  externalStage?: boolean;
+  onStageStateChange?: (
+    state: WaitingStageState,
+    handlers: WaitingStageHandlers
+  ) => void;
 }
 
 const BOT_NAMES = [
@@ -111,6 +120,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   onMusicTracksLoaded,
   adapter,
   onLeave,
+  externalStage = false,
+  onStageStateChange,
 }) => {
   const isHost = room.meta.hostId === currentUserId;
   const isMusicQuiz = room.meta.gameId === 'music-quiz';
@@ -908,43 +919,130 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
   };
 
+  // Keep latest handlers in a ref-friendly object pushed cleanly to the persistent RoomStageShell
+  const handlersRef = useRef<WaitingStageHandlers>({
+    onAddBot: () => {},
+    onMovePose: () => {},
+    onChairClick: () => {},
+    onWardrobeClick: () => {},
+    onArcadeClick: () => {},
+    onStartGame: () => {},
+    onCopyCode: () => {},
+    onCopyInviteUrl: () => {},
+    onNativeShare: () => {},
+    onLeaveClick: () => {},
+  });
+  useEffect(() => {
+    handlersRef.current = {
+      onAddBot: () => void handleAddBot(),
+      onMovePose: handleMovePose,
+      onChairClick: handleChairClick,
+      onWardrobeClick: (prop) => void handleWardrobeClick(prop),
+      onArcadeClick: handleArcadeClick,
+      onStartGame: () => void handleStartGame(),
+      onCopyCode: () => void handleCopyCode(),
+      onCopyInviteUrl: () => void handleCopyInviteUrl(),
+      onNativeShare: () => void handleNativeShare(),
+      onLeaveClick: () => {
+        sfx.click();
+        setLeaveConfirmOpen(true);
+      },
+    };
+  });
+
+  const canAddBot = isHost && adapter.mode === 'local';
+  useEffect(() => {
+    if (!externalStage || !onStageStateChange) return;
+    onStageStateChange(
+      {
+        hostStarting,
+        canAddBot,
+        wardrobeLockOwner,
+        readyCount: readyNonHostCount,
+        totalReadyTarget: nonHostPlayers.length,
+        canStartGame,
+        startBlockedReason,
+        gameIcon: gameMeta.icon,
+        gameTitle: gameMeta.title,
+        codeCopied: copiedCode,
+        inviteCopied: copiedLink,
+        canNativeShare,
+      },
+      {
+        onAddBot: () => handlersRef.current.onAddBot(),
+        onMovePose: (p) => handlersRef.current.onMovePose(p),
+        onChairClick: (c) => handlersRef.current.onChairClick(c),
+        onWardrobeClick: (p) => handlersRef.current.onWardrobeClick(p),
+        onArcadeClick: (p) => handlersRef.current.onArcadeClick(p),
+        onStartGame: () => handlersRef.current.onStartGame(),
+        onCopyCode: () => handlersRef.current.onCopyCode(),
+        onCopyInviteUrl: () => handlersRef.current.onCopyInviteUrl(),
+        onNativeShare: () => handlersRef.current.onNativeShare(),
+        onLeaveClick: () => handlersRef.current.onLeaveClick(),
+      }
+    );
+  }, [
+    externalStage,
+    onStageStateChange,
+    hostStarting,
+    canAddBot,
+    wardrobeLockOwner,
+    readyNonHostCount,
+    nonHostPlayers.length,
+    canStartGame,
+    startBlockedReason,
+    gameMeta.icon,
+    gameMeta.title,
+    copiedCode,
+    copiedLink,
+    canNativeShare,
+  ]);
+
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4 pb-10">
-      {/* Full-Width Interactive Waiting Room Stage (share bar & exit door integrated on back wall) */}
+    <div
+      className={
+        externalStage
+          ? 'space-y-3'
+          : 'mx-auto w-full max-w-5xl space-y-4 pb-10'
+      }
+    >
+      {/* Full-Width Interactive Waiting Room Stage (skipped when hosted by persistent RoomStageShell) */}
       <div className="space-y-3">
-        <LobbyRoomStage
-          roomCode={room.meta.code}
-          players={players}
-          maxPlayers={maxPlayers}
-          hostId={room.meta.hostId}
-          currentUserId={currentUserId}
-          stageMode="waiting"
-          hostStarting={hostStarting}
-          canAddBot={isHost && adapter.mode === 'local'}
-          onAddBot={() => void handleAddBot()}
-          onMovePose={handleMovePose}
-          onChairClick={handleChairClick}
-          wardrobeLockOwner={wardrobeLockOwner}
-          onWardrobeClick={(prop) => void handleWardrobeClick(prop)}
-          onArcadeClick={handleArcadeClick}
-          readyCount={readyNonHostCount}
-          totalReadyTarget={nonHostPlayers.length}
-          canStartGame={canStartGame}
-          startBlockedReason={startBlockedReason}
-          onStartGame={() => void handleStartGame()}
-          gameIcon={gameMeta.icon}
-          gameTitle={gameMeta.title}
-          codeCopied={copiedCode}
-          inviteCopied={copiedLink}
-          canNativeShare={canNativeShare}
-          onCopyCode={() => void handleCopyCode()}
-          onCopyInviteUrl={() => void handleCopyInviteUrl()}
-          onNativeShare={() => void handleNativeShare()}
-          onLeaveClick={() => {
-            sfx.click();
-            setLeaveConfirmOpen(true);
-          }}
-        />
+        {!externalStage && (
+          <LobbyRoomStage
+            roomCode={room.meta.code}
+            players={players}
+            maxPlayers={maxPlayers}
+            hostId={room.meta.hostId}
+            currentUserId={currentUserId}
+            stageMode="waiting"
+            hostStarting={hostStarting}
+            canAddBot={canAddBot}
+            onAddBot={() => void handleAddBot()}
+            onMovePose={handleMovePose}
+            onChairClick={handleChairClick}
+            wardrobeLockOwner={wardrobeLockOwner}
+            onWardrobeClick={(prop) => void handleWardrobeClick(prop)}
+            onArcadeClick={handleArcadeClick}
+            readyCount={readyNonHostCount}
+            totalReadyTarget={nonHostPlayers.length}
+            canStartGame={canStartGame}
+            startBlockedReason={startBlockedReason}
+            onStartGame={() => void handleStartGame()}
+            gameIcon={gameMeta.icon}
+            gameTitle={gameMeta.title}
+            codeCopied={copiedCode}
+            inviteCopied={copiedLink}
+            canNativeShare={canNativeShare}
+            onCopyCode={() => void handleCopyCode()}
+            onCopyInviteUrl={() => void handleCopyInviteUrl()}
+            onNativeShare={() => void handleNativeShare()}
+            onLeaveClick={() => {
+              sfx.click();
+              setLeaveConfirmOpen(true);
+            }}
+          />
+        )}
 
         {wardrobeNotice && (
           <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-center text-xs font-extrabold text-amber-900 shadow-sm">
