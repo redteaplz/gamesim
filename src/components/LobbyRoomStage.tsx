@@ -1,6 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bot, Check, Crown, Loader2, Lock, MousePointerClick, Play } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  Copy,
+  Crown,
+  Link2,
+  Loader2,
+  Lock,
+  MousePointerClick,
+  Play,
+  Share2,
+} from 'lucide-react';
 import type { QuizRoundResultItem } from '../games/quick-quiz/types';
 import {
   distance2D,
@@ -52,6 +63,16 @@ interface LobbyRoomStageProps {
   startBlockedReason?: string | null;
   /** Called when the host clicks the central table START button */
   onStartGame?: () => void;
+  // Integrated waiting-room share bar & exit door props
+  gameIcon?: string;
+  gameTitle?: string;
+  codeCopied?: boolean;
+  inviteCopied?: boolean;
+  canNativeShare?: boolean;
+  onCopyCode?: () => void;
+  onCopyInviteUrl?: () => void;
+  onNativeShare?: () => void;
+  onLeaveClick?: () => void;
   // Game-in-progress props
   pickerId?: string | null;
   totalGuessers?: number;
@@ -115,6 +136,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   canStartGame = false,
   startBlockedReason = null,
   onStartGame,
+  gameIcon,
+  gameTitle,
+  codeCopied = false,
+  inviteCopied = false,
+  canNativeShare = false,
+  onCopyCode,
+  onCopyInviteUrl,
+  onNativeShare,
+  onLeaveClick,
   pickerId = null,
   totalGuessers,
   answeredPlayerIds = [],
@@ -519,19 +549,22 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           backgroundSize: '34px 34px',
         }}
       >
-        {/* Top Back Wall with Scenic Space Viewports */}
+        {/* Top Back Wall with Left Space Viewport, Integrated Room Console, and Right Exit Door */}
         <div
           className={`pointer-events-none absolute inset-x-0 top-0 border-b-4 border-[#d6c2ae] bg-gradient-to-b from-[#3b3348] via-[#4a405a] to-[#584c6b] ${
             isPlayingStage ? 'h-[13.5%]' : 'h-[16.5%]'
           }`}
           style={{ zIndex: 2 }}
         >
-          <div className="flex h-full items-center justify-between px-3 sm:px-7">
-            <SpaceViewport side="left" />
-            <div className="rounded-lg border border-amber-300/40 bg-stone-900/75 px-2.5 py-0.5 text-center shadow-sm backdrop-blur-xs">
-              <span className="font-mono text-[9px] font-black tracking-[0.2em] text-amber-300 sm:text-[11px]">
-                {isPlayingStage
-                  ? tableTheme === 'turntable'
+          <div className="flex h-full items-center justify-between gap-2 px-2.5 sm:px-7">
+            <div className="shrink-0">
+              <SpaceViewport side="left" />
+            </div>
+
+            {isPlayingStage ? (
+              <div className="rounded-lg border border-amber-300/40 bg-stone-900/75 px-2.5 py-0.5 text-center shadow-sm backdrop-blur-xs">
+                <span className="font-mono text-[9px] font-black tracking-[0.2em] text-amber-300 sm:text-[11px]">
+                  {tableTheme === 'turntable'
                     ? stageMode === 'picking'
                       ? 'DJ PICKING'
                       : stageMode === 'reveal'
@@ -539,11 +572,133 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         : 'NOW PLAYING'
                     : stageMode === 'reveal'
                       ? 'ANSWER REVEAL'
-                      : 'LIVE TABLE'
-                  : `ROOM ${roomCode}`}
-              </span>
+                      : 'LIVE TABLE'}
+                </span>
+              </div>
+            ) : (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="pointer-events-auto flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-amber-300/45 bg-stone-900/85 px-2 py-1 shadow-md backdrop-blur-xs sm:flex-row sm:gap-2.5 sm:px-3.5 sm:py-1.5"
+              >
+                {/* Room Code Copy Button */}
+                <button
+                  type="button"
+                  onClick={() => onCopyCode?.()}
+                  title="點擊複製房號"
+                  className="group flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-1.5 py-0.5 transition hover:bg-white/10 active:scale-95"
+                >
+                  {gameIcon && (
+                    <span className="hidden text-xs sm:inline" title={gameTitle}>
+                      {gameIcon}
+                    </span>
+                  )}
+                  <span className="font-mono text-[10px] font-black tracking-[0.16em] text-amber-300 sm:text-xs">
+                    ROOM {roomCode}
+                  </span>
+                  {codeCopied ? (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-2.5 w-2.5 text-amber-200/70 transition group-hover:text-amber-200 sm:h-3 sm:w-3" />
+                  )}
+                </button>
+
+                <span className="hidden h-4 w-px bg-white/20 sm:inline-block" />
+
+                {/* Invite URL Share Controls */}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onCopyInviteUrl?.()}
+                    title="複製遊戲邀請網址"
+                    className={`inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2 py-0.5 text-[9px] font-black shadow-xs transition active:scale-95 sm:px-2.5 sm:py-1 sm:text-[11px] ${
+                      inviteCopied
+                        ? 'bg-emerald-500 text-white'
+                        : 'bg-gradient-to-r from-rose-500 to-amber-500 text-white hover:brightness-110'
+                    }`}
+                  >
+                    {inviteCopied ? (
+                      <>
+                        <Check className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                        <span>已複製</span>
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                        <span>複製網址</span>
+                      </>
+                    )}
+                  </button>
+
+                  {canNativeShare && onNativeShare && (
+                    <button
+                      type="button"
+                      onClick={() => onNativeShare()}
+                      title="系統分享連結"
+                      className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-white/10 p-1 text-amber-100 transition hover:bg-white/20 active:scale-95 sm:p-1.5"
+                    >
+                      <Share2 className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Right Wall Exit Door */}
+            <div className="flex h-full shrink-0 items-end justify-end">
+              {isWaiting ? (
+                <button
+                  type="button"
+                  disabled={hostStarting}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onLeaveClick?.();
+                  }}
+                  title="點擊離開大廳"
+                  aria-label="離開大廳"
+                  className="pointer-events-auto group relative flex flex-col items-center justify-end pb-[2px] transition disabled:cursor-default disabled:opacity-60"
+                >
+                  {/* Glowing EXIT Sign */}
+                  <span className="mb-0.5 rounded-[3px] border border-emerald-200/70 bg-emerald-600/95 px-1 py-[1px] font-mono text-[6px] font-black leading-none tracking-[0.14em] text-emerald-50 shadow-[0_0_8px_rgba(16,185,129,0.75)] transition group-hover:bg-rose-500 group-hover:border-rose-200 group-hover:shadow-[0_0_10px_rgba(244,63,94,0.8)] sm:px-1.5 sm:text-[7px]">
+                    EXIT
+                  </span>
+
+                  {/* Metallic Double-Panel Airlock Door */}
+                  <div className="relative flex h-10 w-9 items-stretch overflow-hidden rounded-t-lg border-2 border-b-0 border-[#9c92b0] bg-stone-950 shadow-[0_-1px_6px_rgba(0,0,0,0.45)] transition group-hover:border-rose-300 sm:h-14 sm:w-12 sm:rounded-t-xl md:h-16 md:w-14">
+                    {/* Dark Exterior Reveal on Hover */}
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-gradient-to-b from-stone-950 via-[#1b1427] to-[#2a1d3a] text-[10px] opacity-0 transition-opacity duration-200 group-hover:opacity-100 sm:text-xs">
+                      <span className="translate-y-0.5 font-black text-rose-200">
+                        ↗
+                      </span>
+                    </div>
+
+                    {/* Left Sliding Door Leaf */}
+                    <div className="relative flex w-1/2 flex-col items-center justify-between border-r border-stone-900/70 bg-gradient-to-b from-[#cfd6e3] via-[#a7b1c4] to-[#7d889d] py-1 transition-transform duration-200 ease-out group-hover:-translate-x-[30%] sm:py-1.5">
+                      <span className="h-2 w-2 rounded-full border border-stone-700/60 bg-gradient-to-b from-sky-200 to-indigo-900/80 shadow-inner sm:h-2.5 sm:w-2.5" />
+                      <span className="h-2.5 w-0.5 self-end rounded-full bg-amber-300 shadow-xs mr-[1.5px] sm:h-3.5" />
+                    </div>
+
+                    {/* Right Sliding Door Leaf */}
+                    <div className="relative flex w-1/2 flex-col items-center justify-between border-l border-white/25 bg-gradient-to-b from-[#c2cad8] via-[#9aa5b8] to-[#707b91] py-1 transition-transform duration-200 ease-out group-hover:translate-x-[30%] sm:py-1.5">
+                      <span className="h-2 w-2 rounded-full border border-stone-700/60 bg-gradient-to-b from-sky-200 to-indigo-900/80 shadow-inner sm:h-2.5 sm:w-2.5" />
+                      <span className="h-2.5 w-0.5 self-start rounded-full bg-amber-300 shadow-xs ml-[1.5px] sm:h-3.5" />
+                    </div>
+                  </div>
+                </button>
+              ) : (
+                <div
+                  className="flex flex-col items-center justify-end pb-[2px] opacity-85"
+                  aria-hidden="true"
+                >
+                  <span className="mb-0.5 rounded-[3px] border border-stone-400/50 bg-stone-800/80 px-1 py-[1px] font-mono text-[6px] font-black leading-none tracking-[0.14em] text-stone-300 sm:px-1.5 sm:text-[7px]">
+                    LOCK
+                  </span>
+                  <div className="relative flex h-8 w-8 items-stretch overflow-hidden rounded-t-lg border-2 border-b-0 border-[#7b6e91] bg-stone-900 sm:h-11 sm:w-10">
+                    <div className="w-1/2 border-r border-stone-900/70 bg-gradient-to-b from-[#9aa5b8] to-[#687387]" />
+                    <div className="w-1/2 border-l border-white/15 bg-gradient-to-b from-[#8f9ab0] to-[#5e697d]" />
+                  </div>
+                </div>
+              )}
             </div>
-            <SpaceViewport side="right" />
           </div>
           <div className="absolute inset-x-0 bottom-0 h-1 bg-[#ead9c8]" />
         </div>

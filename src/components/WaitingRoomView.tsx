@@ -2,18 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BookOpen,
-  Check,
-  Copy,
   Crown,
   Edit3,
-  Link2,
   Loader2,
   Lock,
   LogOut,
   Mic2,
   Music,
   Search,
-  Share2,
   SlidersHorizontal,
   Target,
   X,
@@ -140,6 +136,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [arcadeOpen, setArcadeOpen] = useState(false);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
   const [wardrobeNotice, setWardrobeNotice] = useState('');
   const [lockClockTick, setLockClockTick] = useState(0);
   const [loadingPlaylistId, setLoadingPlaylistId] = useState<string | null>(null);
@@ -745,6 +743,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     if (arcadeOpen) {
       setArcadeOpen(false);
     }
+    if (leaveConfirmOpen) {
+      setLeaveConfirmOpen(false);
+    }
 
     sfx.submit();
     setHostStarting(true);
@@ -893,101 +894,24 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     setHostStarting(false);
   };
 
+  const realPlayersCount = players.filter((p) => !p.isBot).length;
+  const otherRealPlayersCount = nonHostPlayers.filter((p) => !p.isBot).length;
+
+  const handleConfirmLeave = async () => {
+    if (isLeaving) return;
+    setIsLeaving(true);
+    try {
+      await onLeave();
+    } finally {
+      setIsLeaving(false);
+      setLeaveConfirmOpen(false);
+    }
+  };
+
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5 pb-10">
-      {/* Room Header + Share Link Bar */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="flex flex-col gap-4 rounded-3xl border border-rose-200/70 bg-white/95 p-5 shadow-xl shadow-rose-100/50 lg:flex-row lg:items-center lg:justify-between"
-      >
-        <div className="min-w-0">
-          <div
-            className={`mb-1 inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-extrabold ${
-              isMusicQuiz
-                ? 'bg-violet-100 text-violet-700'
-                : 'bg-rose-100 text-rose-700'
-            }`}
-          >
-            {gameMeta.icon} {gameMeta.title}・等待大廳（{maxPlayers} 人座）
-          </div>
-          <h2 className="text-xl font-black text-stone-900 sm:text-2xl">
-            分享網址或房號，邀請朋友進房集合！
-          </h2>
-          <p className="mt-0.5 truncate text-xs text-stone-500" title={inviteUrl}>
-            邀請連結：<span className="font-mono text-stone-600">{inviteUrl}</span>
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleCopyInviteUrl()}
-            className={`inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-black shadow-md transition active:scale-95 ${
-              copiedLink
-                ? 'bg-emerald-600 text-white'
-                : isMusicQuiz
-                  ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white hover:brightness-105'
-                  : 'bg-gradient-to-r from-rose-500 to-amber-500 text-white hover:brightness-105'
-            }`}
-          >
-            {copiedLink ? (
-              <>
-                <Check className="h-4 w-4" /> 已複製邀請網址！
-              </>
-            ) : (
-              <>
-                <Link2 className="h-4 w-4" /> 複製邀請網址
-              </>
-            )}
-          </button>
-
-          {canNativeShare && (
-            <button
-              type="button"
-              onClick={() => void handleNativeShare()}
-              title="系統分享"
-              className="inline-flex items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-3.5 py-3 text-xs font-extrabold text-stone-700 transition hover:bg-stone-50"
-            >
-              <Share2 className="h-4 w-4" />
-              <span className="hidden sm:inline">分享</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => void handleCopyCode()}
-            title="點擊複製房號"
-            className="flex items-center gap-2 rounded-2xl border border-stone-900 bg-stone-900 px-3.5 py-2.5 text-white transition hover:bg-stone-800 active:scale-95"
-          >
-            <div className="text-left leading-tight">
-              <div className="text-[9px] font-bold tracking-wider text-stone-400">
-                房號
-              </div>
-              <div className="font-mono text-base font-black tracking-[0.18em]">
-                {room.meta.code}
-              </div>
-            </div>
-            {copiedCode ? (
-              <Check className="h-4 w-4 text-emerald-400" />
-            ) : (
-              <Copy className="h-4 w-4 text-stone-400" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void onLeave()}
-            title="離開房間"
-            className="rounded-2xl border border-stone-200 bg-white p-3 text-stone-500 transition hover:bg-rose-50 hover:text-rose-600"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
-        </div>
-      </motion.div>
-
-      {/* Full-Width Interactive Waiting Room Stage */}
-      <div className="space-y-4">
+    <div className="mx-auto w-full max-w-5xl space-y-4 pb-10">
+      {/* Full-Width Interactive Waiting Room Stage (share bar & exit door integrated on back wall) */}
+      <div className="space-y-3">
         <LobbyRoomStage
           roomCode={room.meta.code}
           players={players}
@@ -1008,6 +932,18 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           canStartGame={canStartGame}
           startBlockedReason={startBlockedReason}
           onStartGame={() => void handleStartGame()}
+          gameIcon={gameMeta.icon}
+          gameTitle={gameMeta.title}
+          codeCopied={copiedCode}
+          inviteCopied={copiedLink}
+          canNativeShare={canNativeShare}
+          onCopyCode={() => void handleCopyCode()}
+          onCopyInviteUrl={() => void handleCopyInviteUrl()}
+          onNativeShare={() => void handleNativeShare()}
+          onLeaveClick={() => {
+            sfx.click();
+            setLeaveConfirmOpen(true);
+          }}
         />
 
         {wardrobeNotice && (
@@ -1621,6 +1557,70 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         onSelectHat={(hatId) => void handleSelectHat(hatId)}
         onClose={() => void handleCloseWardrobe()}
       />
+
+      {/* Exit Door Leave Confirmation Modal */}
+      <AnimatePresence>
+        {leaveConfirmOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-sm"
+            onClick={() => {
+              if (!isLeaving) setLeaveConfirmOpen(false);
+            }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 6 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm overflow-hidden rounded-3xl border border-stone-200/80 bg-white p-6 text-center shadow-2xl"
+            >
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 ring-1 ring-rose-200/80">
+                <LogOut className="h-7 w-7" />
+              </div>
+              <h3 className="text-lg font-black text-stone-900">
+                確定要離開大廳嗎？
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-stone-500">
+                {realPlayersCount <= 1
+                  ? `你是房內最後一位玩家，離開後房間（${room.meta.code}）將會關閉。`
+                  : isHost && otherRealPlayersCount > 0
+                    ? '你是房主，離開後房主權限將自動轉移給其他玩家。'
+                    : `離開後仍可透過房號 ${room.meta.code} 或邀請網址重新加入。`}
+              </p>
+
+              <div className="mt-5 grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={isLeaving}
+                  onClick={() => setLeaveConfirmOpen(false)}
+                  className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm font-extrabold text-stone-700 transition hover:bg-stone-50 disabled:opacity-50"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={isLeaving}
+                  onClick={() => void handleConfirmLeave()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-rose-500 px-4 py-3 text-sm font-black text-white shadow-md shadow-rose-200 transition hover:bg-rose-600 active:scale-[0.98] disabled:opacity-60"
+                >
+                  {isLeaving ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      離開中...
+                    </>
+                  ) : (
+                    '確定離開'
+                  )}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
