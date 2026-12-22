@@ -103,22 +103,40 @@ interface LocalVisualState {
   lastPoseTs: number;
   glowStartAt?: number;
   glowUntil?: number;
+  drinkStartAt?: number;
+  drinkUntil?: number;
   effectType?: CoffeeEffect | null;
   effectStartAt?: number;
   effectUntil?: number;
+  effectPoseTs?: number;
+  effectEmote?: string;
   respawnForTs?: number;
 }
 
+const COFFEE_DRINK_MS = 1250;
+const COFFEE_EFFECT_MS = 5000;
+const GIANT_ANIMATE = {
+  scale: [1, 1.28, 1.06, 1.54, 1.34, 1.78],
+  y: [0, -6, 0, -9, -2, 0],
+};
+const GIANT_RESET = { scale: 1, y: 0 };
+const GIANT_TRANSITION = {
+  duration: 0.95,
+  times: [0, 0.2, 0.36, 0.58, 0.78, 1],
+  ease: 'easeInOut' as const,
+};
+const GIANT_RESET_TRANSITION = { duration: 0.35, ease: 'easeOut' as const };
 const GREETINGS = ['嗨大家！', '空降報到！', '準備開玩！', '加入房間！', '哈囉～'];
 
 function pickEmote(prop: RoomPropDef): string {
   return prop.emotes[Math.floor(Math.random() * prop.emotes.length)];
 }
 
-function deterministicFallbackSpot(playerId: string): { x: number; y: number } {
+function deterministicFallbackSpot(playerId?: string): { x: number; y: number } {
+  const safeId = typeof playerId === 'string' ? playerId : '';
   let hash = 0;
-  for (let i = 0; i < playerId.length; i++) {
-    hash = (hash * 31 + playerId.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < safeId.length; i++) {
+    hash = (hash * 31 + safeId.charCodeAt(i)) >>> 0;
   }
   const angle = ((hash % 360) * Math.PI) / 180;
   return pushOutsideObstacles(
@@ -175,6 +193,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const stageRef = useRef<HTMLDivElement>(null);
   const seenPlayerIdsRef = useRef<Set<string>>(new Set());
   const lastMoveSentAtRef = useRef<number>(0);
+  const playedDrinkPoseRef = useRef<Map<string, number>>(new Map());
+  const playedEffectPoseRef = useRef<Map<string, number>>(new Map());
 
   const [visuals, setVisuals] = useState<Record<string, LocalVisualState>>({});
   const [clockNow, setClockNow] = useState(() => Date.now());
@@ -202,10 +222,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
   const sortedPlayers = useMemo(
     () =>
-      [...players].sort((a, b) => {
-        if (a.joinedAt !== b.joinedAt) return a.joinedAt - b.joinedAt;
-        return a.id.localeCompare(b.id);
-      }),
+      [...players]
+        .filter((p): p is PlayerState => Boolean(p && typeof p.id === 'string' && p.id))
+        .sort((a, b) => {
+          if ((a.joinedAt || 0) !== (b.joinedAt || 0)) {
+            return (a.joinedAt || 0) - (b.joinedAt || 0);
+          }
+          return a.id.localeCompare(b.id);
+        }),
     [players]
   );
 
@@ -311,12 +335,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           const triggeredCoffee =
             p.pos?.pr === 'coffee' && poseTs !== existing.lastPoseTs;
           const coffeeEffect: CoffeeEffect = p.pos?.ef || 'glow';
-
-          if (triggeredCoffee && p.id !== currentUserId) {
-            if (coffeeEffect === 'giant') sfx.marioGrow();
-            else if (coffeeEffect === 'dead') sfx.amongUsDeath();
-            else sfx.powerup();
-          }
+          const hasActiveCoffeeEffect =
+            existing.effectType !== null &&
+            existing.effectType !== undefined &&
+            existing.effectStartAt !== undefined &&
+            existing.effectUntil !== undefined &&
+            now >= existing.effectStartAt &&
+            now < existing.effectUntil;
 
           next[p.id] = {
             ...existing,
@@ -338,24 +363,50 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             lastPoseTs: poseTs,
             ...(triggeredCoffee
               ? {
+                  drinkStartAt: nextArrivesAt - 60,
+                  drinkUntil: nextArrivesAt + COFFEE_DRINK_MS,
                   glowStartAt:
-                    coffeeEffect === 'glow' ? nextArrivesAt - 60 : undefined,
+                    coffeeEffect === 'glow'
+                      ? nextArrivesAt + COFFEE_DRINK_MS
+                      : undefined,
                   glowUntil:
-                    coffeeEffect === 'glow' ? nextArrivesAt + 5000 : undefined,
+                    coffeeEffect === 'glow'
+                      ? nextArrivesAt + COFFEE_DRINK_MS + COFFEE_EFFECT_MS
+                      : undefined,
                   effectType: coffeeEffect,
-                  effectStartAt: nextArrivesAt - 60,
-                  effectUntil: nextArrivesAt + 5000,
+                  effectStartAt: nextArrivesAt + COFFEE_DRINK_MS,
+                  effectUntil:
+                    nextArrivesAt + COFFEE_DRINK_MS + COFFEE_EFFECT_MS,
+                  effectPoseTs: poseTs,
+                  effectEmote:
+                    p.pos?.em ||
+                    (coffeeEffect === 'giant'
+                      ? '🍄 變超大啦！！'
+                      : coffeeEffect === 'dead'
+                        ? '💀 喝太濃倒地...'
+                        : '☕ 提神一下！'),
                   respawnForTs: coffeeEffect === 'dead' ? poseTs : undefined,
                 }
               : p.pos?.pr !== 'coffee'
-                ? {
-                    glowStartAt: undefined,
-                    glowUntil: undefined,
-                    effectType: null,
-                    effectStartAt: undefined,
-                    effectUntil: undefined,
-                    respawnForTs: undefined,
-                  }
+                ? hasActiveCoffeeEffect
+                  ? {
+                      // Player finished drinking and moved elsewhere: keep active glow/giant for full 5s!
+                      drinkStartAt: undefined,
+                      drinkUntil: undefined,
+                    }
+                  : {
+                      // Player left before finishing the sip (or effect already ended): cancel pending coffee state
+                      drinkStartAt: undefined,
+                      drinkUntil: undefined,
+                      glowStartAt: undefined,
+                      glowUntil: undefined,
+                      effectType: null,
+                      effectStartAt: undefined,
+                      effectUntil: undefined,
+                      effectPoseTs: undefined,
+                      effectEmote: undefined,
+                      respawnForTs: undefined,
+                    }
                 : {}),
           };
         } else {
@@ -366,15 +417,50 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       return next;
     });
     setClockNow(now);
-  }, [isWaiting, poseSignature, chairs, hostId, hostStarting, sortedPlayers, currentUserId]);
+  }, [isWaiting, poseSignature, chairs, hostId, hostStarting, sortedPlayers]);
 
-  // Lightweight local animation clock (updates while walking, dropping, or under timed effects, and triggers 5s death respawn)
+  // Trigger coffee sip & post-sip twist SFX once per player+pose timestamp when each phase starts
+  useEffect(() => {
+    if (!isWaiting) return;
+    for (const [id, v] of Object.entries(visuals)) {
+      const ts = v.effectPoseTs;
+      if (!ts) continue;
+
+      if (
+        v.drinkStartAt !== undefined &&
+        v.drinkUntil !== undefined &&
+        clockNow >= v.drinkStartAt &&
+        clockNow < v.drinkUntil &&
+        playedDrinkPoseRef.current.get(id) !== ts
+      ) {
+        playedDrinkPoseRef.current.set(id, ts);
+        sfx.coffeeSip();
+      }
+
+      if (
+        v.effectType &&
+        v.effectStartAt !== undefined &&
+        v.effectUntil !== undefined &&
+        clockNow >= v.effectStartAt &&
+        clockNow < v.effectUntil &&
+        playedEffectPoseRef.current.get(id) !== ts
+      ) {
+        playedEffectPoseRef.current.set(id, ts);
+        if (v.effectType === 'giant') sfx.marioGrow();
+        else if (v.effectType === 'dead') sfx.amongUsDeath();
+        else sfx.powerup();
+      }
+    }
+  }, [isWaiting, visuals, clockNow]);
+
+  // Lightweight local animation clock (updates while walking, dropping, drinking, or under timed effects, and triggers 5s death respawn)
   useEffect(() => {
     if (!isWaiting) return;
     const hasActiveTransition = Object.values(visuals).some(
       (v) =>
         clockNow < v.arrivesAt + 120 ||
         (v.greeting && clockNow - v.droppedAt < 2700) ||
+        (v.drinkUntil !== undefined && clockNow < v.drinkUntil + 120) ||
         (v.glowUntil !== undefined && clockNow < v.glowUntil + 120) ||
         (v.effectUntil !== undefined && clockNow < v.effectUntil + 220)
     );
@@ -399,9 +485,32 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               droppedAt: now,
               arrivesAt: now + 780,
               greeting: '🔄 復活歸隊！',
+              drinkStartAt: undefined,
+              drinkUntil: undefined,
               effectType: null,
               effectStartAt: undefined,
               effectUntil: undefined,
+              effectPoseTs: undefined,
+              effectEmote: undefined,
+              respawnForTs: undefined,
+            };
+          } else if (
+            v.effectType &&
+            v.effectUntil !== undefined &&
+            now >= v.effectUntil
+          ) {
+            changed = true;
+            next[id] = {
+              ...v,
+              drinkStartAt: undefined,
+              drinkUntil: undefined,
+              glowStartAt: undefined,
+              glowUntil: undefined,
+              effectType: null,
+              effectStartAt: undefined,
+              effectUntil: undefined,
+              effectPoseTs: undefined,
+              effectEmote: undefined,
               respawnForTs: undefined,
             };
           }
@@ -550,15 +659,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       if (roll < 0.05) {
         ef = 'giant';
         em = '🍄 變超大啦！！';
-        sfx.marioGrow();
       } else if (roll < 0.1) {
         ef = 'dead';
         em = '💀 喝太濃倒地...';
-        sfx.amongUsDeath();
       } else {
         ef = 'glow';
-        sfx.powerup();
       }
+      sfx.click();
     } else {
       sfx.click();
     }
@@ -975,20 +1082,211 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
                 {prop.id === 'coffee' && (
                   <div className="relative flex flex-col items-center">
-                    <div className="flex h-9 w-11 items-center justify-around rounded-xl border-2 border-amber-900/50 bg-gradient-to-b from-amber-200 to-amber-300 px-1 shadow-md sm:h-11 sm:w-13">
-                      <span className="text-sm sm:text-base">☕</span>
-                      <span className="text-sm sm:text-base">🍩</span>
-                    </div>
+                    {/* Warm Cafe Glow Halo when brewing/drinking */}
                     {isActive && (
-                      <motion.span
-                        animate={{ y: [0, -7, 0], opacity: [0.5, 1, 0.5] }}
-                        transition={{ repeat: Infinity, duration: 1.1 }}
-                        className="absolute -top-3 text-xs"
-                      >
-                        ✨
-                      </motion.span>
+                      <motion.div
+                        animate={{
+                          scale: [0.92, 1.18, 0.92],
+                          opacity: [0.35, 0.72, 0.35],
+                        }}
+                        transition={{ repeat: Infinity, duration: 1.1, ease: 'easeInOut' }}
+                        className="pointer-events-none absolute -inset-2 rounded-2xl bg-gradient-to-t from-amber-500/45 via-orange-300/35 to-yellow-200/40 blur-md"
+                      />
                     )}
-                    <span className="mt-0.5 rounded bg-white/85 px-1 text-[8px] font-extrabold text-stone-600 shadow-2xs sm:text-[9px]">
+
+                    {/* Custom Illustrated Espresso & Pastry Bar */}
+                    <div
+                      className={`relative flex flex-col items-center transition-transform duration-200 ${
+                        isActive ? 'scale-[1.03]' : ''
+                      }`}
+                    >
+                      <svg
+                        viewBox="0 0 72 56"
+                        fill="none"
+                        className={`h-11 w-14 overflow-visible drop-shadow-md sm:h-[52px] sm:w-[68px] ${
+                          isActive
+                            ? 'drop-shadow-[0_0_8px_rgba(251,191,36,0.65)]'
+                            : 'group-hover:drop-shadow-[0_2px_8px_rgba(180,83,9,0.35)]'
+                        }`}
+                      >
+                        {/* Back Warm Wall / Shelf */}
+                        <rect
+                          x="6"
+                          y="10"
+                          width="60"
+                          height="24"
+                          rx="3"
+                          fill="#FEF3C7"
+                          stroke="#78350F"
+                          strokeWidth="1.8"
+                        />
+                        <rect x="8" y="12" width="56" height="20" fill="#FFFBEB" />
+
+                        {/* Tiny Coffee Bag & Jar on Upper Shelf */}
+                        <line x1="11" y1="20" x2="61" y2="20" stroke="#B45309" strokeWidth="1.6" strokeLinecap="round" />
+                        <rect x="13" y="13.5" width="7" height="6.5" rx="1" fill="#92400E" stroke="#451A03" strokeWidth="0.9" />
+                        <rect x="14.5" y="15.5" width="4" height="2.2" rx="0.4" fill="#FDE68A" />
+                        <rect x="52" y="14.2" width="6.5" height="5.8" rx="1.8" fill="#E0F2FE" stroke="#475569" strokeWidth="0.9" />
+                        <circle cx="55.25" cy="17.5" r="1.2" fill="#78350F" />
+                        <circle cx="53.8" cy="17.8" r="0.9" fill="#92400E" />
+                        <circle cx="56.6" cy="17.8" r="0.9" fill="#92400E" />
+
+                        {/* Espresso Machine (Left) */}
+                        <rect
+                          x="11"
+                          y="20.5"
+                          width="23"
+                          height="13.5"
+                          rx="2"
+                          fill="#E7E5E4"
+                          stroke="#44403C"
+                          strokeWidth="1.6"
+                        />
+                        {/* Chrome Top Warmer Rim */}
+                        <rect x="12.5" y="19" width="20" height="2.5" rx="1" fill="#A8A29E" stroke="#44403C" strokeWidth="1.1" />
+                        {/* Front Brew Bay Dark Recess */}
+                        <rect x="13.5" y="25.5" width="14" height="7" rx="1" fill="#292524" />
+                        {/* Pressure Gauge Dial */}
+                        <circle cx="30" cy="24.2" r="2.2" fill="#FFFBEB" stroke="#44403C" strokeWidth="1" />
+                        <line x1="30" y1="24.2" x2="31.1" y2="23.2" stroke="#DC2626" strokeWidth="1" strokeLinecap="round" />
+                        {/* Power LED (glows warm emerald when active) */}
+                        <circle
+                          cx="30"
+                          cy="29"
+                          r="1.35"
+                          fill={isActive ? '#34D399' : '#F59E0B'}
+                          stroke="#44403C"
+                          strokeWidth="0.6"
+                        />
+                        {/* Portafilter Handle */}
+                        <path d="M18.5 25.5V27.2H22.5V25.5" fill="#78716C" />
+                        <line x1="22.5" y1="26.8" x2="26.5" y2="27.5" stroke="#451A03" strokeWidth="1.7" strokeLinecap="round" />
+                        {/* Tiny Ceramic Cup Brewing Under Spout */}
+                        <path d="M18.5 29.2H23V31.8C23 32.5 22.3 32.8 21.6 32.8H19.9C19.2 32.8 18.5 32.5 18.5 31.8V29.2Z" fill="#FFF7ED" stroke="#57534E" strokeWidth="0.8" />
+                        <path d="M23 29.8H24C24.5 29.8 24.5 31.4 24 31.4H23" stroke="#FFF7ED" strokeWidth="0.8" />
+                        {/* Brewing Espresso Stream when active */}
+                        {isActive && (
+                          <line x1="20.7" y1="27.2" x2="20.7" y2="29.3" stroke="#451A03" strokeWidth="1.2" strokeLinecap="round" />
+                        )}
+
+                        {/* Glass Pastry Cloche Dome with Pink Donut (Right) */}
+                        <ellipse cx="50" cy="32.8" rx="10.5" ry="2.2" fill="#D6D3D1" stroke="#57534E" strokeWidth="1.1" />
+                        {/* Glazed Donut Inside */}
+                        <ellipse cx="50" cy="30.6" rx="6.2" ry="3.2" fill="#FDBA74" stroke="#9A3412" strokeWidth="1" />
+                        <path d="M44.6 30.2C45.5 27.6 54.5 27.6 55.4 30.2C54.2 31.1 52.8 30.1 51.6 30.8C50.4 31.5 49.4 30.2 48.2 30.9C47 31.5 45.6 30.9 44.6 30.2Z" fill="#F472B6" />
+                        <ellipse cx="50" cy="29.9" rx="1.6" ry="0.9" fill="#FFFBEB" />
+                        {/* Colorful Sprinkles */}
+                        <circle cx="47.2" cy="29.2" r="0.6" fill="#FDE047" />
+                        <circle cx="52.6" cy="29.1" r="0.6" fill="#38BDF8" />
+                        <circle cx="50.5" cy="28.3" r="0.55" fill="#4ADE80" />
+                        {/* Glass Dome Reflection */}
+                        <path
+                          d="M41.5 32.5C41.5 26.8 45.3 23.2 50 23.2C54.7 23.2 58.5 26.8 58.5 32.5"
+                          fill="rgba(224,242,254,0.32)"
+                          stroke="#94A3B8"
+                          strokeWidth="1.2"
+                        />
+                        <path d="M44.2 28.5C44.9 26.3 46.7 25 48.4 24.8" stroke="#FFFFFF" strokeWidth="1.3" strokeLinecap="round" opacity="0.85" />
+                        <circle cx="50" cy="22.1" r="1.4" fill="#E2E8F0" stroke="#64748B" strokeWidth="0.9" />
+
+                        {/* Wooden Countertop Slab */}
+                        <rect
+                          x="3"
+                          y="32.5"
+                          width="66"
+                          height="5"
+                          rx="2"
+                          fill="#D97706"
+                          stroke="#78350F"
+                          strokeWidth="1.7"
+                        />
+                        <line x1="6" y1="34.4" x2="66" y2="34.4" stroke="#FDE68A" strokeWidth="0.9" opacity="0.55" />
+
+                        {/* Warm Walnut Bar Front Cabinet */}
+                        <rect
+                          x="6"
+                          y="37.2"
+                          width="60"
+                          height="16.5"
+                          rx="2"
+                          fill="#92400E"
+                          stroke="#451A03"
+                          strokeWidth="1.8"
+                        />
+                        {/* Vertical Slatted Cafe Paneling */}
+                        <rect x="9.5" y="40" width="16" height="10.5" rx="1.2" fill="#B45309" stroke="#78350F" strokeWidth="1" />
+                        <rect x="28" y="40" width="16" height="10.5" rx="1.2" fill="#B45309" stroke="#78350F" strokeWidth="1" />
+                        <rect x="46.5" y="40" width="16" height="10.5" rx="1.2" fill="#B45309" stroke="#78350F" strokeWidth="1" />
+                        {/* Brass Center Plaque */}
+                        <circle cx="36" cy="45.2" r="3.4" fill="#FEF3C7" stroke="#78350F" strokeWidth="1" />
+                        <circle cx="36" cy="45.2" r="1.6" fill="#78350F" />
+                        <line x1="35" y1="43.8" x2="37" y2="46.6" stroke="#FEF3C7" strokeWidth="0.7" />
+
+                        {/* Striped Cafe Awning Canopy (Top) */}
+                        <path
+                          d="M3 11L7.5 3H64.5L69 11H3Z"
+                          fill="#FFFBEB"
+                          stroke="#78350F"
+                          strokeWidth="1.7"
+                          strokeLinejoin="round"
+                        />
+                        <path d="M9.5 3L6 11H16.5L18.8 3H9.5Z" fill="#DC2626" />
+                        <path d="M27.5 3L26.5 11H37.5L36.5 3H27.5Z" fill="#DC2626" />
+                        <path d="M45.5 3L47 11H57.5L54.5 3H45.5Z" fill="#DC2626" />
+                        {/* Scalloped Awning Trim */}
+                        {[7, 17, 27, 37, 47, 57].map((sx, idx) => (
+                          <path
+                            key={sx}
+                            d={`M${sx - 4} 11C${sx - 4} 14.2 ${sx + 6} 14.2 ${sx + 6} 11`}
+                            fill={idx % 2 === 0 ? '#DC2626' : '#FFFBEB'}
+                            stroke="#78350F"
+                            strokeWidth="1.2"
+                          />
+                        ))}
+                      </svg>
+
+                      {/* Floating Steam & Sparkles */}
+                      <motion.span
+                        animate={
+                          isActive
+                            ? { y: [0, -10, -16], opacity: [0, 1, 0], x: [0, -2, 2] }
+                            : { y: [0, -5, -9], opacity: [0, 0.55, 0] }
+                        }
+                        transition={{
+                          repeat: Infinity,
+                          duration: isActive ? 0.95 : 1.9,
+                          ease: 'easeOut',
+                        }}
+                        className="pointer-events-none absolute -top-2 left-3.5 text-[10px] font-black text-amber-100 drop-shadow-[0_0_3px_rgba(120,53,15,0.65)]"
+                      >
+                        ~
+                      </motion.span>
+                      {isActive && (
+                        <>
+                          <motion.span
+                            animate={{ y: [0, -12, -18], x: [0, 4, -2], opacity: [0, 1, 0] }}
+                            transition={{ repeat: Infinity, duration: 1.1, delay: 0.25, ease: 'easeOut' }}
+                            className="pointer-events-none absolute -top-3 left-6 text-xs"
+                          >
+                            ✨
+                          </motion.span>
+                          <motion.span
+                            animate={{ y: [0, -11, -16], opacity: [0, 0.95, 0], x: [0, -3, 1] }}
+                            transition={{ repeat: Infinity, duration: 1.05, delay: 0.45, ease: 'easeOut' }}
+                            className="pointer-events-none absolute -top-2 right-3 text-[11px]"
+                          >
+                            ☕
+                          </motion.span>
+                        </>
+                      )}
+
+                      {/* Corner Mini Cup Badge (matches Wardrobe & Arcade badge style) */}
+                      <span className="pointer-events-none absolute -right-1.5 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-amber-600 text-[8px] shadow-xs sm:h-4.5 sm:w-4.5 sm:text-[9px]">
+                        ☕
+                      </span>
+                    </div>
+
+                    <span className="mt-0.5 rounded bg-white/90 px-1.5 text-[8px] font-extrabold text-stone-700 shadow-2xs sm:text-[9px]">
                       咖啡吧
                     </span>
                   </div>
@@ -1562,6 +1860,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             let isGlowing = false;
             let isGiant = false;
             let isDead = false;
+            let isDrinking = false;
             let deadRemainSec = 0;
             let droppedAtKey = 0;
             let activeProp: RoomPropId | null = null;
@@ -1607,6 +1906,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 clockNow < vis.effectUntil;
               isGiant = effectActive && vis.effectType === 'giant';
               isDead = effectActive && vis.effectType === 'dead';
+              isDrinking =
+                arrived &&
+                activeProp === 'coffee' &&
+                !isDead &&
+                vis.drinkStartAt !== undefined &&
+                vis.drinkUntil !== undefined &&
+                clockNow >= vis.drinkStartAt &&
+                clockNow < vis.drinkUntil;
+
               if (isDead && vis.effectUntil !== undefined) {
                 deadRemainSec = Math.max(
                   1,
@@ -1629,6 +1937,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
               if (isDead) {
                 bubbleText = `💀 復活 ${deadRemainSec}s`;
+              } else if (isDrinking) {
+                bubbleText = '☕ 咕嚕咕嚕～';
               } else if (vis.greeting === '🔄 復活歸隊！' && sinceDrop < 2600) {
                 bubbleText = vis.greeting;
               } else if (player.pos?.em && arrived && !expiredCoffeeEasterEgg) {
@@ -1766,7 +2076,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -6, scale: 0.8 }}
                         transition={{ delay: isDropping ? 0.45 : 0 }}
-                        className="absolute -top-10 whitespace-nowrap rounded-full border border-stone-200 bg-white px-2.5 py-0.5 text-[10px] font-black text-stone-800 shadow-md"
+                        className={`absolute z-30 whitespace-nowrap rounded-full border border-stone-200 bg-white px-2.5 py-0.5 text-[10px] font-black text-stone-800 shadow-md transition-[top] duration-300 ${
+                          isGiant ? '-top-20 sm:-top-22' : '-top-10'
+                        }`}
                       >
                         {bubbleText}
                       </motion.div>
@@ -1778,7 +2090,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         initial={{ opacity: 0, scale: 0.6, y: 4 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.6 }}
-                        className="absolute -top-8 inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-emerald-500 px-2 py-0.5 text-[9px] font-black tracking-wide text-white shadow-md ring-2 ring-white"
+                        className={`absolute z-30 inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-emerald-500 px-2 py-0.5 text-[9px] font-black tracking-wide text-white shadow-md ring-2 ring-white transition-[top] duration-300 ${
+                          isGiant ? '-top-18 sm:-top-20' : '-top-8'
+                        }`}
                       >
                         <Check className="h-2.5 w-2.5 stroke-[3]" /> READY
                       </motion.div>
@@ -2082,31 +2396,38 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     </>
                   )}
 
-                  {/* Cute Among Us-style Character Body with Headwear, Jukebox Dance, Giant Grow & Death */}
+                  {/* Persistent Mario Giant Scale Wrapper (grows ONCE, holds size while walking/sitting/dancing for full 5s) */}
                   <motion.div
-                    key={`${player.color || ''}-${player.hat || ''}-${stageMode}-${hasAnswered ? 'a' : 'w'}-${isCorrectReveal ? 'c' : isWrongReveal ? 'x' : 'n'}-${isInteracting ? activeProp : 'none'}-${isGiant ? 'giant' : isDead ? 'dead' : 'norm'}`}
                     style={{ transformOrigin: 'bottom center' }}
-                    initial={
-                      isGiant
-                        ? { scale: 1, y: 0 }
-                        : isDead
+                    animate={isGiant ? GIANT_ANIMATE : GIANT_RESET}
+                    transition={isGiant ? GIANT_TRANSITION : GIANT_RESET_TRANSITION}
+                    className={`relative flex flex-col items-center transition-[filter] duration-300 ${
+                      isWrongReveal
+                        ? 'saturate-50 brightness-95'
+                        : isGlowing
+                          ? 'brightness-125 drop-shadow-[0_0_12px_rgba(250,204,21,0.95)]'
+                          : isGiant
+                            ? 'brightness-110 drop-shadow-[0_0_14px_rgba(251,146,60,0.8)]'
+                            : ''
+                    }`}
+                  >
+                    {/* Cute Among Us-style Character Body with Headwear, Drinking Sip, Jukebox Dance & Death */}
+                    <motion.div
+                      key={`${player.color || ''}-${player.hat || ''}-${stageMode}-${hasAnswered ? 'a' : 'w'}-${isCorrectReveal ? 'c' : isWrongReveal ? 'x' : 'n'}-${isInteracting ? activeProp : 'none'}-${isDrinking ? 'drink' : isDead ? 'dead' : 'norm'}`}
+                      style={{ transformOrigin: 'bottom center' }}
+                      initial={
+                        isDead
                           ? { scaleX: 1.32, scaleY: 0.58, rotate: -14 }
                           : stageMode === 'question' && hasAnswered
                             ? { scale: 1.2, y: -8 }
                             : { scale: 1 }
-                    }
-                    animate={
-                      isGiant
-                        ? {
-                            scale: [1, 1.28, 1.06, 1.54, 1.34, 1.78],
-                            y: [0, -6, 0, -9, -2, 0],
-                            rotate: 0,
-                          }
-                        : isDead
+                      }
+                      animate={
+                        isDead
                           ? {
                               scaleX: [1.32, 0.94, 1.06, 1],
                               scaleY: [0.58, 1.08, 0.96, 1],
-                              rotate: [ -14, 6, -3, 0 ],
+                              rotate: [-14, 6, -3, 0],
                               y: 0,
                             }
                           : isCorrectReveal
@@ -2121,81 +2442,85 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                                   rotate: [0, -16, 16, -12, 10, -12],
                                   y: [0, 2, 0, 3, 2],
                                 }
-                              : isDancing
+                              : isDrinking
                                 ? {
-                                    y: [0, -9, -1, -7, 0],
-                                    rotate: [-14, 14, -12, 12, -14],
-                                    scaleX: [1, 1.09, 0.93, 1.07, 1],
-                                    scaleY: [1, 0.92, 1.08, 0.94, 1],
+                                    rotate:
+                                      facing === 'left'
+                                        ? [0, 9, 11, 2, 9, 11, 0]
+                                        : [0, -9, -11, -2, -9, -11, 0],
+                                    y: [0, -2.5, -3, 0, -2.5, -3, 0],
+                                    scaleX: [1, 0.97, 0.96, 1, 0.97, 0.96, 1],
+                                    scaleY: [1, 1.04, 1.05, 1, 1.04, 1.05, 1],
                                   }
-                                : isInteracting && activeProp === 'arcade'
-                                  ? { rotate: [-4, 4, -4], y: [0, -3, 0] }
-                                  : isInteracting
-                                    ? { y: [0, -2.5, 0], rotate: [0, -3, 0] }
-                                    : isWalking
-                                      ? { rotate: [-5, 5, -5], y: [0, -3, 0] }
-                                      : isSitting
-                                        ? { rotate: 0, y: [0, -1, 0] }
-                                        : { rotate: 0, y: [0, -1.5, 0] }
-                    }
-                    transition={
-                      isGiant
-                        ? {
-                            duration: 0.95,
-                            times: [0, 0.2, 0.36, 0.58, 0.78, 1],
-                            ease: 'easeInOut',
-                          }
-                        : isDead
+                                : isDancing
+                                  ? {
+                                      y: [0, -9, -1, -7, 0],
+                                      rotate: [-14, 14, -12, 12, -14],
+                                      scaleX: [1, 1.09, 0.93, 1.07, 1],
+                                      scaleY: [1, 0.92, 1.08, 0.94, 1],
+                                    }
+                                  : isInteracting && activeProp === 'arcade'
+                                    ? { rotate: [-4, 4, -4], y: [0, -3, 0] }
+                                    : isInteracting
+                                      ? { y: [0, -2.5, 0], rotate: [0, -3, 0] }
+                                      : isWalking
+                                        ? { rotate: [-5, 5, -5], y: [0, -3, 0] }
+                                        : isSitting
+                                          ? { rotate: 0, y: [0, -1, 0] }
+                                          : { rotate: 0, y: [0, -1.5, 0] }
+                      }
+                      transition={
+                        isDead
                           ? { duration: 0.48, ease: 'easeOut' }
                           : isCorrectReveal
                             ? { duration: 0.75, ease: 'easeOut' }
                             : isWrongReveal
                               ? { duration: 0.65, ease: 'easeInOut' }
-                              : isDancing
+                              : isDrinking
                                 ? {
-                                    repeat: Infinity,
-                                    duration: 0.72,
+                                    duration: 1.25,
+                                    times: [0, 0.22, 0.36, 0.52, 0.72, 0.86, 1],
                                     ease: 'easeInOut',
                                   }
-                                : isInteracting
+                                : isDancing
                                   ? {
                                       repeat: Infinity,
-                                      duration: activeProp === 'arcade' ? 0.35 : 0.65,
+                                      duration: 0.72,
                                       ease: 'easeInOut',
                                     }
-                                  : isWalking
+                                  : isInteracting
                                     ? {
                                         repeat: Infinity,
-                                        duration: 0.34,
+                                        duration: activeProp === 'arcade' ? 0.35 : 0.65,
                                         ease: 'easeInOut',
                                       }
-                                    : {
-                                        repeat: Infinity,
-                                        duration: 2.2,
-                                        ease: 'easeInOut',
-                                      }
-                    }
-                    className={`relative flex flex-col items-center transition-[filter] duration-300 ${
-                      isWrongReveal
-                        ? 'saturate-50 brightness-95'
-                        : isGlowing
-                          ? 'brightness-125 drop-shadow-[0_0_12px_rgba(250,204,21,0.95)]'
-                          : isGiant
-                            ? 'brightness-110 drop-shadow-[0_0_14px_rgba(251,146,60,0.8)]'
-                            : ''
-                    }`}
-                  >
-                    <CrewmateBody
-                      color={player.color}
-                      hat={player.hat}
-                      seed={player.id}
-                      facing={facing}
-                      sitting={isSitting}
-                      compact={compactBody}
-                      dancing={isDancing}
-                      dead={isDead}
-                      size="stage"
-                    />
+                                    : isWalking
+                                      ? {
+                                          repeat: Infinity,
+                                          duration: 0.34,
+                                          ease: 'easeInOut',
+                                        }
+                                      : {
+                                          repeat: Infinity,
+                                          duration: 2.2,
+                                          ease: 'easeInOut',
+                                        }
+                      }
+                      className="relative flex flex-col items-center"
+                    >
+                      <CrewmateBody
+                        color={player.color}
+                        hat={player.hat}
+                        seed={player.id}
+                        facing={facing}
+                        sitting={isSitting}
+                        compact={compactBody}
+                        dancing={isDancing}
+                        drinking={isDrinking}
+                        dead={isDead}
+                        size="stage"
+                      />
+                    </motion.div>
                   </motion.div>
 
                   {/* Nameplate (Host Crown sits cleanly inside nameplate so hats never collide!) */}

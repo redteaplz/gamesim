@@ -438,6 +438,7 @@ interface CrewmateBodyProps {
   sitting?: boolean;
   compact?: boolean;
   dancing?: boolean;
+  drinking?: boolean;
   dead?: boolean;
   size?: 'stage' | 'preview';
 }
@@ -453,6 +454,7 @@ export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
   sitting = false,
   compact = false,
   dancing = false,
+  drinking = false,
   dead = false,
   size = 'stage',
 }) => {
@@ -608,6 +610,91 @@ export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
           />
         </div>
       </div>
+
+      {/* Animated Ceramic Coffee Mug & Steam when drinking at the coffee bar */}
+      {drinking && (
+        <motion.div
+          animate={{
+            y: [0, -7, -8, -1, -7, -8, 0],
+            x:
+              facing === 'left'
+                ? [0, 3, 4, 0, 3, 4, 0]
+                : [0, -3, -4, 0, -3, -4, 0],
+            rotate:
+              facing === 'left'
+                ? [0, 26, 30, 4, 26, 30, 0]
+                : [0, -26, -30, -4, -26, -30, 0],
+          }}
+          transition={{
+            duration: 1.25,
+            times: [0, 0.22, 0.36, 0.52, 0.72, 0.86, 1],
+            ease: 'easeInOut',
+          }}
+          style={{
+            left: facing === 'left' ? (isPreview ? '-18px' : '-10px') : 'auto',
+            right: facing === 'right' ? (isPreview ? '-18px' : '-10px') : 'auto',
+            top: isPreview ? '34px' : compact ? '12px' : '15px',
+            transformOrigin: facing === 'left' ? 'right center' : 'left center',
+          }}
+          className="pointer-events-none absolute z-30"
+        >
+          {/* Rising steam wisps above the mug */}
+          <motion.span
+            animate={{ y: [0, -7, -12], opacity: [0, 0.9, 0], x: [0, -1.5, 1.5] }}
+            transition={{ repeat: Infinity, duration: 0.7, ease: 'easeOut' }}
+            className="pointer-events-none absolute -top-2.5 left-1 text-[9px] font-black leading-none text-amber-100 drop-shadow-[0_0_2px_rgba(120,53,15,0.6)]"
+          >
+            ~
+          </motion.span>
+          <motion.span
+            animate={{ y: [0, -8, -13], opacity: [0, 0.8, 0], x: [0, 1.5, -1] }}
+            transition={{ repeat: Infinity, duration: 0.75, delay: 0.25, ease: 'easeOut' }}
+            className="pointer-events-none absolute -top-3 left-2.5 text-[8px] font-black leading-none text-white drop-shadow-[0_0_2px_rgba(120,53,15,0.5)]"
+          >
+            ~
+          </motion.span>
+
+          {/* Mini SVG Latte Mug (handle points outward) */}
+          <svg
+            width={isPreview ? 24 : compact ? 13 : 16}
+            height={isPreview ? 22 : compact ? 12 : 15}
+            viewBox="0 0 18 16"
+            fill="none"
+            className="overflow-visible drop-shadow-sm"
+            style={{ transform: facing === 'left' ? 'scaleX(-1)' : undefined }}
+          >
+            {/* Outer Handle */}
+            <path
+              d="M13 5.5H14.6C15.9 5.5 16.8 6.4 16.8 7.7V8.4C16.8 9.7 15.9 10.6 14.6 10.6H13"
+              stroke="#78350F"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            <path
+              d="M13 5.8H14.5C15.6 5.8 16.4 6.6 16.4 7.7V8.4C16.4 9.5 15.6 10.3 14.5 10.3H13"
+              stroke="#FFF7ED"
+              strokeWidth="0.9"
+              strokeLinecap="round"
+            />
+            {/* Ceramic Mug Body */}
+            <path
+              d="M2.5 3.5H13.5V10.8C13.5 12.8 11.9 14.2 9.9 14.2H6.1C4.1 14.2 2.5 12.8 2.5 10.8V3.5Z"
+              fill="#FFF7ED"
+              stroke="#57534E"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            {/* Kraft Café Sleeve Band */}
+            <rect x="2.9" y="7" width="10.2" height="3.2" fill="#D97706" opacity="0.88" />
+            {/* Tiny White Heart on Sleeve */}
+            <circle cx="8" cy="8.6" r="0.9" fill="#FEF3C7" />
+            {/* Dark Espresso Surface */}
+            <ellipse cx="8" cy="3.6" rx="5.3" ry="1.6" fill="#451A03" stroke="#57534E" strokeWidth="1.2" />
+            {/* Latte Foam Dot */}
+            <ellipse cx="7.4" cy="3.5" rx="1.8" ry="0.6" fill="#FDE68A" opacity="0.85" />
+          </svg>
+        </motion.div>
+      )}
 
       {/* Little Legs (supports seated, standing, and lively dancing kicks!) */}
       {sitting ? (

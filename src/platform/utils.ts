@@ -64,9 +64,10 @@ export function getSuitColor(
     const found = SUIT_COLOR_OPTIONS.find((c) => c.id === colorId);
     if (found) return found;
   }
+  const safeSeed = typeof fallbackSeed === 'string' ? fallbackSeed : '';
   let hash = 0;
-  for (let i = 0; i < fallbackSeed.length; i++) {
-    hash = (hash * 31 + fallbackSeed.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < safeSeed.length; i++) {
+    hash = (hash * 31 + safeSeed.charCodeAt(i)) >>> 0;
   }
   return SUIT_COLOR_OPTIONS[hash % SUIT_COLOR_OPTIONS.length];
 }
@@ -160,6 +161,12 @@ export const sfx = {
     playTone(659.25, 0.09, 'triangle', 0.065, 0.09);
     playTone(783.99, 0.09, 'triangle', 0.065, 0.18);
     playTone(1046.5, 0.16, 'sine', 0.07, 0.27);
+  },
+  coffeeSip: () => {
+    playTone(440, 0.05, 'sine', 0.04, 0);
+    playTone(587.33, 0.06, 'sine', 0.045, 0.14);
+    playTone(523.25, 0.07, 'triangle', 0.035, 0.34);
+    playTone(659.25, 0.08, 'sine', 0.04, 0.52);
   },
   powerup: () => {
     playTone(587.33, 0.08, 'sine', 0.06, 0);

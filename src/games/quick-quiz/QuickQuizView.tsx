@@ -89,7 +89,10 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   const gameState = room.state as unknown as QuizGameState | null;
   const settings = room.meta.settings as unknown as QuizSettings;
   const players = useMemo(
-    () => Object.values(room.players || {}),
+    () =>
+      Object.values(room.players || {}).filter(
+        (p): p is PlayerState => Boolean(p && typeof p.id === 'string' && p.id)
+      ),
     [room.players]
   );
 

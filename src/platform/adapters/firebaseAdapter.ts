@@ -35,6 +35,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
   private user: PlayerProfile | null = null;
   private serverTimeOffset = 0;
   private presenceUnsub: (() => void) | null = null;
+  private presenceOnlineRef: ReturnType<typeof ref> | null = null;
 
   constructor(config: FirebaseClientConfig) {
     this.app = getApps().length ? getApp() : initializeApp(config);
@@ -202,6 +203,10 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       this.presenceUnsub();
       this.presenceUnsub = null;
     }
+    if (this.presenceOnlineRef) {
+      onDisconnect(this.presenceOnlineRef).cancel().catch(() => {});
+      this.presenceOnlineRef = null;
+    }
   }
 
   private setupPresence(code: string, playerId: string) {
@@ -210,6 +215,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       this.db,
       this.roomPath(code, `players/${playerId}/online`)
     );
+    this.presenceOnlineRef = onlineRef;
     const connectedRef = ref(this.db, '.info/connected');
     this.presenceUnsub = onValue(connectedRef, (snap) => {
       if (snap.val() === true) {
@@ -220,14 +226,21 @@ export class FirebaseRoomAdapter implements RoomAdapter {
   }
 
   async leaveRoom(code: string, playerId: string): Promise<void> {
-    this.clearPresence();
     const upper = code.trim().toUpperCase();
+    const onlineRef = ref(
+      this.db,
+      this.roomPath(upper, `players/${playerId}/online`)
+    );
+    this.clearPresence();
+    await onDisconnect(onlineRef).cancel().catch(() => {});
     await this.releaseWardrobeLock(upper, playerId).catch(() => {});
     await remove(ref(this.db, this.roomPath(upper, `players/${playerId}`)));
     const snap = await get(ref(this.db, this.roomPath(upper)));
     if (!snap.exists()) return;
     const room = snap.val() as RoomData;
-    const players = Object.values(room.players || {}).filter((p) => !p.isBot);
+    const players = Object.values(room.players || {}).filter(
+      (p) => Boolean(p && p.id && !p.isBot)
+    );
     if (players.length === 0) {
       await Promise.all([
         remove(ref(this.db, this.roomPath(upper))),
@@ -236,11 +249,11 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       return;
     }
     const metaPatch: Record<string, unknown> = {};
-    if (room.meta.hostId === playerId) {
-      players.sort((a, b) => a.joinedAt - b.joinedAt);
+    if (room.meta?.hostId === playerId) {
+      players.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
       metaPatch.hostId = players[0].id;
     }
-    if (room.meta.wardrobeLock?.playerId === playerId) {
+    if (room.meta?.wardrobeLock?.playerId === playerId) {
       metaPatch.wardrobeLock = null;
     }
     if (Object.keys(metaPatch).length > 0) {
@@ -253,13 +266,35 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     onUpdate: (room: RoomData | null) => void
   ): () => void {
     const roomRef = ref(this.db, this.roomPath(code));
-    return onValue(roomRef, (snap) => {
-      if (!snap.exists()) {
-        onUpdate(null);
-        return;
+    return onValue(
+      roomRef,
+      (snap) => {
+        if (!snap.exists()) {
+          onUpdate(null);
+          return;
+        }
+        const raw = snap.val() as RoomData | null;
+        // Guard against ghost rooms created by late onDisconnect writes after room deletion
+        if (!raw || !raw.meta?.code) {
+          onUpdate(null);
+          return;
+        }
+        // Filter out partial/ghost player entries (e.g. { online: false } without id)
+        const cleanPlayers: Record<string, PlayerState> = {};
+        for (const [key, val] of Object.entries(raw.players || {})) {
+          if (val && typeof val === 'object' && typeof val.id === 'string' && val.id) {
+            cleanPlayers[key] = val;
+          }
+        }
+        onUpdate({
+          ...raw,
+          players: cleanPlayers,
+        });
+      },
+      (err) => {
+        console.warn('Firebase room subscription error:', err);
       }
-      onUpdate(snap.val() as RoomData);
-    });
+    );
   }
 
   async patchRoom(code: string, updates: Record<string, unknown>): Promise<void> {
@@ -289,8 +324,14 @@ export class FirebaseRoomAdapter implements RoomAdapter {
   }
 
   async removePlayer(code: string, playerId: string): Promise<void> {
-    await this.releaseWardrobeLock(code, playerId).catch(() => {});
-    await remove(ref(this.db, this.roomPath(code, `players/${playerId}`)));
+    const upper = code.trim().toUpperCase();
+    const onlineRef = ref(
+      this.db,
+      this.roomPath(upper, `players/${playerId}/online`)
+    );
+    await onDisconnect(onlineRef).cancel().catch(() => {});
+    await this.releaseWardrobeLock(upper, playerId).catch(() => {});
+    await remove(ref(this.db, this.roomPath(upper, `players/${playerId}`)));
   }
 
   async acquireWardrobeLock(
