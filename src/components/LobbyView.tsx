@@ -22,8 +22,6 @@ interface LobbyViewProps {
   loading: boolean;
 }
 
-const PRESET_MAX_PLAYERS = [4, 6, 8, 10, 12, 16];
-
 export const LobbyView: React.FC<LobbyViewProps> = ({
   name,
   initialRoomCode = '',
@@ -224,32 +222,13 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                     {maxPlayers} 人 / {maxPlayers} 張椅子
                   </span>
                 </div>
-                <div className="grid grid-cols-6 gap-1.5">
-                  {PRESET_MAX_PLAYERS.map((count) => (
-                    <button
-                      key={count}
-                      type="button"
-                      onClick={() => {
-                        sfx.click();
-                        setMaxPlayers(count);
-                      }}
-                      className={`rounded-xl py-1.5 text-xs font-extrabold tabular-nums transition ${
-                        maxPlayers === count
-                          ? 'bg-stone-900 text-white shadow-xs'
-                          : 'bg-white text-stone-600 ring-1 ring-stone-200 hover:bg-stone-100'
-                      }`}
-                    >
-                      {count}人
-                    </button>
-                  ))}
-                </div>
                 <input
                   type="range"
                   min={2}
                   max={16}
                   value={maxPlayers}
                   onChange={(e) => setMaxPlayers(Number(e.target.value))}
-                  className="mt-3 w-full accent-rose-500"
+                  className="mt-1 w-full accent-rose-500"
                 />
                 <div className="mt-0.5 flex justify-between text-[10px] font-semibold text-stone-400">
                   <span>2 人</span>
