@@ -41,7 +41,7 @@ export type MusicPhase = 'picking' | 'question' | 'reveal' | 'podium';
 export interface MusicSolveAction {
   solved: true;
   answeredAt: number;
-  elapsedMs: number;
+  elapsedMs?: number;
 }
 
 export interface MusicGuessFeedItem {

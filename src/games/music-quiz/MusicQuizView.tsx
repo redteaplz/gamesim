@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { CrewmateBadge } from '../../components/CrewmateAvatar';
 import { LobbyRoomStage } from '../../components/LobbyRoomStage';
+import { randomFloorSpot } from '../../platform/roomGeometry';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import {
   formatScore,
@@ -188,14 +189,22 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   );
 
   const guessFeed = useMemo<MusicGuessFeedItem[]>(() => {
-    const raw = (feedBucket ? room.actions?.[feedBucket] : undefined) as
-      | Record<string, MusicGuessFeedItem>
-      | undefined;
+    const raw = (
+      feedBucket
+        ? (room.feed?.[feedBucket] ?? room.actions?.[feedBucket])
+        : undefined
+    ) as Record<string, MusicGuessFeedItem> | undefined;
     if (!raw) return [];
     return Object.values(raw)
-      .sort((a, b) => a.at - b.at)
+      .filter((item): item is MusicGuessFeedItem => Boolean(item && item.text))
+      .sort((a, b) => (a.at || 0) - (b.at || 0))
       .slice(-24);
-  }, [room.actions, feedBucket]);
+  }, [room.feed, room.actions, feedBucket]);
+
+  const activePlayers = useMemo(() => {
+    const online = players.filter((p) => p.online !== false);
+    return online.length > 0 ? online : players;
+  }, [players]);
 
   const mySolve = roundSolves?.[currentUserId];
   const solvedPlayerIds = useMemo(
@@ -206,9 +215,22 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     [roundSolves, pickerId]
   );
   const solvedCount = solvedPlayerIds.length;
+  const activeSolvedCount = useMemo(
+    () =>
+      activePlayers.filter(
+        (p) => p.id !== pickerId && Boolean(roundSolves?.[p.id])
+      ).length,
+    [activePlayers, pickerId, roundSolves]
+  );
   const totalGuessers = isVersus
     ? Math.max(1, players.length - (pickerId ? 1 : 0))
     : players.length;
+  const activeTotalGuessers = isVersus
+    ? Math.max(
+        1,
+        activePlayers.filter((p) => p.id !== pickerId).length
+      )
+    : activePlayers.length;
 
   const usedTrackIdSet = useMemo(
     () => new Set(gameState?.usedTrackIds || []),
@@ -497,7 +519,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     const nextState: MusicGameState = {
       ...gameState,
       phase: 'question',
-      roundStartedAt: adapter.getServerNow(),
+      roundStartedAt: adapter.getServerTimestamp() as number,
       trackId: finalTrack.id,
       currentTrack: finalTrack,
       usedTrackIds: nextUsed,
@@ -505,10 +527,21 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       lastRoundResults: null,
     };
 
-    await adapter.patchRoom(room.meta.code, {
-      state: nextState,
-    });
-    setSubmittingPick(false);
+    try {
+      const ok = await adapter.updateGameStateIfMatch(
+        room.meta.code,
+        gameState.roundIndex,
+        'picking',
+        nextState as unknown as Record<string, unknown>
+      );
+      if (!ok) {
+        setPickError('本回合已切換或逾時跳過');
+      }
+    } catch {
+      setPickError('送出歌曲失敗，請再試一次');
+    } finally {
+      setSubmittingPick(false);
+    }
   };
 
   const handleRandomPick = async () => {
@@ -543,9 +576,9 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     }
   };
 
-  // Compute next DJ in versus mode
+  // Compute next online DJ in versus mode
   const getNextPickerId = (currentRoundIdx: number): string => {
-    const activeIds = players.map((p) => p.id);
+    const activeIds = activePlayers.map((p) => p.id);
     const baseOrder = (gameState?.turnOrder || activeIds).filter((id) =>
       activeIds.includes(id)
     );
@@ -564,24 +597,51 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       ...gameState,
       phase: 'picking',
       roundIndex: nextIdx,
-      roundStartedAt: adapter.getServerNow(),
+      roundStartedAt: adapter.getServerTimestamp() as number,
       pickerId: nextPickerId,
       currentTrack: null,
       trackId: null,
       lastRoundResults: null,
     };
-    await adapter.patchRoom(room.meta.code, {
-      state: nextState,
-    });
+    try {
+      await adapter.updateGameStateIfMatch(
+        room.meta.code,
+        gameState.roundIndex,
+        'picking',
+        nextState as unknown as Record<string, unknown>
+      );
+    } catch {
+      skippingPickRef.current = false;
+    }
   };
 
-  // Host auto-skips if DJ times out picking a song
+  const handleSkipPickerRef = useRef(handleSkipPicker);
+  useEffect(() => {
+    handleSkipPickerRef.current = handleSkipPicker;
+  });
+
+  // Host auto-skips if DJ times out picking a song (or ends gracefully if <2 active players handled below)
   useEffect(() => {
     if (!isHost || !gameState || gameState.phase !== 'picking') return;
+    if (isVersus && activePlayers.length < 2) return;
     if (remainingMs <= 0) {
-      void handleSkipPicker();
+      void handleSkipPickerRef.current();
     }
-  }, [isHost, gameState?.phase, gameState?.roundIndex, remainingMs <= 0]);
+  }, [isHost, gameState?.phase, gameState?.roundIndex, remainingMs <= 0, isVersus, activePlayers.length]);
+
+  // Host auto-skips departed or offline DJ after 3.5s so the match never stalls
+  useEffect(() => {
+    if (!isHost || !gameState || gameState.phase !== 'picking' || !isVersus) {
+      return;
+    }
+    if (activePlayers.length < 2) return;
+    const djOffline = !pickerPlayer || pickerPlayer.online === false;
+    if (!djOffline) return;
+    const t = window.setTimeout(() => {
+      void handleSkipPickerRef.current();
+    }, 3500);
+    return () => window.clearTimeout(t);
+  }, [isHost, gameState?.phase, gameState?.roundIndex, isVersus, pickerPlayer, activePlayers.length]);
 
   // Bot DJ auto-picks a song in local testing
   useEffect(() => {
@@ -605,40 +665,52 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     if (revealingRef.current) return;
     revealingRef.current = true;
 
-    const { results, playerPatches } = evaluateMusicRound(
-      room.players,
-      (roundSolves || null) as Record<string, unknown> | null,
-      gameState.timeLimitSec,
-      pickerId
-    );
+    try {
+      const { results, playerPatches } = evaluateMusicRound(
+        room.players,
+        (roundSolves || null) as Record<string, unknown> | null,
+        gameState.timeLimitSec,
+        pickerId,
+        gameState.roundStartedAt
+      );
 
-    const nextState: MusicGameState = {
-      ...gameState,
-      phase: 'reveal',
-      lastRoundResults: results,
-    };
+      const nextState: MusicGameState = {
+        ...gameState,
+        phase: 'reveal',
+        lastRoundResults: results,
+      };
 
-    const updates: Record<string, unknown> = {
-      state: nextState,
-    };
-    for (const [pid, patch] of Object.entries(playerPatches)) {
-      for (const [field, val] of Object.entries(patch)) {
-        updates[`players/${pid}/${field}`] = val;
+      const updates: Record<string, unknown> = {
+        state: nextState,
+      };
+      for (const [pid, patch] of Object.entries(playerPatches)) {
+        for (const [field, val] of Object.entries(patch)) {
+          updates[`players/${pid}/${field}`] = val;
+        }
       }
-    }
 
-    await adapter.patchRoom(room.meta.code, updates);
+      await adapter.patchRoom(room.meta.code, updates);
+    } catch (err) {
+      revealingRef.current = false;
+      console.warn('MusicQuiz reveal failed:', err);
+    }
   };
 
-  // Host auto-reveals when timer expires or all non-DJ guessers solved
+  const handleRevealRef = useRef(handleReveal);
+  useEffect(() => {
+    handleRevealRef.current = handleReveal;
+  });
+
+  // Host auto-reveals when timer expires or all ONLINE non-DJ guessers solved (ref prevents stale closure!)
   useEffect(() => {
     if (!isHost || !gameState || gameState.phase !== 'question') return;
-    const allSolved = totalGuessers > 0 && solvedCount >= totalGuessers;
+    const allSolved =
+      activeTotalGuessers > 0 && activeSolvedCount >= activeTotalGuessers;
     const autoReveal = settings.autoRevealWhenAllSolved ?? true;
     if (remainingMs <= 0 || (autoReveal && allSolved)) {
       const delay = allSolved && remainingMs > 0 ? 700 : 0;
       const t = window.setTimeout(() => {
-        void handleReveal();
+        void handleRevealRef.current();
       }, delay);
       return () => window.clearTimeout(t);
     }
@@ -647,8 +719,8 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     gameState?.phase,
     gameState?.roundIndex,
     remainingMs <= 0,
-    solvedCount,
-    totalGuessers,
+    activeSolvedCount,
+    activeTotalGuessers,
     settings.autoRevealWhenAllSolved,
   ]);
 
@@ -678,9 +750,9 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                 Math.floor(Math.random() * BOT_WRONG_GUESSES.length)
               ],
               kind: 'guess',
-              at: adapter.getServerNow(),
+              at: adapter.getServerTimestamp() as number,
             };
-            void adapter.submitAction(
+            void adapter.submitFeedMessage(
               room.meta.code,
               feedBucket,
               msgId,
@@ -695,12 +767,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           5000 + Math.random() * Math.min(15000, timeLimitMs * 0.65);
         timers.push(
           window.setTimeout(() => {
-            const serverNow = adapter.getServerNow();
+            const ts = adapter.getServerTimestamp() as number;
             const msgId = generateId('m');
             const solveAction: MusicSolveAction = {
               solved: true,
-              answeredAt: serverNow,
-              elapsedMs: Math.round(solveDelay),
+              answeredAt: ts,
             };
             const solvedMsg: MusicGuessFeedItem = {
               id: msgId,
@@ -710,11 +781,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
               ...(bot.hat ? { hat: bot.hat } : {}),
               text: '猜中了這首歌！🎉',
               kind: 'solved',
-              at: serverNow,
+              at: ts,
             };
             void adapter.patchRoom(room.meta.code, {
               [`actions/${solveBucket}/${bot.id}`]: solveAction,
-              [`actions/${feedBucket}/${msgId}`]: solvedMsg,
+              [`feed/${feedBucket}/${msgId}`]: solvedMsg,
             });
           }, solveDelay)
         );
@@ -757,10 +828,10 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         timeLimitMs,
         Math.max(0, serverNow - gameState.roundStartedAt)
       );
+      const ts = adapter.getServerTimestamp() as number;
       const solveAction: MusicSolveAction = {
         solved: true,
-        answeredAt: serverNow,
-        elapsedMs: solveElapsed,
+        answeredAt: ts,
       };
       const msgId = generateId('m');
       const solvedMsg: MusicGuessFeedItem = {
@@ -771,11 +842,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         ...(me?.hat ? { hat: me.hat } : {}),
         text: `猜中了這首歌！（${formatSeconds(solveElapsed)}）🎉`,
         kind: 'solved',
-        at: serverNow,
+        at: ts,
       };
       await adapter.patchRoom(room.meta.code, {
         [`actions/${solveBucket}/${currentUserId}`]: solveAction,
-        [`actions/${feedBucket}/${msgId}`]: solvedMsg,
+        [`feed/${feedBucket}/${msgId}`]: solvedMsg,
       });
       return;
     }
@@ -802,9 +873,9 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       ...(me?.hat ? { hat: me.hat } : {}),
       text: raw.slice(0, 32),
       kind: 'guess',
-      at: adapter.getServerNow(),
+      at: adapter.getServerTimestamp() as number,
     };
-    await adapter.submitAction(
+    await adapter.submitFeedMessage(
       room.meta.code,
       feedBucket,
       msgId,
@@ -813,10 +884,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   };
 
   const hasTargetWinner = isVersus
-    ? players.some((p) => (p.score || 0) >= targetScore)
+    ? players.some((p) => (p.score || 0) >= targetScore) ||
+      activePlayers.length < 2
     : false;
 
-  // Single atomic multi-path write for next round / finish + prune previous round's actions
+  // Single atomic multi-path write for next round / finish + prune previous round's actions & feed
   const handleNext = async () => {
     if (!isHost || !gameState) return;
     const prevSolve = `r${gameState.roundIndex}`;
@@ -831,6 +903,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         await adapter.patchRoom(room.meta.code, {
           [`actions/${prevSolve}`]: null,
           [`actions/${prevFeed}`]: null,
+          [`feed/${prevFeed}`]: null,
           'meta/status': 'finished',
           state: podiumState,
         });
@@ -843,7 +916,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         ...gameState,
         phase: 'picking',
         roundIndex: nextIdx,
-        roundStartedAt: adapter.getServerNow(),
+        roundStartedAt: adapter.getServerTimestamp() as number,
         pickerId: nextPickerId,
         currentTrack: null,
         trackId: null,
@@ -852,6 +925,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       await adapter.patchRoom(room.meta.code, {
         [`actions/${prevSolve}`]: null,
         [`actions/${prevFeed}`]: null,
+        [`feed/${prevFeed}`]: null,
         state: nextState,
       });
       return;
@@ -872,6 +946,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       await adapter.patchRoom(room.meta.code, {
         [`actions/${prevSolve}`]: null,
         [`actions/${prevFeed}`]: null,
+        [`feed/${prevFeed}`]: null,
         'meta/status': 'finished',
         state: podiumState,
       });
@@ -884,7 +959,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       roundIndex: nextIdx,
       totalRounds: gameState.totalRounds,
       timeLimitSec: gameState.timeLimitSec,
-      roundStartedAt: adapter.getServerNow(),
+      roundStartedAt: adapter.getServerTimestamp() as number,
       trackId: trackIds[nextIdx],
       lastRoundResults: null,
     };
@@ -892,6 +967,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     await adapter.patchRoom(room.meta.code, {
       [`actions/${prevSolve}`]: null,
       [`actions/${prevFeed}`]: null,
+      [`feed/${prevFeed}`]: null,
       state: nextState,
     });
   };
@@ -920,7 +996,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         timeLimitSec: settings.timeLimitSec || 30,
         pickTimeLimitSec: settings.pickTimeLimitSec || 45,
         targetScore: settings.targetScore || 3000,
-        roundStartedAt: adapter.getServerNow(),
+        roundStartedAt: adapter.getServerTimestamp() as number,
         pickerId: turnOrder[0],
         turnOrder,
         usedTrackIds: [],
@@ -933,6 +1009,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
         actions: null,
+        feed: null,
         state: startState,
       };
       for (const p of players) {
@@ -962,7 +1039,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       roundIndex: 0,
       totalRounds,
       timeLimitSec: settings.timeLimitSec || 30,
-      roundStartedAt: adapter.getServerNow(),
+      roundStartedAt: adapter.getServerTimestamp() as number,
       trackId: shuffledIds[0],
       lastRoundResults: null,
     };
@@ -971,6 +1048,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       'meta/status': 'playing',
       'meta/settings/trackIds': shuffledIds,
       actions: null,
+      feed: null,
       state: startState,
     };
     for (const p of players) {
@@ -986,15 +1064,27 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   const handleReturnToWaiting = async () => {
     if (!isHost) return;
+    const nowTs = adapter.getServerNow();
     const updates: Record<string, unknown> = {
       actions: null,
+      feed: null,
       state: null,
       'meta/status': 'waiting',
       [`players/${room.meta.hostId}/pos/em`]: null,
     };
     for (const p of players) {
       if (p.id !== room.meta.hostId && !p.isBot) {
+        const spot = randomFloorSpot();
         updates[`players/${p.id}/ready`] = false;
+        updates[`players/${p.id}/pos`] = {
+          x: spot.x,
+          y: spot.y,
+          c: null,
+          pr: null,
+          em: null,
+          ef: null,
+          t: nowTs,
+        };
       }
     }
     await adapter.patchRoom(room.meta.code, updates);
@@ -1311,6 +1401,21 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         {topBarTarget
           ? createPortal(pickingTopBar, topBarTarget)
           : pickingTopBar}
+
+        {isVersus && activePlayers.length < 2 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-900 shadow-sm">
+            <span>⚠️ 目前線上玩家不足 2 人，互相出題已暫停。</span>
+            {isHost && (
+              <button
+                type="button"
+                onClick={() => void handleReturnToWaiting()}
+                className="cursor-pointer rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-black text-white transition hover:bg-amber-700"
+              >
+                返回等待大廳
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Party Table Stage (skipped when hosted by persistent RoomStageShell) */}
         {!hideStage && (
@@ -1874,7 +1979,18 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                 <div className="flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-extrabold text-emerald-800">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                   你已猜中「{stripTrackSubtitles(track.trackName)}」（
-                  {formatSeconds(mySolve.elapsedMs)}），等待其他玩家作答...
+                  {formatSeconds(
+                    Math.min(
+                      timeLimitMs,
+                      Math.max(
+                        0,
+                        typeof mySolve.answeredAt === 'number'
+                          ? mySolve.answeredAt - gameState.roundStartedAt
+                          : (mySolve.elapsedMs ?? 0)
+                      )
+                    )
+                  )}
+                  ），等待其他玩家作答...
                 </div>
               ) : (
                 <form

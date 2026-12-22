@@ -8,6 +8,7 @@ import {
   ref,
   remove,
   runTransaction,
+  serverTimestamp,
   set,
   update,
   type Database,
@@ -17,6 +18,7 @@ import type {
   FirebaseClientConfig,
   PlayerProfile,
   PlayerState,
+  QuizSubmissionRecord,
   RoomAdapter,
   RoomData,
   RoomMeta,
@@ -79,6 +81,11 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     return `roomQuizzes/${upper}`;
   }
 
+  private submissionsPath(code: string, subpath = ''): string {
+    const upper = code.trim().toUpperCase();
+    return subpath ? `submissions/${upper}/${subpath}` : `submissions/${upper}`;
+  }
+
   async createRoom(
     gameId: string,
     profile: PlayerProfile,
@@ -86,20 +93,13 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     maxPlayers = 8
   ): Promise<RoomData> {
     const user = await this.ensureUser(profile);
-    let code = generateRoomCode(4);
-    for (let i = 0; i < 6; i++) {
-      const existing = await get(ref(this.db, this.roomPath(code, 'meta')));
-      if (!existing.exists()) break;
-      code = generateRoomCode(4);
-    }
-
     const clampedMax = Math.min(16, Math.max(2, Math.round(maxPlayers)));
     const now = this.getServerNow();
     const spawn = randomFloorSpot();
     const assignedColor = pickRandomUnusedColor([]);
     const player: PlayerState = {
       id: user.id,
-      name: user.name,
+      name: user.name.slice(0, 20),
       color: assignedColor,
       hat: null,
       score: 0,
@@ -113,27 +113,45 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       totalResponseMs: 0,
     };
 
-    const room: RoomData = {
-      meta: {
-        code,
-        hostId: user.id,
-        gameId,
-        maxPlayers: clampedMax,
-        status: 'waiting',
-        createdAt: now,
-        wardrobeLock: null,
-        settings,
-      },
-      players: {
-        [user.id]: player,
-      },
-      state: null,
-      actions: null,
-    };
+    let createdRoom: RoomData | null = null;
+    for (let i = 0; i < 10; i++) {
+      const code = generateRoomCode(4);
+      const room: RoomData = {
+        meta: {
+          code,
+          hostId: user.id,
+          gameId,
+          maxPlayers: clampedMax,
+          status: 'waiting',
+          createdAt: now,
+          wardrobeLock: null,
+          settings,
+        },
+        players: {
+          [user.id]: player,
+        },
+        state: null,
+        actions: null,
+      };
+      const tx = await runTransaction(
+        ref(this.db, this.roomPath(code)),
+        (current) => {
+          if (current !== null) return; // abort — room code already occupied
+          return room;
+        },
+        { applyLocally: false }
+      );
+      if (tx.committed) {
+        createdRoom = room;
+        this.setupPresence(code, user.id);
+        break;
+      }
+    }
 
-    await set(ref(this.db, this.roomPath(code)), room);
-    this.setupPresence(code, user.id);
-    return room;
+    if (!createdRoom) {
+      throw new Error('暫時無法分配可用房號，請稍後再試一次');
+    }
+    return createdRoom;
   }
 
   async joinRoom(code: string, profile: PlayerProfile): Promise<RoomData> {
@@ -144,15 +162,24 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     }
     const user = await this.ensureUser(profile);
     const room = snap.val() as RoomData;
+    if (!room || !room.meta?.code) {
+      throw new Error(`房間「${upper}」資料異常或已關閉`);
+    }
     const existing = room.players?.[user.id];
+    if (!existing && room.meta.status === 'playing') {
+      throw new Error(`房間「${upper}」遊戲正在進行中，請等待本局結束後再加入`);
+    }
     const limit = room.meta.maxPlayers || 8;
-    if (!existing && Object.keys(room.players || {}).length >= limit) {
+    const validPlayers = Object.values(room.players || {}).filter(
+      (p) => Boolean(p && typeof p.id === 'string' && p.id)
+    );
+    if (!existing && validPlayers.length >= limit) {
       throw new Error(`房間「${upper}」人數已滿（上限 ${limit} 人）`);
     }
     const now = this.getServerNow();
     const spawn = randomFloorSpot();
 
-    const otherColors = Object.values(room.players || {})
+    const otherColors = validPlayers
       .filter((p) => p.id !== user.id)
       .map((p) => p.color || '')
       .filter(Boolean);
@@ -166,14 +193,14 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     const playerState: PlayerState = existing
       ? {
           ...existing,
-          name: user.name,
+          name: user.name.slice(0, 20),
           color: assignedColor,
           hat: existing.hat ?? null,
           online: true,
         }
       : {
           id: user.id,
-          name: user.name,
+          name: user.name.slice(0, 20),
           color: assignedColor,
           hat: null,
           score: 0,
@@ -187,10 +214,27 @@ export class FirebaseRoomAdapter implements RoomAdapter {
           totalResponseMs: 0,
         };
 
-    await set(
-      ref(this.db, this.roomPath(upper, `players/${user.id}`)),
-      playerState
-    );
+    const myPlayerRef = ref(this.db, this.roomPath(upper, `players/${user.id}`));
+    await set(myPlayerRef, playerState);
+
+    // Post-write capacity guard against simultaneous race joins
+    if (!existing) {
+      const afterSnap = await get(ref(this.db, this.roomPath(upper, 'players')));
+      const afterList = Object.values((afterSnap.val() || {}) as Record<string, PlayerState>)
+        .filter((p) => Boolean(p && typeof p.id === 'string' && p.id))
+        .sort((a, b) => {
+          if ((a.joinedAt || 0) !== (b.joinedAt || 0)) {
+            return (a.joinedAt || 0) - (b.joinedAt || 0);
+          }
+          return a.id.localeCompare(b.id);
+        });
+      const myRank = afterList.findIndex((p) => p.id === user.id);
+      if (myRank >= limit) {
+        await remove(myPlayerRef).catch(() => {});
+        throw new Error(`房間「${upper}」人數已滿（上限 ${limit} 人）`);
+      }
+    }
+
     this.setupPresence(upper, user.id);
     return {
       ...room,
@@ -234,31 +278,46 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     this.clearPresence();
     await onDisconnect(onlineRef).cancel().catch(() => {});
     await this.releaseWardrobeLock(upper, playerId).catch(() => {});
-    await remove(ref(this.db, this.roomPath(upper, `players/${playerId}`)));
     const snap = await get(ref(this.db, this.roomPath(upper)));
     if (!snap.exists()) return;
     const room = snap.val() as RoomData;
-    const players = Object.values(room.players || {}).filter(
-      (p) => Boolean(p && p.id && !p.isBot)
+    const otherRealPlayers = Object.values(room.players || {}).filter(
+      (p) => Boolean(p && p.id && !p.isBot && p.id !== playerId)
     );
-    if (players.length === 0) {
+    if (otherRealPlayers.length === 0) {
+      // Ensure caller is host before deleting entire room (matches hardened RTDB rules)
+      if (room.meta?.hostId !== playerId) {
+        await this.claimHostIfOffline(upper, playerId, room.meta?.hostId || '').catch(
+          () => {}
+        );
+      }
       await Promise.all([
-        remove(ref(this.db, this.roomPath(upper))),
-        remove(ref(this.db, this.quizPath(upper))),
+        remove(ref(this.db, this.submissionsPath(upper))).catch(() => {}),
+        remove(ref(this.db, this.quizPath(upper))).catch(() => {}),
+        remove(ref(this.db, this.roomPath(upper))).catch(() => {}),
       ]);
       return;
     }
+
     const metaPatch: Record<string, unknown> = {};
     if (room.meta?.hostId === playerId) {
-      players.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
-      metaPatch.hostId = players[0].id;
+      otherRealPlayers.sort((a, b) => {
+        const aOnline = a.online === false ? 1 : 0;
+        const bOnline = b.online === false ? 1 : 0;
+        if (aOnline !== bOnline) return aOnline - bOnline;
+        return (a.joinedAt || 0) - (b.joinedAt || 0);
+      });
+      metaPatch.hostId = otherRealPlayers[0].id;
     }
     if (room.meta?.wardrobeLock?.playerId === playerId) {
       metaPatch.wardrobeLock = null;
     }
     if (Object.keys(metaPatch).length > 0) {
-      await update(ref(this.db, this.roomPath(upper, 'meta')), metaPatch);
+      await update(ref(this.db, this.roomPath(upper, 'meta')), metaPatch).catch(
+        () => {}
+      );
     }
+    await remove(ref(this.db, this.roomPath(upper, `players/${playerId}`)));
   }
 
   subscribeRoom(
@@ -384,6 +443,24 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     }
   }
 
+  async claimHostIfOffline(
+    code: string,
+    playerId: string,
+    expectedOfflineHostId: string
+  ): Promise<boolean> {
+    const upper = code.trim().toUpperCase();
+    const hostIdRef = ref(this.db, this.roomPath(upper, 'meta/hostId'));
+    const tx = await runTransaction(
+      hostIdRef,
+      (current: string | null) => {
+        if (!current || current !== expectedOfflineHostId) return;
+        return playerId;
+      },
+      { applyLocally: false }
+    );
+    return Boolean(tx.committed && tx.snapshot.val() === playerId);
+  }
+
   async setGameState(
     code: string,
     state: Record<string, unknown> | null
@@ -396,6 +473,30 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     }
   }
 
+  async updateGameStateIfMatch(
+    code: string,
+    expectedRoundIndex: number,
+    expectedPhase: string,
+    nextState: Record<string, unknown>
+  ): Promise<boolean> {
+    const stateRef = ref(this.db, this.roomPath(code, 'state'));
+    const tx = await runTransaction(
+      stateRef,
+      (current: Record<string, unknown> | null) => {
+        if (
+          !current ||
+          current.roundIndex !== expectedRoundIndex ||
+          current.phase !== expectedPhase
+        ) {
+          return; // abort — state already transitioned
+        }
+        return nextState;
+      },
+      { applyLocally: false }
+    );
+    return tx.committed;
+  }
+
   async submitAction(
     code: string,
     bucket: string,
@@ -406,6 +507,54 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       ref(this.db, this.roomPath(code, `actions/${bucket}/${playerId}`)),
       payload
     );
+  }
+
+  async submitFeedMessage(
+    code: string,
+    bucket: string,
+    msgId: string,
+    payload: Record<string, unknown>
+  ): Promise<void> {
+    await set(
+      ref(this.db, this.roomPath(code, `feed/${bucket}/${msgId}`)),
+      payload
+    );
+  }
+
+  async submitQuizAnswer(
+    code: string,
+    bucket: string,
+    playerId: string,
+    optionIndex: number
+  ): Promise<void> {
+    const ts = serverTimestamp();
+    await Promise.all([
+      set(ref(this.db, this.submissionsPath(code, `${bucket}/${playerId}`)), {
+        optionIndex,
+        answeredAt: ts,
+      }),
+      set(ref(this.db, this.roomPath(code, `actions/${bucket}/${playerId}`)), {
+        answered: true,
+        answeredAt: ts,
+      }),
+    ]);
+  }
+
+  async loadQuizSubmissions(
+    code: string,
+    bucket: string
+  ): Promise<Record<string, QuizSubmissionRecord>> {
+    const snap = await get(ref(this.db, this.submissionsPath(code, bucket)));
+    if (!snap.exists()) return {};
+    const val = snap.val() as Record<string, QuizSubmissionRecord>;
+    return val || {};
+  }
+
+  async clearQuizSubmissions(code: string, bucket?: string): Promise<void> {
+    const path = bucket
+      ? this.submissionsPath(code, bucket)
+      : this.submissionsPath(code);
+    await remove(ref(this.db, path)).catch(() => {});
   }
 
   async clearActions(code: string, bucket?: string): Promise<void> {
@@ -426,5 +575,9 @@ export class FirebaseRoomAdapter implements RoomAdapter {
 
   getServerNow(): number {
     return Date.now() + this.serverTimeOffset;
+  }
+
+  getServerTimestamp(): unknown {
+    return serverTimestamp();
   }
 }

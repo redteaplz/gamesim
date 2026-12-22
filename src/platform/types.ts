@@ -75,6 +75,12 @@ export interface RoomData {
   players: Record<string, PlayerState>;
   state: Record<string, unknown> | null;
   actions: Record<string, Record<string, unknown>> | null;
+  feed?: Record<string, Record<string, unknown>> | null;
+}
+
+export interface QuizSubmissionRecord {
+  optionIndex: number;
+  answeredAt: number;
 }
 
 export interface GameModuleMeta {
@@ -126,15 +132,44 @@ export interface RoomAdapter {
     playerId: string
   ): Promise<WardrobeLockResult>;
   releaseWardrobeLock(code: string, playerId: string): Promise<void>;
+  claimHostIfOffline(
+    code: string,
+    playerId: string,
+    expectedOfflineHostId: string
+  ): Promise<boolean>;
   setGameState(code: string, state: Record<string, unknown> | null): Promise<void>;
+  updateGameStateIfMatch(
+    code: string,
+    expectedRoundIndex: number,
+    expectedPhase: string,
+    nextState: Record<string, unknown>
+  ): Promise<boolean>;
   submitAction(
     code: string,
     bucket: string,
     playerId: string,
     payload: Record<string, unknown>
   ): Promise<void>;
+  submitFeedMessage(
+    code: string,
+    bucket: string,
+    msgId: string,
+    payload: Record<string, unknown>
+  ): Promise<void>;
+  submitQuizAnswer(
+    code: string,
+    bucket: string,
+    playerId: string,
+    optionIndex: number
+  ): Promise<void>;
+  loadQuizSubmissions(
+    code: string,
+    bucket: string
+  ): Promise<Record<string, QuizSubmissionRecord>>;
+  clearQuizSubmissions(code: string, bucket?: string): Promise<void>;
   clearActions(code: string, bucket?: string): Promise<void>;
   saveCustomQuiz(code: string, questions: unknown[]): Promise<void>;
   loadCustomQuiz<T = unknown>(code: string): Promise<T[] | null>;
   getServerNow(): number;
+  getServerTimestamp(): unknown;
 }

@@ -36,7 +36,7 @@ export type QuizPhase = 'question' | 'reveal' | 'podium';
 export interface QuizAnswerAction {
   optionIndex: number;
   answeredAt: number;
-  elapsedMs: number;
+  elapsedMs?: number;
 }
 
 export interface QuizRoundResultItem {

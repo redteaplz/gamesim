@@ -6,7 +6,7 @@ export const GAME_REGISTRY: GameModuleMeta[] = [
     title: '快問快答',
     subtitle: '多題庫搶答・速度計分・排名頒獎台',
     description:
-      '內建常識、動漫、音樂、小學等多分類題庫並支援自訂題目！預設 10 題、每題 30 秒，越快答對分數越高。',
+      '內建常識、動漫、音樂、小學等多分類題庫，多主題隨機出題！預設 10 題、每題 30 秒，越快答對分數越高。',
     icon: '⚡',
     minPlayers: 1,
     maxPlayers: 100,

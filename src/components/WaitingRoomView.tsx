@@ -3,7 +3,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   BookOpen,
   Crown,
-  Edit3,
   Loader2,
   Lock,
   LogOut,
@@ -37,13 +36,9 @@ import {
   DEFAULT_BANK_ID,
   getAllQuestionBanks,
   getBankById,
-  loadCustomQuestions,
   MIXED_BANK_ID,
   resolveQuestionsFromSettings,
-  saveCustomQuestions,
-  shuffleIds,
 } from '../games/quick-quiz/questionBanks';
-import { QuestionEditorModal } from '../games/quick-quiz/QuestionEditorModal';
 import type {
   QuizGameState,
   QuizQuestion,
@@ -144,7 +139,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   currentUserId,
   customQuestions,
   musicTracks,
-  onCustomQuestionsLoaded,
+  onCustomQuestionsLoaded: _onCustomQuestionsLoaded,
   onMusicTracksLoaded,
   adapter,
   onLeave,
@@ -175,7 +170,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [editorOpen, setEditorOpen] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [arcadeOpen, setArcadeOpen] = useState(false);
@@ -706,50 +700,15 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const handleSelectBank = async (bankId: string) => {
     if (!isHost) return;
     sfx.click();
-    if (bankId === CUSTOM_BANK_ID) {
-      const savedCustom = loadCustomQuestions();
-      if (savedCustom.length === 0) {
-        setEditorOpen(true);
-        return;
-      }
-      await adapter.saveCustomQuiz(room.meta.code, savedCustom);
-      onCustomQuestionsLoaded(savedCustom);
-      await handleUpdateQuizSettings({
-        bankId: CUSTOM_BANK_ID,
-        bankName: '自訂題庫',
-        questionIds: savedCustom.map((q) => q.id),
-        totalAvailable: savedCustom.length,
-        customVersion: Date.now(),
-        questionCount: Math.min(10, savedCustom.length),
-      });
-      return;
-    }
-
-    const bank = getBankById(bankId);
-    const nextIds = buildBankQuestionIds(bankId, bankId === MIXED_BANK_ID);
+    const safeId = bankId === CUSTOM_BANK_ID ? DEFAULT_BANK_ID : bankId;
+    const bank = getBankById(safeId);
+    const nextIds = buildBankQuestionIds(safeId, safeId === MIXED_BANK_ID);
     await handleUpdateQuizSettings({
-      bankId,
+      bankId: safeId,
       bankName: bank.name,
       questionIds: nextIds,
       totalAvailable: nextIds.length,
       questionCount: Math.min(10, nextIds.length),
-    });
-  };
-
-  const handleSaveQuestions = async (questions: QuizQuestion[]) => {
-    saveCustomQuestions(questions);
-    setCustomVersion((v) => v + 1);
-    onCustomQuestionsLoaded(questions);
-    await adapter.saveCustomQuiz(room.meta.code, questions);
-    await handleUpdateQuizSettings({
-      bankId: CUSTOM_BANK_ID,
-      bankName: '自訂題庫',
-      questionIds: questions.map((q) => q.id),
-      totalAvailable: questions.length,
-      customVersion: Date.now(),
-      questionCount:
-        Math.min(quizSettings.questionCount || 10, questions.length) ||
-        questions.length,
     });
   };
 
@@ -952,7 +911,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           timeLimitSec: musicSettings.timeLimitSec || 30,
           pickTimeLimitSec,
           targetScore,
-          roundStartedAt: adapter.getServerNow(),
+          roundStartedAt: adapter.getServerTimestamp() as number,
           pickerId: turnOrder[0],
           turnOrder,
           usedTrackIds: [],
@@ -966,6 +925,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           'meta/status': 'playing',
           'meta/wardrobeLock': null,
           actions: null,
+          feed: null,
           state: startState,
         };
         for (const p of players) {
@@ -997,7 +957,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         roundIndex: 0,
         totalRounds,
         timeLimitSec: musicSettings.timeLimitSec || 30,
-        roundStartedAt: adapter.getServerNow(),
+        roundStartedAt: adapter.getServerTimestamp() as number,
         trackId: shuffledIds[0],
         lastRoundResults: null,
       };
@@ -1007,6 +967,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         'meta/wardrobeLock': null,
         'meta/settings/trackIds': shuffledIds,
         actions: null,
+        feed: null,
         state: startState,
       };
       for (const p of players) {
@@ -1021,19 +982,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       return;
     }
 
-    // Quick Quiz Start: always shuffle full bank so order is random & subset is randomly sampled
-    let orderedIds: string[];
-    if (activeBankId === CUSTOM_BANK_ID) {
-      const sourceIds =
-        customQuestions && customQuestions.length > 0
-          ? customQuestions.map((q) => q.id)
-          : quizSettings.questionIds && quizSettings.questionIds.length > 0
-            ? quizSettings.questionIds
-            : resolvedQuestions.map((q) => q.id);
-      orderedIds = shuffleIds(sourceIds);
-    } else {
-      orderedIds = buildBankQuestionIds(activeBankId, true);
-    }
+    // Quick Quiz Start: built-in banks only (custom bank temporarily disabled)
+    const safeBankId =
+      activeBankId && activeBankId !== CUSTOM_BANK_ID
+        ? activeBankId
+        : DEFAULT_BANK_ID;
+    const orderedIds = buildBankQuestionIds(safeBankId, true);
+    await adapter.clearQuizSubmissions(room.meta.code);
 
     const totalRounds = Math.min(
       quizSettings.questionCount || 10,
@@ -1045,7 +1000,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       roundIndex: 0,
       totalRounds,
       timeLimitSec: quizSettings.timeLimitSec || 30,
-      roundStartedAt: adapter.getServerNow(),
+      roundStartedAt: adapter.getServerTimestamp() as number,
       questionId: orderedIds[0],
       lastRoundResults: null,
       lastCorrectIndex: null,
@@ -1054,6 +1009,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const updates: Record<string, unknown> = {
       'meta/status': 'playing',
       'meta/wardrobeLock': null,
+      'meta/settings/bankId': safeBankId,
       'meta/settings/questionIds': orderedIds,
       actions: null,
       state: startState,
@@ -1842,17 +1798,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                       答對獲得 <strong>500</strong> 基本分＋最多 <strong>500</strong>{' '}
                       速度加分（越快作答分數越高，最高 <strong>1,000</strong> 分/題）。
                     </div>
-
-                    {isHost && (
-                      <button
-                        type="button"
-                        onClick={() => setEditorOpen(true)}
-                        className="flex w-full items-center justify-center gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-2.5 text-xs font-extrabold text-stone-800 transition hover:border-rose-300 hover:bg-rose-50/50"
-                      >
-                        <Edit3 className="h-3.5 w-3.5 text-rose-500" />
-                        自訂 / 編輯目前題庫（{maxQuestionCount} 題）
-                      </button>
-                    )}
                   </div>
                 )}
               </div>
@@ -1871,16 +1816,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
-
-      {!isMusicQuiz && (
-        <QuestionEditorModal
-          open={editorOpen}
-          bankName={activeBankLabel}
-          questions={resolvedQuestions}
-          onClose={() => setEditorOpen(false)}
-          onSave={(qs) => void handleSaveQuestions(qs)}
-        />
-      )}
 
       {isMusicQuiz && (
         <PlaylistEditorModal

@@ -166,12 +166,28 @@ export const PlaylistEditorModal: React.FC<PlaylistEditorModalProps> = ({
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 500 * 1024) {
+      setError('匯入檔案過大（上限 500 KB）');
+      e.target.value = '';
+      return;
+    }
+    const isSafeHttpsUrl = (url: string): boolean => {
+      try {
+        const parsed = new URL(url);
+        return parsed.protocol === 'https:';
+      } catch {
+        return false;
+      }
+    };
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
         if (!Array.isArray(parsed) || parsed.length === 0) {
           throw new Error('JSON 必須是非空的歌曲陣列');
+        }
+        if (parsed.length > 200) {
+          throw new Error('單次匯入歌曲數量不可超過 200 首');
         }
         const normalized: MusicTrack[] = parsed.map((item, idx) => {
           if (
@@ -184,13 +200,22 @@ export const PlaylistEditorModal: React.FC<PlaylistEditorModalProps> = ({
               `第 ${idx + 1} 首格式不正確（需包含 trackName、artistName、previewUrl）`
             );
           }
+          if (!isSafeHttpsUrl(item.previewUrl)) {
+            throw new Error(`第 ${idx + 1} 首的試聽網址必須為安全的 https:// 連結`);
+          }
+          const safeArtwork =
+            typeof item.artworkUrl === 'string' && isSafeHttpsUrl(item.artworkUrl)
+              ? item.artworkUrl
+              : undefined;
           return {
-            id: typeof item.id === 'string' ? item.id : `imp_${idx}_${Date.now()}`,
-            trackName: item.trackName,
-            artistName: item.artistName,
-            previewUrl: item.previewUrl,
-            artworkUrl: typeof item.artworkUrl === 'string' ? item.artworkUrl : undefined,
-            aliases: Array.isArray(item.aliases) ? item.aliases.map(String) : [],
+            id: (typeof item.id === 'string' ? item.id : `imp_${idx}_${Date.now()}`).slice(0, 64),
+            trackName: item.trackName.trim().slice(0, 120),
+            artistName: item.artistName.trim().slice(0, 120),
+            previewUrl: item.previewUrl.trim(),
+            ...(safeArtwork ? { artworkUrl: safeArtwork } : {}),
+            aliases: Array.isArray(item.aliases)
+              ? item.aliases.map((a: unknown) => String(a).trim().slice(0, 60)).filter(Boolean).slice(0, 12)
+              : [],
           };
         });
         setDraft(normalized);

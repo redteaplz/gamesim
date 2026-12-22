@@ -10,7 +10,8 @@ export type GuessMatchResult = 'correct' | 'artist_match' | 'close' | 'miss';
 const CHAR_EQUIV: Record<string, string> = {
   臺: '台',
   裡: '里',
-  為: '為',
+  为: '為',
+  爲: '為',
   妳: '你',
   牠: '他',
   著: '着',
@@ -208,7 +209,8 @@ export function evaluateMusicRound(
   players: Record<string, PlayerState>,
   rawSolves: Record<string, unknown> | null,
   timeLimitSec: number,
-  pickerId?: string | null
+  pickerId?: string | null,
+  roundStartedAt?: number
 ): {
   results: MusicRoundResultItem[];
   playerPatches: Record<string, Partial<PlayerState>>;
@@ -220,9 +222,16 @@ export function evaluateMusicRound(
     if (pickerId && player.id === pickerId) continue;
     const action = rawSolves?.[player.id] as MusicSolveAction | undefined;
     if (action?.solved) {
+      const rawElapsed =
+        typeof roundStartedAt === 'number' &&
+        typeof action.answeredAt === 'number'
+          ? action.answeredAt - roundStartedAt
+          : typeof action.elapsedMs === 'number'
+            ? action.elapsedMs
+            : limitMs;
       solvedList.push({
         playerId: player.id,
-        elapsedMs: Math.min(limitMs, Math.max(0, Math.round(action.elapsedMs))),
+        elapsedMs: Math.min(limitMs, Math.max(0, Math.round(rawElapsed))),
       });
     }
   }

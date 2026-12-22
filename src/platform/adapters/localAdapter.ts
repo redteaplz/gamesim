@@ -205,6 +205,9 @@ export class LocalRoomAdapter implements RoomAdapter {
     }
     const user = await this.ensureUser(profile);
     const existing = room.players[user.id];
+    if (!existing && room.meta.status === 'playing') {
+      throw new Error(`房間「${upper}」遊戲正在進行中，請等待本局結束後再加入`);
+    }
     const limit = room.meta.maxPlayers || 8;
     if (!existing && Object.keys(room.players || {}).length >= limit) {
       throw new Error(`房間「${upper}」人數已滿（上限 ${limit} 人）`);
@@ -376,6 +379,18 @@ export class LocalRoomAdapter implements RoomAdapter {
     }
   }
 
+  async claimHostIfOffline(
+    code: string,
+    playerId: string,
+    expectedOfflineHostId: string
+  ): Promise<boolean> {
+    const room = this.readRoom(code);
+    if (!room || room.meta.hostId !== expectedOfflineHostId) return false;
+    room.meta.hostId = playerId;
+    this.writeRoom(code, room);
+    return true;
+  }
+
   async setGameState(
     code: string,
     state: Record<string, unknown> | null
@@ -384,6 +399,26 @@ export class LocalRoomAdapter implements RoomAdapter {
     if (!room) return;
     room.state = state;
     this.writeRoom(code, room);
+  }
+
+  async updateGameStateIfMatch(
+    code: string,
+    expectedRoundIndex: number,
+    expectedPhase: string,
+    nextState: Record<string, unknown>
+  ): Promise<boolean> {
+    const room = this.readRoom(code);
+    if (
+      !room ||
+      !room.state ||
+      room.state.roundIndex !== expectedRoundIndex ||
+      room.state.phase !== expectedPhase
+    ) {
+      return false;
+    }
+    room.state = nextState;
+    this.writeRoom(code, room);
+    return true;
   }
 
   async submitAction(
@@ -398,6 +433,62 @@ export class LocalRoomAdapter implements RoomAdapter {
     if (!room.actions[bucket]) room.actions[bucket] = {};
     room.actions[bucket][playerId] = payload;
     this.writeRoom(code, room);
+  }
+
+  async submitFeedMessage(
+    code: string,
+    bucket: string,
+    msgId: string,
+    payload: Record<string, unknown>
+  ): Promise<void> {
+    const room = this.readRoom(code);
+    if (!room) return;
+    if (!room.feed) room.feed = {};
+    if (!room.feed[bucket]) room.feed[bucket] = {};
+    room.feed[bucket][msgId] = payload;
+    this.writeRoom(code, room);
+  }
+
+  async submitQuizAnswer(
+    code: string,
+    bucket: string,
+    playerId: string,
+    optionIndex: number
+  ): Promise<void> {
+    const room = this.readRoom(code);
+    if (!room) return;
+    const now = this.getServerNow();
+    if (!room.actions) room.actions = {};
+    if (!room.actions[bucket]) room.actions[bucket] = {};
+    if (room.actions[bucket][playerId]) return;
+    room.actions[bucket][playerId] = {
+      answered: true,
+      optionIndex,
+      answeredAt: now,
+    };
+    this.writeRoom(code, room);
+  }
+
+  async loadQuizSubmissions(
+    code: string,
+    bucket: string
+  ): Promise<Record<string, { optionIndex: number; answeredAt: number }>> {
+    const room = this.readRoom(code);
+    const raw = (room?.actions?.[bucket] || {}) as Record<
+      string,
+      { optionIndex?: number; answeredAt?: number }
+    >;
+    const out: Record<string, { optionIndex: number; answeredAt: number }> = {};
+    for (const [uid, rec] of Object.entries(raw)) {
+      if (rec && typeof rec.optionIndex === 'number' && typeof rec.answeredAt === 'number') {
+        out[uid] = { optionIndex: rec.optionIndex, answeredAt: rec.answeredAt };
+      }
+    }
+    return out;
+  }
+
+  async clearQuizSubmissions(_code: string, _bucket?: string): Promise<void> {
+    // Stored inline with local actions in local mode; cleared by actions pruning.
   }
 
   async clearActions(code: string, bucket?: string): Promise<void> {
@@ -430,6 +521,10 @@ export class LocalRoomAdapter implements RoomAdapter {
   }
 
   getServerNow(): number {
+    return Date.now();
+  }
+
+  getServerTimestamp(): unknown {
     return Date.now();
   }
 }

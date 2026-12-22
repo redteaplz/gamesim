@@ -25,7 +25,8 @@ export function evaluateRound(
   players: Record<string, PlayerState>,
   rawActions: Record<string, unknown> | null,
   question: QuizQuestion,
-  timeLimitSec: number
+  timeLimitSec: number,
+  roundStartedAt?: number
 ): {
   results: QuizRoundResultItem[];
   playerPatches: Record<string, Partial<PlayerState>>;
@@ -37,10 +38,21 @@ export function evaluateRound(
   for (const player of Object.values(players)) {
     const action = rawActions?.[player.id] as QuizAnswerAction | undefined;
     const hasAnswered =
-      action && typeof action.optionIndex === 'number' && action.optionIndex >= 0;
+      action &&
+      typeof action.optionIndex === 'number' &&
+      action.optionIndex >= 0 &&
+      action.optionIndex <= 3;
     const optionIndex = hasAnswered ? action.optionIndex : null;
+    const rawElapsed =
+      hasAnswered &&
+      typeof roundStartedAt === 'number' &&
+      typeof action.answeredAt === 'number'
+        ? action.answeredAt - roundStartedAt
+        : hasAnswered && typeof action.elapsedMs === 'number'
+          ? action.elapsedMs
+          : limitMs;
     const elapsedMs = hasAnswered
-      ? Math.min(limitMs, Math.max(0, Math.round(action.elapsedMs)))
+      ? Math.min(limitMs, Math.max(0, Math.round(rawElapsed)))
       : null;
     const isCorrect = optionIndex === question.correctIndex;
     const pointsEarned =
