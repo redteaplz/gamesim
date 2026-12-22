@@ -158,7 +158,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                     進入等待大廳後再選擇題庫與規則
                   </span>
                 </div>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {GAME_REGISTRY.map((game) => {
                     const isAvailable = game.status === 'available';
                     const isSelected = selectedGameId === game.id;

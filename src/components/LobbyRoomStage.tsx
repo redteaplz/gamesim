@@ -17,6 +17,7 @@ import type { QuizRoundResultItem } from '../games/quick-quiz/types';
 import {
   distance2D,
   generateChairs,
+  pickPropInteractSpot,
   pushOutsideObstacles,
   resolveSeatAssignments,
   ROOM_PROPS,
@@ -111,10 +112,14 @@ interface LocalVisualState {
   effectPoseTs?: number;
   effectEmote?: string;
   respawnForTs?: number;
+  chatText?: string;
+  chatShownAt?: number;
+  lastChatTs?: number;
 }
 
 const COFFEE_DRINK_MS = 1250;
 const COFFEE_EFFECT_MS = 5000;
+const CHAT_BUBBLE_MS = 4200;
 const GIANT_ANIMATE = {
   scale: [1, 1.28, 1.06, 1.54, 1.34, 1.78],
   y: [0, -6, 0, -9, -2, 0],
@@ -239,7 +244,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     [sortedPlayers, maxPlayers]
   );
 
-  // Signature of synced player poses to react immediately whenever anyone moves/sits/interacts
+  // Signature of synced player poses & quick chats to react immediately
   const poseSignature = useMemo(
     () =>
       sortedPlayers
@@ -251,12 +256,21 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     [sortedPlayers]
   );
 
-  // Sync incoming player.pos updates into local tween visual states (zero RTDB writes)
+  const chatSignature = useMemo(
+    () =>
+      sortedPlayers
+        .map((p) => `${p.id}:${p.chat?.t ?? ''}:${p.chat?.text ?? ''}`)
+        .join('|'),
+    [sortedPlayers]
+  );
+
+  // Sync incoming player.pos & player.chat updates into local tween visual states (zero RTDB writes)
   useEffect(() => {
     if (!isWaiting) return;
     const now = Date.now();
     const activeIds = new Set(sortedPlayers.map((p) => p.id));
     let anyNewDrop = false;
+    let anyNewChat = false;
 
     for (const p of sortedPlayers) {
       if (!seenPlayerIdsRef.current.has(p.id)) {
@@ -286,11 +300,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           : undefined;
         const fallback = deterministicFallbackSpot(p.id);
 
+        const isScatterProp =
+          propDef?.id === 'coffee' || propDef?.id === 'jukebox';
         const targetX =
           chairIdx !== null
             ? chairs[chairIdx].x
             : propDef
-              ? propDef.standX
+              ? isScatterProp && typeof p.pos?.x === 'number'
+                ? p.pos.x
+                : propDef.standX
               : typeof p.pos?.x === 'number'
                 ? p.pos.x
                 : fallback.x;
@@ -298,11 +316,20 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           chairIdx !== null
             ? chairs[chairIdx].y - 1.5
             : propDef
-              ? propDef.standY
+              ? isScatterProp && typeof p.pos?.y === 'number'
+                ? p.pos.y
+                : propDef.standY
               : typeof p.pos?.y === 'number'
                 ? p.pos.y
                 : fallback.y;
         const poseTs = p.pos?.t ?? 0;
+        const propFacing: 'left' | 'right' | null = propDef
+          ? isScatterProp
+            ? targetX >= propDef.x
+              ? 'left'
+              : 'right'
+            : propDef.facing
+          : null;
 
         const existing = prev[p.id];
         if (!existing) {
@@ -310,19 +337,34 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           next[p.id] = {
             x: targetX,
             y: targetY,
-            facing: propDef
-              ? propDef.facing
-              : targetX < 50
-                ? 'right'
-                : 'left',
+            facing: propFacing ?? (targetX < 50 ? 'right' : 'left'),
             moveDuration: 0.35,
             arrivesAt: now + 780,
             droppedAt: now,
             greeting: GREETINGS[Math.floor(Math.random() * GREETINGS.length)],
             lastPoseTs: poseTs,
+            lastChatTs: p.chat?.t ?? 0,
           };
           continue;
         }
+
+        const chatMsg = p.chat;
+        const hasNewChat = Boolean(
+          chatMsg &&
+            chatMsg.text &&
+            chatMsg.t &&
+            chatMsg.t !== existing.lastChatTs
+        );
+        if (hasNewChat && p.id !== currentUserId) {
+          anyNewChat = true;
+        }
+        const chatPatch: Partial<LocalVisualState> = hasNewChat
+          ? {
+              chatText: chatMsg!.text,
+              chatShownAt: now,
+              lastChatTs: chatMsg!.t,
+            }
+          : {};
 
         const movedDist = distance2D(existing.x, existing.y, targetX, targetY);
         if (movedDist > 0.5 || poseTs !== existing.lastPoseTs) {
@@ -347,9 +389,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             ...existing,
             x: targetX,
             y: targetY,
-            facing: propDef
-              ? propDef.facing
-              : movedDist > 0.5
+            facing:
+              propFacing ??
+              (movedDist > 0.5
                 ? targetX >= existing.x
                   ? 'right'
                   : 'left'
@@ -357,10 +399,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                   ? targetX < 50
                     ? 'right'
                     : 'left'
-                  : existing.facing,
+                  : existing.facing),
             moveDuration: dur,
             arrivesAt: nextArrivesAt,
             lastPoseTs: poseTs,
+            ...chatPatch,
             ...(triggeredCoffee
               ? {
                   drinkStartAt: nextArrivesAt - 60,
@@ -409,6 +452,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     }
                 : {}),
           };
+        } else if (hasNewChat) {
+          next[p.id] = {
+            ...existing,
+            ...chatPatch,
+          };
         } else {
           next[p.id] = existing;
         }
@@ -416,8 +464,20 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
       return next;
     });
+    if (anyNewChat) {
+      sfx.click();
+    }
     setClockNow(now);
-  }, [isWaiting, poseSignature, chairs, hostId, hostStarting, sortedPlayers]);
+  }, [
+    isWaiting,
+    poseSignature,
+    chatSignature,
+    chairs,
+    hostId,
+    hostStarting,
+    sortedPlayers,
+    currentUserId,
+  ]);
 
   // Trigger coffee sip & post-sip twist SFX once per player+pose timestamp when each phase starts
   useEffect(() => {
@@ -453,13 +513,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     }
   }, [isWaiting, visuals, clockNow]);
 
-  // Lightweight local animation clock (updates while walking, dropping, drinking, or under timed effects, and triggers 5s death respawn)
+  // Lightweight local animation clock (updates while walking, dropping, drinking, chatting, or under timed effects, and triggers 5s death respawn)
   useEffect(() => {
     if (!isWaiting) return;
     const hasActiveTransition = Object.values(visuals).some(
       (v) =>
-        clockNow < v.arrivesAt + 120 ||
+        clockNow < v.arrivesAt + 620 ||
         (v.greeting && clockNow - v.droppedAt < 2700) ||
+        (v.chatShownAt !== undefined &&
+          clockNow - v.chatShownAt < CHAT_BUBBLE_MS + 150) ||
         (v.drinkUntil !== undefined && clockNow < v.drinkUntil + 120) ||
         (v.glowUntil !== undefined && clockNow < v.glowUntil + 120) ||
         (v.effectUntil !== undefined && clockNow < v.effectUntil + 220)
@@ -670,9 +732,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       sfx.click();
     }
     const now = Date.now();
+    const targetSpot =
+      prop.id === 'coffee' || prop.id === 'jukebox'
+        ? pickPropInteractSpot(prop, sortedPlayers, currentUserId)
+        : { x: prop.standX, y: prop.standY };
     const pose: PlayerLobbyPose = {
-      x: prop.standX,
-      y: prop.standY,
+      x: targetSpot.x,
+      y: targetSpot.y,
       c: null,
       pr: prop.id,
       em,
@@ -689,8 +755,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
   const chairSizeClass =
     chairs.length > 12
-      ? 'h-5 w-5 sm:h-6 sm:w-6'
-      : 'h-7 w-7 sm:h-8.5 sm:w-8.5';
+      ? 'h-6 w-6 sm:h-7 sm:w-7'
+      : 'h-8.5 w-8.5 sm:h-10.5 sm:w-10.5';
 
   const waitingHintText = isCurrentHost
     ? startBlockedReason
@@ -1389,7 +1455,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Dynamic Chairs around Central Table (z=14, ALWAYS below characters & nameplates) */}
+        {/* Dynamic Illustrated Lounge Chairs around Central Table (z=14, ALWAYS below characters & nameplates) */}
         {chairs.map((chair) => {
           const isOccupied = occupiedChairIds.has(chair.id);
           const isMyChair = isWaiting && currentPlayer?.pos?.c === chair.id;
@@ -1397,6 +1463,57 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             isWaiting && !isCurrentHost && !isCurrentReadyNonHost && !isOccupied && !hostStarting;
           const canClickChair =
             isWaiting && !hostStarting && (!isOccupied || isMyChair);
+          const seatAngleDeg =
+            (Math.atan2(54.5 - chair.y, 50 - chair.x) * 180) / Math.PI - 90;
+
+          const occupant = isWaiting
+            ? sortedPlayers.find((p) => p.pos?.c === chair.id)
+            : undefined;
+          const occVis = occupant ? visuals[occupant.id] : undefined;
+          const justLandedOnChair = Boolean(
+            isWaiting &&
+              occVis &&
+              clockNow >= occVis.arrivesAt - 80 &&
+              clockNow < occVis.arrivesAt + 520
+          );
+
+          // Distinct cozy color palettes by chair state
+          const palette = isMyChair
+            ? {
+                wood: '#065F46',
+                rim: '#047857',
+                cushion: '#6EE7B7',
+                cushionShade: '#10B981',
+                stitch: '#D1FAE5',
+                glow: 'drop-shadow-[0_0_8px_rgba(16,185,129,0.55)]',
+              }
+            : isOccupied
+              ? {
+                  wood: '#78350F',
+                  rim: '#92400E',
+                  cushion: '#FCD34D',
+                  cushionShade: '#D97706',
+                  stitch: '#FEF3C7',
+                  glow: 'drop-shadow-sm',
+                }
+              : isInviteToSit
+                ? {
+                    wood: '#065F46',
+                    rim: '#059669',
+                    cushion: '#A7F3D0',
+                    cushionShade: '#34D399',
+                    stitch: '#ECFDF5',
+                    glow: 'drop-shadow-[0_0_6px_rgba(52,211,153,0.45)] group-hover:drop-shadow-[0_0_10px_rgba(16,185,129,0.75)]',
+                  }
+                : {
+                    wood: '#78350F',
+                    rim: '#A16207',
+                    cushion: '#FDE68A',
+                    cushionShade: '#EAB308',
+                    stitch: '#FFFBEB',
+                    glow: 'drop-shadow-sm group-hover:drop-shadow-[0_2px_7px_rgba(244,63,94,0.45)]',
+                  };
+
           return (
             <button
               key={chair.id}
@@ -1421,19 +1538,119 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 top: `${chair.y}%`,
                 zIndex: 14,
               }}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-xs transition-[left,top,width,height,background-color,border-color,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${chairSizeClass} ${
-                isMyChair
-                  ? 'cursor-pointer border-emerald-500 bg-emerald-200 ring-2 ring-emerald-300/70 hover:scale-105 hover:bg-emerald-300/80'
-                  : isOccupied
-                    ? 'border-amber-700/40 bg-amber-200/85'
-                    : isInviteToSit
-                      ? 'cursor-pointer border-emerald-500/80 bg-emerald-100 ring-2 ring-emerald-300/60 hover:scale-115 hover:border-emerald-600 hover:bg-emerald-200'
-                      : canClickChair
-                        ? 'cursor-pointer border-amber-800/35 bg-amber-100 hover:scale-110 hover:border-rose-500 hover:bg-rose-100'
-                        : 'border-amber-800/25 bg-amber-100/75'
+              className={`group absolute -translate-x-1/2 -translate-y-1/2 transition-[left,top,width,height,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${chairSizeClass} ${
+                canClickChair ? 'cursor-pointer hover:scale-112 active:scale-95' : 'cursor-default'
               }`}
             >
-              <span className="block h-full w-full rounded-full border-2 border-white/60" />
+              {/* Subtle soft ripple ring when a player settles onto the chair */}
+              {justLandedOnChair && (
+                <motion.span
+                  key={`chair-ripple-${occVis?.lastPoseTs ?? 0}`}
+                  initial={{ scale: 0.65, opacity: 0.85 }}
+                  animate={{ scale: 1.65, opacity: 0 }}
+                  transition={{ duration: 0.48, ease: 'easeOut' }}
+                  className={`pointer-events-none absolute -inset-0.5 rounded-full border-2 ${
+                    isMyChair ? 'border-emerald-400' : 'border-amber-400'
+                  }`}
+                />
+              )}
+
+              <motion.div
+                key={justLandedOnChair ? `sit-${occVis?.lastPoseTs ?? 0}` : 'idle'}
+                initial={justLandedOnChair ? { scale: 1 } : false}
+                animate={
+                  justLandedOnChair
+                    ? { scale: [1, 1.18, 0.9, 1.06, 1] }
+                    : { scale: 1 }
+                }
+                transition={{ duration: 0.42, ease: 'easeOut' }}
+                style={{ transform: `rotate(${seatAngleDeg}deg)` }}
+                className="flex h-full w-full items-center justify-center"
+              >
+                <svg
+                  viewBox="0 0 38 38"
+                  fill="none"
+                  className={`h-full w-full overflow-visible transition-[filter] duration-200 ${palette.glow}`}
+                >
+                  {/* Ground Contact Shadow */}
+                  <ellipse cx="19" cy="22.5" rx="14.5" ry="13" fill="rgba(28,25,23,0.18)" />
+
+                  {/* Curved Wooden Backrest Rim (faces outward from table) */}
+                  <path
+                    d="M5 18C5 9.2 11.2 3.8 19 3.8C26.8 3.8 33 9.2 33 18C33 21.8 31.2 24.4 29 25.4L27.5 19.5C27.5 14 23.7 10.6 19 10.6C14.3 10.6 10.5 14 10.5 19.5L9 25.4C6.8 24.4 5 21.8 5 18Z"
+                    fill={palette.rim}
+                    stroke={palette.wood}
+                    strokeWidth="2.1"
+                    strokeLinejoin="round"
+                  />
+                  {/* Backrest Gloss Highlight */}
+                  <path
+                    d="M9.8 12.2C12 9 15.3 7.2 19 7.2C22.7 7.2 26 9 28.2 12.2"
+                    stroke="rgba(255,255,255,0.45)"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                  />
+
+                  {/* Side Armrest Rounded Caps */}
+                  <rect
+                    x="4.5"
+                    y="15.5"
+                    width="5.2"
+                    height="12"
+                    rx="2.6"
+                    fill={palette.rim}
+                    stroke={palette.wood}
+                    strokeWidth="1.6"
+                  />
+                  <rect
+                    x="28.3"
+                    y="15.5"
+                    width="5.2"
+                    height="12"
+                    rx="2.6"
+                    fill={palette.rim}
+                    stroke={palette.wood}
+                    strokeWidth="1.6"
+                  />
+
+                  {/* Plush Rounded Seat Cushion (faces inward toward table) */}
+                  <rect
+                    x="8.2"
+                    y="12.2"
+                    width="21.6"
+                    height="19.8"
+                    rx="9"
+                    fill={palette.cushion}
+                    stroke={palette.wood}
+                    strokeWidth="1.8"
+                  />
+                  {/* Cushion Depth Shading */}
+                  <path
+                    d="M9.4 23.5C11.2 27.2 14.8 29.8 19 29.8C23.2 29.8 26.8 27.2 28.6 23.5V24.6C28.6 28.6 25.1 31.1 20.6 31.1H17.4C12.9 31.1 9.4 28.6 9.4 24.6V23.5Z"
+                    fill={palette.cushionShade}
+                    opacity="0.45"
+                  />
+                  {/* Inner Stitched Cushion Seam */}
+                  <rect
+                    x="11.4"
+                    y="15"
+                    width="15.2"
+                    height="13.8"
+                    rx="6.2"
+                    stroke={palette.stitch}
+                    strokeWidth="1.4"
+                    strokeDasharray="2.8 2.2"
+                    opacity="0.9"
+                  />
+                  {/* Center Tufted Button */}
+                  <circle cx="19" cy="21.8" r="1.4" fill={palette.wood} opacity="0.28" />
+                </svg>
+              </motion.div>
+
+              {/* Soft pulse ring inviting non-host players to sit & ready up */}
+              {isInviteToSit && (
+                <span className="pointer-events-none absolute -inset-0.5 animate-ping rounded-full border border-emerald-400/55 [animation-duration:2.2s]" />
+              )}
             </button>
           );
         })}
@@ -1866,6 +2083,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             let activeProp: RoomPropId | null = null;
             let facing: 'left' | 'right' = 'right';
             let bubbleText: string | undefined;
+            let isChatBubble = false;
+            let chatBubbleKey = '';
 
             if (isPlayingStage) {
               const seatId = playingSeatMap.get(player.id) ?? 0;
@@ -1935,8 +2154,18 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                   vis.effectUntil !== undefined &&
                   clockNow >= vis.effectUntil);
 
+              const chatActive = Boolean(
+                vis.chatText &&
+                  vis.chatShownAt !== undefined &&
+                  clockNow - vis.chatShownAt < CHAT_BUBBLE_MS
+              );
+
               if (isDead) {
                 bubbleText = `💀 復活 ${deadRemainSec}s`;
+              } else if (chatActive && vis.chatText) {
+                bubbleText = vis.chatText;
+                isChatBubble = true;
+                chatBubbleKey = `${vis.lastChatTs ?? vis.chatShownAt}`;
               } else if (isDrinking) {
                 bubbleText = '☕ 咕嚕咕嚕～';
               } else if (vis.greeting === '🔄 復活歸隊！' && sinceDrop < 2600) {
@@ -2071,16 +2300,28 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                   <AnimatePresence mode="popLayout">
                     {isWaiting && bubbleText && (
                       <motion.div
-                        key={`bubble-${bubbleText}`}
-                        initial={{ opacity: 0, y: 6, scale: 0.8 }}
+                        key={isChatBubble ? `chat-${chatBubbleKey}` : `bubble-${bubbleText}`}
+                        initial={{ opacity: 0, y: 6, scale: 0.72 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -6, scale: 0.8 }}
-                        transition={{ delay: isDropping ? 0.45 : 0 }}
-                        className={`absolute z-30 whitespace-nowrap rounded-full border border-stone-200 bg-white px-2.5 py-0.5 text-[10px] font-black text-stone-800 shadow-md transition-[top] duration-300 ${
-                          isGiant ? '-top-20 sm:-top-22' : '-top-10'
+                        exit={{ opacity: 0, y: -6, scale: 0.78 }}
+                        transition={{
+                          delay: isDropping && !isChatBubble ? 0.45 : 0,
+                          type: 'spring',
+                          stiffness: 420,
+                          damping: 22,
+                        }}
+                        className={`absolute z-30 whitespace-nowrap rounded-2xl border px-2.5 py-0.5 text-[10px] font-black shadow-md transition-[top] duration-300 sm:text-[11px] ${
+                          isGiant ? '-top-21 sm:-top-23' : '-top-11'
+                        } ${
+                          isChatBubble
+                            ? 'border-rose-300 bg-white text-stone-900 shadow-rose-200/60 ring-1 ring-rose-100'
+                            : 'border-stone-200 bg-white text-stone-800'
                         }`}
                       >
-                        {bubbleText}
+                        <span>{bubbleText}</span>
+                        {isChatBubble && (
+                          <span className="pointer-events-none absolute -bottom-[5px] left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 border-b border-r border-rose-300 bg-white" />
+                        )}
                       </motion.div>
                     )}
 
@@ -2411,16 +2652,18 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                             : ''
                     }`}
                   >
-                    {/* Cute Among Us-style Character Body with Headwear, Drinking Sip, Jukebox Dance & Death */}
+                    {/* Cute Among Us-style Character Body with Headwear, Sit Settle, Drinking Sip, Jukebox Dance & Death */}
                     <motion.div
-                      key={`${player.color || ''}-${player.hat || ''}-${stageMode}-${hasAnswered ? 'a' : 'w'}-${isCorrectReveal ? 'c' : isWrongReveal ? 'x' : 'n'}-${isInteracting ? activeProp : 'none'}-${isDrinking ? 'drink' : isDead ? 'dead' : 'norm'}`}
+                      key={`${player.color || ''}-${player.hat || ''}-${stageMode}-${hasAnswered ? 'a' : 'w'}-${isCorrectReveal ? 'c' : isWrongReveal ? 'x' : 'n'}-${isInteracting ? activeProp : 'none'}-${isWaiting && isSitting ? 'sit' : isDrinking ? 'drink' : isDead ? 'dead' : 'norm'}`}
                       style={{ transformOrigin: 'bottom center' }}
                       initial={
                         isDead
                           ? { scaleX: 1.32, scaleY: 0.58, rotate: -14 }
-                          : stageMode === 'question' && hasAnswered
-                            ? { scale: 1.2, y: -8 }
-                            : { scale: 1 }
+                          : isWaiting && isSitting
+                            ? { y: -12, scaleX: 0.88, scaleY: 1.14, rotate: 0 }
+                            : stageMode === 'question' && hasAnswered
+                              ? { scale: 1.2, y: -8 }
+                              : { scale: 1 }
                       }
                       animate={
                         isDead
@@ -2442,32 +2685,39 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                                   rotate: [0, -16, 16, -12, 10, -12],
                                   y: [0, 2, 0, 3, 2],
                                 }
-                              : isDrinking
+                              : isWaiting && isSitting
                                 ? {
-                                    rotate:
-                                      facing === 'left'
-                                        ? [0, 9, 11, 2, 9, 11, 0]
-                                        : [0, -9, -11, -2, -9, -11, 0],
-                                    y: [0, -2.5, -3, 0, -2.5, -3, 0],
-                                    scaleX: [1, 0.97, 0.96, 1, 0.97, 0.96, 1],
-                                    scaleY: [1, 1.04, 1.05, 1, 1.04, 1.05, 1],
+                                    y: [-12, 2.5, -2.5, 0],
+                                    scaleX: [0.88, 1.2, 0.94, 1],
+                                    scaleY: [1.14, 0.76, 1.08, 1],
+                                    rotate: 0,
                                   }
-                                : isDancing
+                                : isDrinking
                                   ? {
-                                      y: [0, -9, -1, -7, 0],
-                                      rotate: [-14, 14, -12, 12, -14],
-                                      scaleX: [1, 1.09, 0.93, 1.07, 1],
-                                      scaleY: [1, 0.92, 1.08, 0.94, 1],
+                                      rotate:
+                                        facing === 'left'
+                                          ? [0, 9, 11, 2, 9, 11, 0]
+                                          : [0, -9, -11, -2, -9, -11, 0],
+                                      y: [0, -2.5, -3, 0, -2.5, -3, 0],
+                                      scaleX: [1, 0.97, 0.96, 1, 0.97, 0.96, 1],
+                                      scaleY: [1, 1.04, 1.05, 1, 1.04, 1.05, 1],
                                     }
-                                  : isInteracting && activeProp === 'arcade'
-                                    ? { rotate: [-4, 4, -4], y: [0, -3, 0] }
-                                    : isInteracting
-                                      ? { y: [0, -2.5, 0], rotate: [0, -3, 0] }
-                                      : isWalking
-                                        ? { rotate: [-5, 5, -5], y: [0, -3, 0] }
-                                        : isSitting
-                                          ? { rotate: 0, y: [0, -1, 0] }
-                                          : { rotate: 0, y: [0, -1.5, 0] }
+                                  : isDancing
+                                    ? {
+                                        y: [0, -9, -1, -7, 0],
+                                        rotate: [-14, 14, -12, 12, -14],
+                                        scaleX: [1, 1.09, 0.93, 1.07, 1],
+                                        scaleY: [1, 0.92, 1.08, 0.94, 1],
+                                      }
+                                    : isInteracting && activeProp === 'arcade'
+                                      ? { rotate: [-4, 4, -4], y: [0, -3, 0] }
+                                      : isInteracting
+                                        ? { y: [0, -2.5, 0], rotate: [0, -3, 0] }
+                                        : isWalking
+                                          ? { rotate: [-5, 5, -5], y: [0, -3, 0] }
+                                          : isSitting
+                                            ? { rotate: 0, y: [0, -1, 0] }
+                                            : { rotate: 0, y: [0, -1.5, 0] }
                       }
                       transition={
                         isDead
@@ -2476,35 +2726,41 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                             ? { duration: 0.75, ease: 'easeOut' }
                             : isWrongReveal
                               ? { duration: 0.65, ease: 'easeInOut' }
-                              : isDrinking
+                              : isWaiting && isSitting
                                 ? {
-                                    duration: 1.25,
-                                    times: [0, 0.22, 0.36, 0.52, 0.72, 0.86, 1],
-                                    ease: 'easeInOut',
+                                    duration: 0.46,
+                                    times: [0, 0.42, 0.74, 1],
+                                    ease: 'easeOut',
                                   }
-                                : isDancing
+                                : isDrinking
                                   ? {
-                                      repeat: Infinity,
-                                      duration: 0.72,
+                                      duration: 1.25,
+                                      times: [0, 0.22, 0.36, 0.52, 0.72, 0.86, 1],
                                       ease: 'easeInOut',
                                     }
-                                  : isInteracting
+                                  : isDancing
                                     ? {
                                         repeat: Infinity,
-                                        duration: activeProp === 'arcade' ? 0.35 : 0.65,
+                                        duration: 0.72,
                                         ease: 'easeInOut',
                                       }
-                                    : isWalking
+                                    : isInteracting
                                       ? {
                                           repeat: Infinity,
-                                          duration: 0.34,
+                                          duration: activeProp === 'arcade' ? 0.35 : 0.65,
                                           ease: 'easeInOut',
                                         }
-                                      : {
-                                          repeat: Infinity,
-                                          duration: 2.2,
-                                          ease: 'easeInOut',
-                                        }
+                                      : isWalking
+                                        ? {
+                                            repeat: Infinity,
+                                            duration: 0.34,
+                                            ease: 'easeInOut',
+                                          }
+                                        : {
+                                            repeat: Infinity,
+                                            duration: 2.2,
+                                            ease: 'easeInOut',
+                                          }
                       }
                       className="relative flex flex-col items-center"
                     >

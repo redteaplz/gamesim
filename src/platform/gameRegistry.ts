@@ -27,19 +27,6 @@ export const GAME_REGISTRY: GameModuleMeta[] = [
     status: 'available',
     accent: 'from-violet-500 to-fuchsia-500',
   },
-  {
-    id: 'undercover',
-    title: '誰是臥底',
-    subtitle: '桌遊模擬・即時投票',
-    description:
-      '自動私密派發詞彙，輪流發言描述並進行即時投票淘汰，找出隱藏在人群中的臥底。',
-    icon: '🕵️',
-    minPlayers: 4,
-    maxPlayers: 16,
-    durationLabel: '約 10–15 分鐘',
-    status: 'coming_soon',
-    accent: 'from-emerald-500 to-teal-500',
-  },
 ];
 
 export function getGameMeta(gameId: string): GameModuleMeta {

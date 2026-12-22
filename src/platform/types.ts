@@ -40,12 +40,18 @@ export interface PlayerProfile {
   isBot?: boolean;
 }
 
+export interface PlayerChatMessage {
+  text: string;
+  t: number; // timestamp
+}
+
 export interface PlayerState extends PlayerProfile {
   score: number;
   online: boolean;
   ready: boolean;
   joinedAt: number;
   pos?: PlayerLobbyPose | null;
+  chat?: PlayerChatMessage | null;
   // Game-specific stats (kept compact for RTDB free tier)
   correctCount: number;
   streak: number;

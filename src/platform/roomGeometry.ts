@@ -230,3 +230,84 @@ export function pickSeatForPlayer(
 
   return best || chairs[0];
 }
+
+const PROP_INTERACT_SPOTS: Partial<
+  Record<RoomPropId, Array<{ x: number; y: number }>>
+> = {
+  coffee: [
+    { x: 18.5, y: 81.0 },
+    { x: 19.0, y: 72.5 },
+    { x: 25.0, y: 84.5 },
+    { x: 25.5, y: 75.5 },
+    { x: 11.5, y: 69.0 },
+    { x: 31.5, y: 82.0 },
+    { x: 15.0, y: 87.0 },
+    { x: 29.0, y: 70.5 },
+    { x: 21.5, y: 67.5 },
+    { x: 34.5, y: 86.0 },
+  ],
+  jukebox: [
+    { x: 81.5, y: 81.0 },
+    { x: 81.0, y: 72.5 },
+    { x: 75.0, y: 84.5 },
+    { x: 74.5, y: 75.5 },
+    { x: 88.5, y: 69.0 },
+    { x: 68.5, y: 82.0 },
+    { x: 85.0, y: 87.0 },
+    { x: 71.0, y: 70.5 },
+    { x: 78.5, y: 67.5 },
+    { x: 65.5, y: 86.0 },
+  ],
+};
+
+/**
+ * Picks a spacious non-overlapping spot around corner props (coffee bar / jukebox)
+ * so multiple players can drink or dance together without stacking on the same pixel.
+ */
+export function pickPropInteractSpot(
+  prop: RoomPropDef,
+  players: PlayerState[],
+  currentUserId: string
+): { x: number; y: number } {
+  const candidates = PROP_INTERACT_SPOTS[prop.id];
+  if (!candidates || candidates.length === 0) {
+    return { x: prop.standX, y: prop.standY };
+  }
+
+  const others = players
+    .filter((p) => p.id !== currentUserId && p.pos)
+    .map((p) => ({ x: p.pos!.x, y: p.pos!.y }));
+
+  if (others.length === 0) {
+    return { x: prop.standX, y: prop.standY };
+  }
+
+  const scored = candidates.map((spot) => {
+    const minDist = others.reduce(
+      (min, o) => Math.min(min, distance2D(spot.x, spot.y, o.x, o.y)),
+      Infinity
+    );
+    return { spot, minDist };
+  });
+
+  // Prefer spots comfortably spaced from other players (>= 7 units away)
+  const roomy = scored.filter((s) => s.minDist >= 7.2);
+  let chosen: { x: number; y: number };
+  if (roomy.length > 0) {
+    // Pick randomly among the first 3 closest roomy spots so groups naturally cluster around the prop
+    const top = roomy.slice(0, Math.min(3, roomy.length));
+    chosen = top[Math.floor(Math.random() * top.length)].spot;
+  } else {
+    // All primary spots are crowded: pick the spot farthest from everyone else
+    scored.sort((a, b) => b.minDist - a.minDist);
+    chosen = scored[0].spot;
+  }
+
+  // Tiny subtle jitter (±1.2) keeps repeat clicks feeling organic while staying outside table/walls
+  const jittered = pushOutsideObstacles(
+    chosen.x + (Math.random() - 0.5) * 2.2,
+    chosen.y + (Math.random() - 0.5) * 2.0
+  );
+  return jittered;
+}
+

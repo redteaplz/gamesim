@@ -7,6 +7,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  MessageCircle,
   Mic2,
   Music,
   Search,
@@ -102,6 +103,33 @@ const BOT_NAMES = [
   '晴晴',
 ];
 
+const QUICK_CHAT_CATEGORIES: Array<{
+  id: string;
+  label: string;
+  messages: string[];
+}> = [
+  {
+    id: 'greet',
+    label: '打招呼',
+    messages: ['👋 大家好～', '🎉 終於來啦！', '😄 嗨嗨！', '✨ 我準備好了'],
+  },
+  {
+    id: 'start',
+    label: '開局',
+    messages: ['🪑 快坐下準備！', '🚀 房主快開！', '⏳ 等我一下下', '⚙️ 改一下設定'],
+  },
+  {
+    id: 'fun',
+    label: '趣味',
+    messages: ['🔥 今天手感超好', '🧠 準備電爆大家', '☕ 先來杯咖啡', '💃 一起來跳舞！'],
+  },
+  {
+    id: 'react',
+    label: '反應',
+    messages: ['🎵 歌好好聽！', '😂 剛剛好好笑', '👏 厲害喔～', '😱 完蛋啦！'],
+  },
+];
+
 function buildInviteUrl(code: string): string {
   if (typeof window === 'undefined') return `?room=${code}`;
   const url = new URL(window.location.href);
@@ -163,6 +191,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   } | null>(null);
   const [customVersion, setCustomVersion] = useState(0);
   const [hostStarting, setHostStarting] = useState(false);
+  const [chatCategoryId, setChatCategoryId] = useState<string>('greet');
+  const [chatCooldown, setChatCooldown] = useState(false);
+  const [lastSentChat, setLastSentChat] = useState<string | null>(null);
+  const chatCooldownTimerRef = useRef<number | null>(null);
   const wardrobeNoticeTimerRef = useRef<number | null>(null);
   const settingsNoticeTimerRef = useRef<number | null>(null);
   const prevSettingsRef = useRef<Record<string, unknown> | null>(null);
@@ -271,6 +303,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     return () => {
       if (settingsNoticeTimerRef.current) {
         window.clearTimeout(settingsNoticeTimerRef.current);
+      }
+      if (chatCooldownTimerRef.current) {
+        window.clearTimeout(chatCooldownTimerRef.current);
       }
     };
   }, []);
@@ -459,6 +494,22 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       currentUserId,
       shouldUnready ? { ready: false, pos: pose } : { pos: pose }
     );
+  };
+
+  const handleSendQuickChat = (text: string) => {
+    if (chatCooldown || hostStarting) return;
+    sfx.click();
+    setChatCooldown(true);
+    setLastSentChat(text);
+    void adapter.updatePlayer(room.meta.code, currentUserId, {
+      chat: { text, t: adapter.getServerNow() },
+    });
+    if (chatCooldownTimerRef.current) {
+      window.clearTimeout(chatCooldownTimerRef.current);
+    }
+    chatCooldownTimerRef.current = window.setTimeout(() => {
+      setChatCooldown(false);
+    }, 850);
   };
 
   const handleChairClick = (chair: ChairDef) => {
@@ -1184,6 +1235,65 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Lobby Preset Quick Chat Panel (no free-text input) */}
+        <div className="rounded-2xl border border-stone-200/90 bg-white/95 p-2.5 shadow-sm sm:p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 pr-1 text-xs font-black text-stone-700">
+                <MessageCircle className="h-3.5 w-3.5 text-rose-500" />
+                快速對話
+              </span>
+              {QUICK_CHAT_CATEGORIES.map((cat) => {
+                const active = chatCategoryId === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      sfx.click();
+                      setChatCategoryId(cat.id);
+                    }}
+                    className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-extrabold transition ${
+                      active
+                        ? 'bg-stone-900 text-white shadow-xs'
+                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[10px] font-semibold text-stone-400">
+              {chatCooldown ? '已送出到頭上 ✓' : '點擊選項即可發言'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 sm:gap-2">
+            {(
+              QUICK_CHAT_CATEGORIES.find((c) => c.id === chatCategoryId) ||
+              QUICK_CHAT_CATEGORIES[0]
+            ).messages.map((msg) => {
+              const isJustSent = chatCooldown && lastSentChat === msg;
+              return (
+                <button
+                  key={msg}
+                  type="button"
+                  disabled={chatCooldown || hostStarting}
+                  onClick={() => handleSendQuickChat(msg)}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-extrabold transition active:scale-95 disabled:cursor-not-allowed sm:px-3.5 ${
+                    isJustSent
+                      ? 'border-emerald-400 bg-emerald-50 text-emerald-700 shadow-xs ring-2 ring-emerald-200/70'
+                      : 'border-stone-200 bg-stone-50/80 text-stone-800 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-60'
+                  }`}
+                >
+                  <span>{msg}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* Arcade Machine Game Settings Modal */}
