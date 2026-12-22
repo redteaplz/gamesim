@@ -10,7 +10,6 @@ import {
 import type { MusicQuizSettings, MusicTrack } from './games/music-quiz/types';
 import {
   buildBankQuestionIds,
-  CUSTOM_BANK_ID,
   DEFAULT_BANK_ID,
   getBankById,
 } from './games/quick-quiz/questionBanks';
@@ -62,6 +61,7 @@ export function App() {
   const [musicTracks, setMusicTracks] = useState<MusicTrack[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [headerLeaveOpen, setHeaderLeaveOpen] = useState(false);
 
   // Persist nickname locally
   useEffect(() => {
@@ -74,6 +74,7 @@ export function App() {
       setRoom(null);
       setCustomQuestions(null);
       setMusicTracks(null);
+      setHeaderLeaveOpen(false);
       return;
     }
     const unsub = adapter.subscribeRoom(roomCode, (nextRoom) => {
@@ -82,6 +83,7 @@ export function App() {
         setRoomCode(null);
         setCustomQuestions(null);
         setMusicTracks(null);
+        setHeaderLeaveOpen(false);
         syncRoomCodeToUrl(null);
         setError('房間已關閉');
         return;
@@ -91,35 +93,16 @@ export function App() {
     return () => unsub();
   }, [adapter, roomCode]);
 
-  // Fetch out-of-band quiz/playlist data via one-time get() from roomQuizzes/{code}
+  // Fetch out-of-band playlist data via one-time get() from roomQuizzes/{code}
   const gameId = room?.meta?.gameId;
-  const quizSettings = room?.meta?.settings as unknown as
-    | QuizSettings
-    | undefined;
   const musicSettings = room?.meta?.settings as unknown as
     | MusicQuizSettings
     | undefined;
 
-  const customBankActive =
-    gameId === 'quick-quiz' && quizSettings?.bankId === CUSTOM_BANK_ID;
-  const customQuizVersion = quizSettings?.customVersion ?? 0;
   const musicPlaylistVersion =
     gameId === 'music-quiz' ? musicSettings?.playlistVersion ?? 0 : 0;
   const musicMode =
     gameId === 'music-quiz' ? musicSettings?.mode || 'playlist' : 'playlist';
-
-  useEffect(() => {
-    if (!roomCode || !customBankActive) return;
-    let cancelled = false;
-    void adapter.loadCustomQuiz<QuizQuestion>(roomCode).then((loaded) => {
-      if (!cancelled && loaded && loaded.length > 0) {
-        setCustomQuestions(loaded);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [adapter, roomCode, customBankActive, customQuizVersion]);
 
   useEffect(() => {
     if (!roomCode || gameId !== 'music-quiz' || musicMode === 'versus') return;
@@ -264,7 +247,7 @@ export function App() {
         <button
           type="button"
           onClick={() => {
-            if (roomCode) void handleLeaveRoom();
+            if (roomCode) setHeaderLeaveOpen(true);
           }}
           className="flex items-center gap-2 rounded-2xl bg-white/80 px-3 py-1.5 text-sm font-black text-stone-900 shadow-sm ring-1 ring-stone-200/70 backdrop-blur transition hover:bg-white"
         >
@@ -338,6 +321,47 @@ export function App() {
           />
         )}
       </main>
+
+      {/* Header Leave Room Confirmation Modal */}
+      {headerLeaveOpen && roomCode && (
+        <div
+          onClick={() => setHeaderLeaveOpen(false)}
+          className="fixed inset-0 z-[130] flex items-center justify-center bg-stone-950/55 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border border-stone-200 bg-white p-6 text-center shadow-2xl"
+          >
+            <h3 className="text-lg font-black text-stone-900">
+              確定要離開房間嗎？
+            </h3>
+            <p className="mt-2 text-xs leading-relaxed text-stone-500">
+              {room?.meta?.status === 'playing'
+                ? '目前遊戲正在進行中，離開後可能無法再回到本局。'
+                : `離開房間（${roomCode}）並返回首頁大廳？`}
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setHeaderLeaveOpen(false)}
+                className="cursor-pointer rounded-2xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-extrabold text-stone-700 transition hover:bg-stone-50"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setHeaderLeaveOpen(false);
+                  void handleLeaveRoom();
+                }}
+                className="cursor-pointer rounded-2xl bg-rose-500 px-4 py-2.5 text-sm font-black text-white shadow-md transition hover:bg-rose-600"
+              >
+                確定離開
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

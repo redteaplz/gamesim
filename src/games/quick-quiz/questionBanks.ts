@@ -1532,7 +1532,7 @@ export function shuffleQuestions(questions: QuizQuestion[]): QuizQuestion[] {
 }
 
 export function getAllQuestionBanks(customQuestions?: QuizQuestion[]): QuestionBank[] {
-  const custom = customQuestions ?? loadCustomQuestions();
+  void customQuestions;
   const mixedQuestions = BUILTIN_QUESTION_BANKS.flatMap((b) => cloneQuestions(b.questions));
 
   return [
@@ -1543,14 +1543,6 @@ export function getAllQuestionBanks(customQuestions?: QuizQuestion[]): QuestionB
       icon: '🎲',
       description: '混合常識、動漫、音樂、小學全部題目隨機出題',
       questions: mixedQuestions,
-    },
-    {
-      id: CUSTOM_BANK_ID,
-      name: '自訂題庫',
-      icon: '✏️',
-      description: '自由新增、修改或匯入你的專屬 JSON 題目',
-      questions: custom,
-      isCustom: true,
     },
   ];
 }

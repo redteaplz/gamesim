@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getGameMeta } from '../platform/gameRegistry';
 import type { ChairDef, RoomPropDef } from '../platform/roomGeometry';
 import type {
@@ -101,6 +101,41 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   const [liveRemainingSec, setLiveRemainingSec] = useState<number | undefined>(
     undefined
   );
+
+  // Automatic host handover if current host disconnects/closes tab (>8s grace period for Wi-Fi blips)
+  const hostPlayer = room.players?.[room.meta.hostId];
+  const isHostOffline =
+    Boolean(room.meta.hostId) &&
+    (!hostPlayer || hostPlayer.online === false);
+  const nextHostCandidate = useMemo(() => {
+    const onlineReal = players.filter(
+      (p) => !p.isBot && p.online !== false && p.id !== room.meta.hostId
+    );
+    return onlineReal[0] || null;
+  }, [players, room.meta.hostId]);
+
+  useEffect(() => {
+    if (!isHostOffline || !nextHostCandidate) return;
+    if (currentUserId !== nextHostCandidate.id) return;
+    const expectedOfflineHostId = room.meta.hostId;
+    const timer = window.setTimeout(() => {
+      void adapter
+        .claimHostIfOffline(
+          room.meta.code,
+          currentUserId,
+          expectedOfflineHostId
+        )
+        .catch(() => {});
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [
+    isHostOffline,
+    nextHostCandidate,
+    currentUserId,
+    room.meta.code,
+    room.meta.hostId,
+    adapter,
+  ]);
 
   const handleRegisterNextAction = useCallback(
     (fn: (() => void) | null) => {
@@ -354,6 +389,15 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         ref={setTopBarEl}
         className={isPlaying ? 'empty:hidden' : 'hidden'}
       />
+
+      {isHostOffline && nextHostCandidate && (
+        <div className="flex items-center justify-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-extrabold text-amber-900 shadow-sm">
+          <span className="inline-block h-2 w-2 animate-ping rounded-full bg-amber-500" />
+          <span>
+            房主已離線，即將自動移交房主權限給「{nextHostCandidate.name}」...
+          </span>
+        </div>
+      )}
 
       {/* Single Persistent LobbyRoomStage — NEVER unmounts between waiting / picking / question / reveal */}
       {showStage && (
