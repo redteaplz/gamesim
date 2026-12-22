@@ -2,24 +2,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BookOpen,
-  Check,
-  CheckCircle2,
-  Copy,
   Crown,
   Edit3,
-  Link2,
   Loader2,
   Lock,
   LogOut,
   Mic2,
   Music,
-  Play,
   Search,
-  Share2,
   SlidersHorizontal,
   Target,
-  Trash2,
-  Users,
   X,
 } from 'lucide-react';
 import {
@@ -59,7 +51,9 @@ import type {
 import { getGameMeta } from '../platform/gameRegistry';
 import {
   pickSeatForPlayer,
+  pushOutsideObstacles,
   randomFloorSpot,
+  type ChairDef,
   type RoomPropDef,
 } from '../platform/roomGeometry';
 import type {
@@ -72,7 +66,6 @@ import {
   pickRandomUnusedColor,
   sfx,
 } from '../platform/utils';
-import { CrewmateBadge } from './CrewmateAvatar';
 import { LobbyRoomStage } from './LobbyRoomStage';
 import { WardrobeModal } from './WardrobeModal';
 
@@ -143,6 +136,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [arcadeOpen, setArcadeOpen] = useState(false);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
   const [wardrobeNotice, setWardrobeNotice] = useState('');
   const [lockClockTick, setLockClockTick] = useState(0);
   const [loadingPlaylistId, setLoadingPlaylistId] = useState<string | null>(null);
@@ -332,12 +327,83 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   const handleMovePose = (pose: PlayerLobbyPose) => {
-    void adapter.updatePlayer(room.meta.code, currentUserId, { pos: pose });
+    const shouldUnready =
+      !isHost && myReady && pose.c === null && pose.pr !== 'arcade';
+    void adapter.updatePlayer(
+      room.meta.code,
+      currentUserId,
+      shouldUnready ? { ready: false, pos: pose } : { pos: pose }
+    );
+  };
+
+  const handleChairClick = (chair: ChairDef) => {
+    if (hostStarting) return;
+    const now = adapter.getServerNow();
+
+    // Clicking own occupied chair stands up (and cancels ready for non-hosts)
+    if (me?.pos?.c === chair.id) {
+      sfx.click();
+      const dx = chair.x - 50;
+      const dy = chair.y - 54.5;
+      const len = Math.hypot(dx, dy) || 1;
+      const standSpot = pushOutsideObstacles(
+        chair.x + (dx / len) * 9,
+        chair.y + (dy / len) * 9
+      );
+      const standPose: PlayerLobbyPose = {
+        x: standSpot.x,
+        y: standSpot.y,
+        c: null,
+        pr: null,
+        em: null,
+        t: now,
+      };
+      void adapter.updatePlayer(
+        room.meta.code,
+        currentUserId,
+        !isHost ? { ready: false, pos: standPose } : { pos: standPose }
+      );
+      return;
+    }
+
+    // Ignore chairs already occupied by another player
+    const takenByOther = players.some(
+      (p) => p.id !== currentUserId && p.pos?.c === chair.id
+    );
+    if (takenByOther) return;
+
+    if (wardrobeOpen) {
+      void handleCloseWardrobe();
+    }
+    if (arcadeOpen) {
+      setArcadeOpen(false);
+    }
+
+    const seatPose: PlayerLobbyPose = {
+      x: chair.x,
+      y: Math.round((chair.y - 1.5) * 10) / 10,
+      c: chair.id,
+      pr: null,
+      em: null,
+      t: now,
+    };
+
+    if (!isHost) {
+      sfx.ready();
+      void adapter.updatePlayer(room.meta.code, currentUserId, {
+        ready: true,
+        pos: seatPose,
+      });
+    } else {
+      sfx.click();
+      void adapter.updatePlayer(room.meta.code, currentUserId, {
+        pos: seatPose,
+      });
+    }
   };
 
   const handleWardrobeClick = async (prop: RoomPropDef) => {
-    // Only non-host ready players are locked to their seat; Host can always use the wardrobe!
-    if ((!isHost && myReady) || hostStarting || wardrobeAcquiringRef.current) {
+    if (hostStarting || wardrobeAcquiringRef.current) {
       return;
     }
     wardrobeAcquiringRef.current = true;
@@ -445,37 +511,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     await adapter.updatePlayer(room.meta.code, currentUserId, {
       hat: hatId,
     });
-  };
-
-  const handleToggleReady = async () => {
-    if (isHost) return;
-    if (wardrobeOpen) {
-      await handleCloseWardrobe();
-    }
-    if (arcadeOpen) {
-      setArcadeOpen(false);
-    }
-    const nextReady = !myReady;
-    if (nextReady) {
-      sfx.ready();
-      const seat = pickSeatForPlayer(currentUserId, players, maxPlayers);
-      await adapter.updatePlayer(room.meta.code, currentUserId, {
-        ready: true,
-        pos: {
-          x: seat.x,
-          y: Math.round((seat.y - 1.5) * 10) / 10,
-          c: seat.id,
-          pr: null,
-          em: null,
-          t: adapter.getServerNow(),
-        },
-      });
-    } else {
-      sfx.click();
-      await adapter.updatePlayer(room.meta.code, currentUserId, {
-        ready: false,
-      });
-    }
   };
 
   // --- Quick Quiz Settings Handlers ---
@@ -678,15 +713,27 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const canStartContent = isMusicQuiz
     ? musicMode === 'versus' || maxMusicCount > 0
     : resolvedQuestions.length > 0;
+  const isPlaylistLoading =
+    isMusicQuiz && musicMode === 'playlist' && loadingPlaylistId !== null;
+  const canStartGame =
+    isHost &&
+    allOthersReady &&
+    !hostStarting &&
+    canStartContent &&
+    !needsMorePlayers &&
+    !isPlaylistLoading;
+  const startBlockedReason = needsMorePlayers
+    ? `互相出題至少需 2 人`
+    : isPlaylistLoading
+      ? '歌單載入中...'
+      : !canStartContent
+        ? isMusicQuiz
+          ? '請先至遊戲機設歌單'
+          : '請先至遊戲機設題庫'
+        : null;
 
   const handleStartGame = async () => {
-    if (
-      !isHost ||
-      !allOthersReady ||
-      hostStarting ||
-      !canStartContent ||
-      needsMorePlayers
-    ) {
+    if (!canStartGame) {
       return;
     }
 
@@ -695,6 +742,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
     if (arcadeOpen) {
       setArcadeOpen(false);
+    }
+    if (leaveConfirmOpen) {
+      setLeaveConfirmOpen(false);
     }
 
     sfx.submit();
@@ -844,101 +894,24 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     setHostStarting(false);
   };
 
+  const realPlayersCount = players.filter((p) => !p.isBot).length;
+  const otherRealPlayersCount = nonHostPlayers.filter((p) => !p.isBot).length;
+
+  const handleConfirmLeave = async () => {
+    if (isLeaving) return;
+    setIsLeaving(true);
+    try {
+      await onLeave();
+    } finally {
+      setIsLeaving(false);
+      setLeaveConfirmOpen(false);
+    }
+  };
+
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5 pb-10">
-      {/* Room Header + Share Link Bar */}
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="flex flex-col gap-4 rounded-3xl border border-rose-200/70 bg-white/95 p-5 shadow-xl shadow-rose-100/50 lg:flex-row lg:items-center lg:justify-between"
-      >
-        <div className="min-w-0">
-          <div
-            className={`mb-1 inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-extrabold ${
-              isMusicQuiz
-                ? 'bg-violet-100 text-violet-700'
-                : 'bg-rose-100 text-rose-700'
-            }`}
-          >
-            {gameMeta.icon} {gameMeta.title}・等待大廳（{maxPlayers} 人座）
-          </div>
-          <h2 className="text-xl font-black text-stone-900 sm:text-2xl">
-            分享網址或房號，邀請朋友進房集合！
-          </h2>
-          <p className="mt-0.5 truncate text-xs text-stone-500" title={inviteUrl}>
-            邀請連結：<span className="font-mono text-stone-600">{inviteUrl}</span>
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleCopyInviteUrl()}
-            className={`inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-black shadow-md transition active:scale-95 ${
-              copiedLink
-                ? 'bg-emerald-600 text-white'
-                : isMusicQuiz
-                  ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white hover:brightness-105'
-                  : 'bg-gradient-to-r from-rose-500 to-amber-500 text-white hover:brightness-105'
-            }`}
-          >
-            {copiedLink ? (
-              <>
-                <Check className="h-4 w-4" /> 已複製邀請網址！
-              </>
-            ) : (
-              <>
-                <Link2 className="h-4 w-4" /> 複製邀請網址
-              </>
-            )}
-          </button>
-
-          {canNativeShare && (
-            <button
-              type="button"
-              onClick={() => void handleNativeShare()}
-              title="系統分享"
-              className="inline-flex items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-3.5 py-3 text-xs font-extrabold text-stone-700 transition hover:bg-stone-50"
-            >
-              <Share2 className="h-4 w-4" />
-              <span className="hidden sm:inline">分享</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => void handleCopyCode()}
-            title="點擊複製房號"
-            className="flex items-center gap-2 rounded-2xl border border-stone-900 bg-stone-900 px-3.5 py-2.5 text-white transition hover:bg-stone-800 active:scale-95"
-          >
-            <div className="text-left leading-tight">
-              <div className="text-[9px] font-bold tracking-wider text-stone-400">
-                房號
-              </div>
-              <div className="font-mono text-base font-black tracking-[0.18em]">
-                {room.meta.code}
-              </div>
-            </div>
-            {copiedCode ? (
-              <Check className="h-4 w-4 text-emerald-400" />
-            ) : (
-              <Copy className="h-4 w-4 text-stone-400" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void onLeave()}
-            title="離開房間"
-            className="rounded-2xl border border-stone-200 bg-white p-3 text-stone-500 transition hover:bg-rose-50 hover:text-rose-600"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
-        </div>
-      </motion.div>
-
-      {/* Full-Width Interactive Waiting Room Stage */}
-      <div className="space-y-4">
+    <div className="mx-auto w-full max-w-5xl space-y-4 pb-10">
+      {/* Full-Width Interactive Waiting Room Stage (share bar & exit door integrated on back wall) */}
+      <div className="space-y-3">
         <LobbyRoomStage
           roomCode={room.meta.code}
           players={players}
@@ -950,9 +923,27 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           canAddBot={isHost && adapter.mode === 'local'}
           onAddBot={() => void handleAddBot()}
           onMovePose={handleMovePose}
+          onChairClick={handleChairClick}
           wardrobeLockOwner={wardrobeLockOwner}
           onWardrobeClick={(prop) => void handleWardrobeClick(prop)}
           onArcadeClick={handleArcadeClick}
+          readyCount={readyNonHostCount}
+          totalReadyTarget={nonHostPlayers.length}
+          canStartGame={canStartGame}
+          startBlockedReason={startBlockedReason}
+          onStartGame={() => void handleStartGame()}
+          gameIcon={gameMeta.icon}
+          gameTitle={gameMeta.title}
+          codeCopied={copiedCode}
+          inviteCopied={copiedLink}
+          canNativeShare={canNativeShare}
+          onCopyCode={() => void handleCopyCode()}
+          onCopyInviteUrl={() => void handleCopyInviteUrl()}
+          onNativeShare={() => void handleNativeShare()}
+          onLeaveClick={() => {
+            sfx.click();
+            setLeaveConfirmOpen(true);
+          }}
         />
 
         {wardrobeNotice && (
@@ -960,151 +951,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             {wardrobeNotice}
           </div>
         )}
-
-        {/* Compact Footer: Player Chips Roster + Host Start / Player Ready CTA */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.06 }}
-          className="flex flex-col gap-4 rounded-3xl border border-stone-200/80 bg-white/95 p-4 shadow-md sm:p-5 lg:flex-row lg:items-center lg:justify-between"
-        >
-          {/* Compact Player Chips Roster */}
-          <div className="min-w-0 flex-1">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-stone-600">
-              <span className="inline-flex items-center gap-1.5">
-                <Users className="h-3.5 w-3.5 text-rose-500" /> 房內名單（
-                {players.length} / {maxPlayers}）
-              </span>
-              {nonHostPlayers.length > 0 && (
-                <span className="text-[11px] font-bold text-emerald-700">
-                  已準備 {readyNonHostCount} / {nonHostPlayers.length}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {players.map((p) => {
-                const isRoomHost = p.id === room.meta.hostId;
-                const isMe = p.id === currentUserId;
-                return (
-                  <div
-                    key={p.id}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold ${
-                      isMe
-                        ? 'border-rose-300 bg-rose-50 text-rose-950'
-                        : 'border-stone-200 bg-stone-50 text-stone-700'
-                    }`}
-                  >
-                    <CrewmateBadge
-                      color={p.color}
-                      hat={p.hat}
-                      seed={p.id}
-                      size="xs"
-                    />
-                    {isRoomHost && (
-                      <Crown className="h-3 w-3 text-amber-500" />
-                    )}
-                    <span>{p.name}</span>
-                    {isRoomHost ? (
-                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-black text-amber-800">
-                        房主
-                      </span>
-                    ) : p.ready ? (
-                      <span className="rounded bg-emerald-500 px-1.5 py-0.5 text-[9px] font-black text-white">
-                        READY
-                      </span>
-                    ) : (
-                      <span className="rounded bg-stone-200 px-1.5 py-0.5 text-[9px] font-bold text-stone-500">
-                        未準備
-                      </span>
-                    )}
-                    {isHost && p.isBot && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void adapter.removePlayer(room.meta.code, p.id)
-                        }
-                        className="ml-0.5 rounded-full p-0.5 text-stone-400 hover:bg-rose-100 hover:text-rose-600"
-                        title="移除模擬玩家"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Host Start Button vs Player Ready Toggle */}
-          <div className="shrink-0 lg:w-72">
-            {isHost ? (
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  disabled={
-                    !allOthersReady ||
-                    hostStarting ||
-                    !canStartContent ||
-                    needsMorePlayers ||
-                    (musicMode === 'playlist' && loadingPlaylistId !== null)
-                  }
-                  onClick={() => void handleStartGame()}
-                  className={`flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-base font-black text-white shadow-lg transition hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:from-stone-300 disabled:to-stone-300 disabled:shadow-none ${
-                    isMusicQuiz
-                      ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500 shadow-violet-200'
-                      : 'bg-gradient-to-r from-rose-500 to-amber-500 shadow-rose-200'
-                  }`}
-                >
-                  <Play className="h-5 w-5 fill-current" />
-                  {hostStarting
-                    ? '入座中，即將開始...'
-                    : needsMorePlayers
-                      ? `至少需 2 位玩家（目前 ${players.length} 人）`
-                      : !canStartContent
-                        ? isMusicQuiz
-                          ? '請先到遊戲機設定歌單'
-                          : '請先到遊戲機設定題庫'
-                        : allOthersReady
-                          ? '開始遊戲！'
-                          : `等待準備（${readyNonHostCount}/${nonHostPlayers.length}）`}
-                </button>
-                {needsMorePlayers ? (
-                  <p className="text-center text-[11px] font-semibold text-amber-600">
-                    {adapter.mode === 'local'
-                      ? '請點上方「投放模擬玩家」或分享連結（至少 2 人）'
-                      : '互相出題至少需 2 位玩家才能開始'}
-                  </p>
-                ) : (
-                  !allOthersReady && (
-                    <p className="text-center text-[11px] font-semibold text-stone-400">
-                      所有其他玩家按下「準備完成」坐好後即可開始
-                    </p>
-                  )
-                )}
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  onClick={() => void handleToggleReady()}
-                  className={`flex w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-base font-black shadow-lg transition active:scale-[0.98] ${
-                    myReady
-                      ? 'border-2 border-emerald-500 bg-emerald-50 text-emerald-800 shadow-emerald-100 hover:bg-emerald-100'
-                      : 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-emerald-200 hover:brightness-105'
-                  }`}
-                >
-                  <CheckCircle2 className="h-5 w-5" />
-                  {myReady ? '已準備就緒（點擊取消）' : '準備完成並入座！'}
-                </button>
-                <p className="text-center text-[11px] font-semibold text-stone-400">
-                  {myReady
-                    ? '已坐好等待房主開始遊戲'
-                    : '按下後角色會自動坐到椅子上並同步顯示 READY'}
-                </p>
-              </div>
-            )}
-          </div>
-        </motion.div>
       </div>
 
       {/* Arcade Machine Game Settings Modal */}
@@ -1711,6 +1557,70 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         onSelectHat={(hatId) => void handleSelectHat(hatId)}
         onClose={() => void handleCloseWardrobe()}
       />
+
+      {/* Exit Door Leave Confirmation Modal */}
+      <AnimatePresence>
+        {leaveConfirmOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-sm"
+            onClick={() => {
+              if (!isLeaving) setLeaveConfirmOpen(false);
+            }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 6 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm overflow-hidden rounded-3xl border border-stone-200/80 bg-white p-6 text-center shadow-2xl"
+            >
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 ring-1 ring-rose-200/80">
+                <LogOut className="h-7 w-7" />
+              </div>
+              <h3 className="text-lg font-black text-stone-900">
+                確定要離開大廳嗎？
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-stone-500">
+                {realPlayersCount <= 1
+                  ? `你是房內最後一位玩家，離開後房間（${room.meta.code}）將會關閉。`
+                  : isHost && otherRealPlayersCount > 0
+                    ? '你是房主，離開後房主權限將自動轉移給其他玩家。'
+                    : `離開後仍可透過房號 ${room.meta.code} 或邀請網址重新加入。`}
+              </p>
+
+              <div className="mt-5 grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={isLeaving}
+                  onClick={() => setLeaveConfirmOpen(false)}
+                  className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm font-extrabold text-stone-700 transition hover:bg-stone-50 disabled:opacity-50"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={isLeaving}
+                  onClick={() => void handleConfirmLeave()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-rose-500 px-4 py-3 text-sm font-black text-white shadow-md shadow-rose-200 transition hover:bg-rose-600 active:scale-[0.98] disabled:opacity-60"
+                >
+                  {isLeaving ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      離開中...
+                    </>
+                  ) : (
+                    '確定離開'
+                  )}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
