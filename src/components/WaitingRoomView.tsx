@@ -46,6 +46,7 @@ import type {
 } from '../games/quick-quiz/types';
 import { getGameMeta } from '../platform/gameRegistry';
 import {
+  generateChairs,
   pickSeatForPlayer,
   pushOutsideObstacles,
   randomFloorSpot,
@@ -53,7 +54,9 @@ import {
   type RoomPropDef,
 } from '../platform/roomGeometry';
 import type {
+  KickEvent,
   PlayerLobbyPose,
+  PlayerState,
   RoomAdapter,
   RoomData,
 } from '../platform/types';
@@ -62,6 +65,7 @@ import {
   pickRandomUnusedColor,
   sfx,
 } from '../platform/utils';
+import { CrewmateBody } from './CrewmateAvatar';
 import { LobbyRoomStage } from './LobbyRoomStage';
 import type {
   WaitingStageHandlers,
@@ -164,9 +168,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const quizSettings = room.meta.settings as unknown as QuizSettings;
   const musicSettings = room.meta.settings as unknown as MusicQuizSettings;
 
+  const activePlayers = players.filter((p) => p.online !== false);
   const nonHostPlayers = players.filter((p) => p.id !== room.meta.hostId);
-  const readyNonHostCount = nonHostPlayers.filter((p) => p.ready).length;
-  const allOthersReady = nonHostPlayers.every((p) => p.ready);
+  const onlineNonHostPlayers = nonHostPlayers.filter(
+    (p) => p.online !== false
+  );
+  const readyNonHostCount = onlineNonHostPlayers.filter((p) => p.ready).length;
+  const allOthersReady = onlineNonHostPlayers.every((p) => p.ready);
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -175,6 +183,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [arcadeOpen, setArcadeOpen] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
+  const [kickTarget, setKickTarget] = useState<PlayerState | null>(null);
+  const [isKicking, setIsKicking] = useState(false);
   const [wardrobeNotice, setWardrobeNotice] = useState('');
   const [settingsNotice, setSettingsNotice] = useState('');
   const [lockClockTick, setLockClockTick] = useState(0);
@@ -193,6 +203,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const settingsNoticeTimerRef = useRef<number | null>(null);
   const prevSettingsRef = useRef<Record<string, unknown> | null>(null);
   const wardrobeAcquiringRef = useRef(false);
+  const offlineSinceRef = useRef<Map<string, number>>(new Map());
+  const autoKickingIdsRef = useRef<Set<string>>(new Set());
+  const playersRef = useRef<PlayerState[]>(players);
+  useEffect(() => {
+    playersRef.current = players;
+  });
 
   // Watch synced room.meta.settings and notify all lobby players whenever the host modifies settings
   const settingsSignature = JSON.stringify(room.meta.settings || {});
@@ -303,6 +319,101 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       }
     };
   }, []);
+
+  // Auto-kick non-host, non-bot players who stay offline for 60s in waiting room
+  const OFFLINE_AUTO_KICK_MS = 60_000;
+  useEffect(() => {
+    if (!isHost || room.meta.status !== 'waiting') {
+      offlineSinceRef.current.clear();
+      return;
+    }
+
+    const syncOfflineMap = () => {
+      const now = Date.now();
+      const currentPlayers = playersRef.current;
+      const presentIds = new Set(currentPlayers.map((p) => p.id));
+
+      for (const oldId of Array.from(offlineSinceRef.current.keys())) {
+        if (!presentIds.has(oldId)) {
+          offlineSinceRef.current.delete(oldId);
+          autoKickingIdsRef.current.delete(oldId);
+        }
+      }
+
+      for (const p of currentPlayers) {
+        if (p.id === room.meta.hostId || p.isBot) {
+          offlineSinceRef.current.delete(p.id);
+          continue;
+        }
+        if (p.online === false) {
+          const since = offlineSinceRef.current.get(p.id);
+          if (since === undefined) {
+            offlineSinceRef.current.set(p.id, now);
+          } else if (
+            now - since >= OFFLINE_AUTO_KICK_MS &&
+            !autoKickingIdsRef.current.has(p.id)
+          ) {
+            autoKickingIdsRef.current.add(p.id);
+            void adapter
+              .removePlayer(room.meta.code, p.id)
+              .then(() => {
+                setWardrobeNotice(
+                  `⏱️ 「${p.name}」離線超過 1 分鐘，已自動剔除`
+                );
+                if (wardrobeNoticeTimerRef.current) {
+                  window.clearTimeout(wardrobeNoticeTimerRef.current);
+                }
+                wardrobeNoticeTimerRef.current = window.setTimeout(() => {
+                  setWardrobeNotice('');
+                }, 3200);
+              })
+              .catch(() => {
+                autoKickingIdsRef.current.delete(p.id);
+              });
+          }
+        } else {
+          offlineSinceRef.current.delete(p.id);
+          autoKickingIdsRef.current.delete(p.id);
+        }
+      }
+    };
+
+    syncOfflineMap();
+    const interval = window.setInterval(syncOfflineMap, 1000);
+    return () => window.clearInterval(interval);
+  }, [isHost, room.meta.status, room.meta.hostId, room.meta.code, adapter]);
+
+  // If a reconnecting player finds their old chair occupied by another online player, move them safely to floor
+  useEffect(() => {
+    if (room.meta.status !== 'waiting' || !me || me.online === false) return;
+    const myChair = me.pos?.c;
+    if (typeof myChair !== 'number' || myChair < 0) return;
+
+    const higherPriorityConflict = players.some((p) => {
+      if (p.id === currentUserId || p.online === false) return false;
+      if (p.pos?.c !== myChair) return false;
+      if ((p.joinedAt || 0) !== (me.joinedAt || 0)) {
+        return (p.joinedAt || 0) < (me.joinedAt || 0);
+      }
+      return p.id.localeCompare(currentUserId) < 0;
+    });
+    if (!higherPriorityConflict) return;
+
+    const spot = randomFloorSpot();
+    const now = adapter.getServerNow();
+    void adapter.updatePlayer(room.meta.code, currentUserId, {
+      ...(!isHost ? { ready: false } : {}),
+      pos: { x: spot.x, y: spot.y, c: null, pr: null, em: null, t: now },
+    });
+  }, [
+    room.meta.status,
+    room.meta.code,
+    me,
+    players,
+    currentUserId,
+    isHost,
+    adapter,
+  ]);
 
   const WARDROBE_LOCK_TTL_MS = 45_000;
   const wardrobeLock = room.meta.wardrobeLock || null;
@@ -416,7 +527,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const targetScore = musicSettings?.targetScore || 3000;
   const pickTimeLimitSec = musicSettings?.pickTimeLimitSec || 45;
   const needsMorePlayers =
-    isMusicQuiz && musicMode === 'versus' && players.length < 2;
+    isMusicQuiz && musicMode === 'versus' && activePlayers.length < 2;
   const activeMusicTracks = musicTracks || [];
   const maxMusicCount =
     musicSettings.totalAvailable ||
@@ -536,9 +647,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       return;
     }
 
-    // Ignore chairs already occupied by another player
+    // Ignore chairs already occupied by another ONLINE player
     const takenByOther = players.some(
-      (p) => p.id !== currentUserId && p.pos?.c === chair.id
+      (p) => p.id !== currentUserId && p.online !== false && p.pos?.c === chair.id
     );
     if (takenByOther) return;
 
@@ -825,9 +936,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     await adapter.addBotPlayer(room.meta.code, botState);
 
     window.setTimeout(() => {
+      const latestPlayers = playersRef.current;
       const seat = pickSeatForPlayer(
         botId,
-        [...players, botState],
+        latestPlayers.some((p) => p.id === botId)
+          ? latestPlayers
+          : [...latestPlayers, botState],
         maxPlayers
       );
       void adapter.updatePlayer(room.meta.code, botId, {
@@ -902,7 +1016,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     if (isMusicQuiz) {
       if (musicMode === 'versus') {
-        const turnOrder = players.map((p) => p.id);
+        const turnOrder = activePlayers.map((p) => p.id);
         const startState: MusicGameState = {
           mode: 'versus',
           phase: 'picking',
@@ -924,6 +1038,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         const updates: Record<string, unknown> = {
           'meta/status': 'playing',
           'meta/wardrobeLock': null,
+          'meta/kickEvent': null,
           actions: null,
           feed: null,
           state: startState,
@@ -965,6 +1080,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
         'meta/wardrobeLock': null,
+        'meta/kickEvent': null,
         'meta/settings/trackIds': shuffledIds,
         actions: null,
         feed: null,
@@ -1009,6 +1125,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const updates: Record<string, unknown> = {
       'meta/status': 'playing',
       'meta/wardrobeLock': null,
+      'meta/kickEvent': null,
       'meta/settings/bankId': safeBankId,
       'meta/settings/questionIds': orderedIds,
       actions: null,
@@ -1040,6 +1157,70 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
   };
 
+  const handlePlayerClick = (player: PlayerState) => {
+    if (!isHost || hostStarting || player.id === currentUserId) return;
+    sfx.click();
+    setKickTarget(player);
+  };
+
+  const handleConfirmKick = async () => {
+    if (!isHost || !kickTarget || isKicking) return;
+    setIsKicking(true);
+    try {
+      const target = kickTarget;
+      const chairs = generateChairs(maxPlayers, false);
+      const getCoord = (p: PlayerState | undefined) => {
+        if (!p) return { x: 50, y: 55 };
+        if (
+          typeof p.pos?.c === 'number' &&
+          p.pos.c >= 0 &&
+          p.pos.c < chairs.length
+        ) {
+          return { x: chairs[p.pos.c].x, y: chairs[p.pos.c].y - 1.5 };
+        }
+        return { x: p.pos?.x ?? 50, y: p.pos?.y ?? 55 };
+      };
+      const targetPos = getCoord(target);
+      const hostPos = getCoord(me);
+
+      const kickEvent: KickEvent = {
+        id: generateId('kick'),
+        targetId: target.id,
+        targetName: target.name,
+        targetColor: target.color,
+        targetHat: target.hat ?? null,
+        targetX: targetPos.x,
+        targetY: targetPos.y,
+        hostX: hostPos.x,
+        hostY: hostPos.y,
+        byId: currentUserId,
+        at: adapter.getServerNow(),
+      };
+
+      const updates: Record<string, unknown> = {
+        'meta/kickEvent': kickEvent,
+        [`players/${target.id}`]: null,
+      };
+      if (room.meta.wardrobeLock?.playerId === target.id) {
+        updates['meta/wardrobeLock'] = null;
+      }
+      await adapter.patchRoom(room.meta.code, updates);
+      setKickTarget(null);
+      showWardrobeNotice(`💥 已將「${target.name}」剔除房間`);
+    } catch {
+      showWardrobeNotice('剔除失敗，請再試一次');
+    } finally {
+      setIsKicking(false);
+    }
+  };
+
+  // Close kick modal if target already left or disconnected/removed
+  useEffect(() => {
+    if (kickTarget && !room.players?.[kickTarget.id]) {
+      setKickTarget(null);
+    }
+  }, [kickTarget, room.players]);
+
   // Keep latest handlers in a ref-friendly object pushed cleanly to the persistent RoomStageShell
   const handlersRef = useRef<WaitingStageHandlers>({
     onAddBot: () => {},
@@ -1052,6 +1233,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     onCopyInviteUrl: () => {},
     onNativeShare: () => {},
     onLeaveClick: () => {},
+    onPlayerClick: () => {},
   });
   useEffect(() => {
     handlersRef.current = {
@@ -1068,6 +1250,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         sfx.click();
         setLeaveConfirmOpen(true);
       },
+      onPlayerClick: handlePlayerClick,
     };
   });
 
@@ -1080,7 +1263,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         canAddBot,
         wardrobeLockOwner,
         readyCount: readyNonHostCount,
-        totalReadyTarget: nonHostPlayers.length,
+        totalReadyTarget: onlineNonHostPlayers.length,
         canStartGame,
         startBlockedReason,
         gameIcon: gameMeta.icon,
@@ -1100,6 +1283,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         onCopyInviteUrl: () => handlersRef.current.onCopyInviteUrl(),
         onNativeShare: () => handlersRef.current.onNativeShare(),
         onLeaveClick: () => handlersRef.current.onLeaveClick(),
+        onPlayerClick: (p) => handlersRef.current.onPlayerClick(p),
       }
     );
   }, [
@@ -1109,7 +1293,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     canAddBot,
     wardrobeLockOwner,
     readyNonHostCount,
-    nonHostPlayers.length,
+    onlineNonHostPlayers.length,
     canStartGame,
     startBlockedReason,
     gameMeta.icon,
@@ -1145,8 +1329,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             wardrobeLockOwner={wardrobeLockOwner}
             onWardrobeClick={(prop) => void handleWardrobeClick(prop)}
             onArcadeClick={handleArcadeClick}
+            onPlayerClick={handlePlayerClick}
+            kickEvent={room.meta.kickEvent ?? null}
             readyCount={readyNonHostCount}
-            totalReadyTarget={nonHostPlayers.length}
+            totalReadyTarget={onlineNonHostPlayers.length}
             canStartGame={canStartGame}
             startBlockedReason={startBlockedReason}
             onStartGame={() => void handleStartGame()}
@@ -1892,6 +2078,112 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                     </>
                   ) : (
                     '確定離開'
+                  )}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Host Kick Player Confirmation Modal */}
+      <AnimatePresence>
+        {kickTarget && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[115] flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-sm"
+            onClick={() => {
+              if (!isKicking) setKickTarget(null);
+            }}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 6 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm overflow-hidden rounded-3xl border border-stone-200/80 bg-white p-6 text-center shadow-2xl"
+            >
+              <div className="mx-auto mb-3 flex h-24 w-24 items-end justify-center rounded-3xl bg-gradient-to-b from-rose-50 via-amber-50/70 to-stone-100 pb-2 ring-1 ring-rose-200/70">
+                <div
+                  className={
+                    kickTarget.online === false ? 'opacity-50 grayscale-[45%]' : ''
+                  }
+                >
+                  <CrewmateBody
+                    color={kickTarget.color}
+                    hat={kickTarget.hat}
+                    seed={kickTarget.id}
+                    facing="right"
+                    sitting={
+                      typeof kickTarget.pos?.c === 'number' &&
+                      kickTarget.pos.c >= 0 &&
+                      kickTarget.online !== false
+                    }
+                    size="stage"
+                  />
+                </div>
+              </div>
+
+              <h3 className="text-lg font-black text-stone-900">
+                確定要剔除「{kickTarget.name}」嗎？
+              </h3>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                    kickTarget.online === false
+                      ? 'bg-stone-200 text-stone-600'
+                      : 'bg-emerald-100 text-emerald-700'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      kickTarget.online === false
+                        ? 'bg-stone-500'
+                        : 'bg-emerald-500'
+                    }`}
+                  />
+                  {kickTarget.online === false ? '離線中' : '在線'}
+                </span>
+                {kickTarget.ready && kickTarget.online !== false && (
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 ring-1 ring-emerald-200">
+                    已準備
+                  </span>
+                )}
+                {kickTarget.isBot && (
+                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-800">
+                    🤖 模擬玩家
+                  </span>
+                )}
+              </div>
+              <p className="mt-2.5 text-xs leading-relaxed text-stone-500">
+                確認後將立即把對方請離房間，並釋放座位與外觀顏色。
+              </p>
+
+              <div className="mt-5 grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={isKicking}
+                  onClick={() => setKickTarget(null)}
+                  className="cursor-pointer rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm font-extrabold text-stone-700 transition hover:bg-stone-50 disabled:opacity-50"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={isKicking}
+                  onClick={() => void handleConfirmKick()}
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-rose-500 to-red-600 px-4 py-3 text-sm font-black text-white shadow-md shadow-rose-200 transition hover:brightness-105 active:scale-[0.98] disabled:opacity-60"
+                >
+                  {isKicking ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      剔除中...
+                    </>
+                  ) : (
+                    <>💥 確認剔除</>
                   )}
                 </button>
               </div>

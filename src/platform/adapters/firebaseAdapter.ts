@@ -253,6 +253,10 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     }
   }
 
+  clearLocalPresence(): void {
+    this.clearPresence();
+  }
+
   private setupPresence(code: string, playerId: string) {
     this.clearPresence();
     const onlineRef = ref(

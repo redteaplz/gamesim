@@ -21,6 +21,20 @@ export interface WardrobeLock {
   lockedAt: number;
 }
 
+export interface KickEvent {
+  id: string;
+  targetId: string;
+  targetName: string;
+  targetColor?: string;
+  targetHat?: string | null;
+  targetX: number;
+  targetY: number;
+  hostX: number;
+  hostY: number;
+  byId: string;
+  at: number;
+}
+
 export interface FirebaseClientConfig {
   apiKey: string;
   authDomain: string;
@@ -67,6 +81,7 @@ export interface RoomMeta {
   status: RoomStatus;
   createdAt: number;
   wardrobeLock?: WardrobeLock | null;
+  kickEvent?: KickEvent | null;
   settings: Record<string, unknown>;
 }
 
@@ -113,6 +128,7 @@ export interface RoomAdapter {
   ): Promise<RoomData>;
   joinRoom(code: string, profile: PlayerProfile): Promise<RoomData>;
   leaveRoom(code: string, playerId: string): Promise<void>;
+  clearLocalPresence?(): void;
   subscribeRoom(
     code: string,
     onUpdate: (room: RoomData | null) => void

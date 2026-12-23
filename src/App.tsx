@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Database, Laptop, RefreshCw } from 'lucide-react';
 import { LobbyView } from './components/LobbyView';
 import { RoomStageShell } from './components/RoomStageShell';
@@ -66,6 +66,8 @@ export function App() {
   const [applyPwaUpdate, setApplyPwaUpdate] = useState<(() => void) | null>(
     null
   );
+  const prevRoomRef = useRef<RoomData | null>(null);
+  const voluntaryLeaveRef = useRef(false);
 
   // Register PWA Service Worker (production only) and listen for updates
   useEffect(() => {
@@ -82,6 +84,7 @@ export function App() {
   // Subscribe to active room
   useEffect(() => {
     if (!roomCode) {
+      prevRoomRef.current = null;
       setRoom(null);
       setCustomQuestions(null);
       setMusicTracks(null);
@@ -90,6 +93,7 @@ export function App() {
     }
     const unsub = adapter.subscribeRoom(roomCode, (nextRoom) => {
       if (!nextRoom) {
+        prevRoomRef.current = null;
         setRoom(null);
         setRoomCode(null);
         setCustomQuestions(null);
@@ -99,10 +103,43 @@ export function App() {
         setError('房間已關閉');
         return;
       }
+
+      const prevRoom = prevRoomRef.current;
+      const wasInRoom =
+        Boolean(currentUserId) &&
+        Boolean(prevRoom && prevRoom.meta?.code === nextRoom.meta?.code) &&
+        Boolean(prevRoom?.players?.[currentUserId]);
+      const stillInRoom =
+        !currentUserId || Boolean(nextRoom.players?.[currentUserId]);
+
+      if (wasInRoom && !stillInRoom && !voluntaryLeaveRef.current) {
+        adapter.clearLocalPresence?.();
+        prevRoomRef.current = null;
+        setRoom(null);
+        setRoomCode(null);
+        setCustomQuestions(null);
+        setMusicTracks(null);
+        setHeaderLeaveOpen(false);
+        syncRoomCodeToUrl(null);
+        setError('你已被房主剔除房間');
+        return;
+      }
+
+      prevRoomRef.current = nextRoom;
       setRoom(nextRoom);
     });
     return () => unsub();
-  }, [adapter, roomCode]);
+  }, [adapter, roomCode, currentUserId]);
+
+  // In local BroadcastChannel mode (no Firebase onDisconnect), clean up when closing a tab
+  useEffect(() => {
+    if (adapter.mode !== 'local' || !roomCode || !currentUserId) return;
+    const handlePageHide = () => {
+      void adapter.leaveRoom(roomCode, currentUserId);
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
+  }, [adapter, roomCode, currentUserId]);
 
   // Fetch out-of-band playlist data via one-time get() from roomQuizzes/{code}
   const gameId = room?.meta?.gameId;
@@ -236,19 +273,27 @@ export function App() {
   };
 
   const handleLeaveRoom = async () => {
-    if (roomCode && currentUserId) {
-      try {
-        await adapter.leaveRoom(roomCode, currentUserId);
-      } catch {
-        // ignore
+    voluntaryLeaveRef.current = true;
+    try {
+      if (roomCode && currentUserId) {
+        try {
+          await adapter.leaveRoom(roomCode, currentUserId);
+        } catch {
+          // ignore
+        }
       }
+      prevRoomRef.current = null;
+      setRoomCode(null);
+      setRoom(null);
+      setCustomQuestions(null);
+      setMusicTracks(null);
+      setInviteCode('');
+      syncRoomCodeToUrl(null);
+    } finally {
+      window.setTimeout(() => {
+        voluntaryLeaveRef.current = false;
+      }, 300);
     }
-    setRoomCode(null);
-    setRoom(null);
-    setCustomQuestions(null);
-    setMusicTracks(null);
-    setInviteCode('');
-    syncRoomCodeToUrl(null);
   };
 
   return (

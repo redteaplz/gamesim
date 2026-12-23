@@ -26,6 +26,7 @@ import {
 } from '../platform/roomGeometry';
 import type {
   CoffeeEffect,
+  KickEvent,
   PlayerLobbyPose,
   PlayerState,
   RoomPropId,
@@ -56,6 +57,10 @@ interface LobbyRoomStageProps {
   onWardrobeClick?: (prop: RoomPropDef) => void;
   /** Called when local player clicks the arcade machine (opens game settings) */
   onArcadeClick?: (prop: RoomPropDef) => void;
+  /** Called when the host clicks another player in the waiting room (opens kick confirm modal) */
+  onPlayerClick?: (player: PlayerState) => void;
+  /** Latest synced kick event triggering the shooting-to-drumstick animation */
+  kickEvent?: KickEvent | null;
   /** Number of non-host players who are ready (seated) */
   readyCount?: number;
   /** Total number of non-host players */
@@ -165,6 +170,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   wardrobeLockOwner = null,
   onWardrobeClick,
   onArcadeClick,
+  onPlayerClick,
+  kickEvent = null,
   readyCount,
   totalReadyTarget,
   canStartGame = false,
@@ -200,9 +207,24 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const lastMoveSentAtRef = useRef<number>(0);
   const playedDrinkPoseRef = useRef<Map<string, number>>(new Map());
   const playedEffectPoseRef = useRef<Map<string, number>>(new Map());
+  const seenKickIdsRef = useRef<Set<string>>(
+    new Set(kickEvent?.id ? [kickEvent.id] : [])
+  );
+  const kickSfxPlayedRef = useRef<{ id: string; shoot: boolean; death: boolean }>({
+    id: '',
+    shoot: false,
+    death: false,
+  });
 
   const [visuals, setVisuals] = useState<Record<string, LocalVisualState>>({});
   const [clockNow, setClockNow] = useState(() => Date.now());
+  const [activeKick, setActiveKick] = useState<{
+    event: KickEvent;
+    startedAt: number;
+    aspectW: number;
+    aspectH: number;
+  } | null>(null);
+  const [kickElapsed, setKickElapsed] = useState(0);
   const [clickPing, setClickPing] = useState<{
     x: number;
     y: number;
@@ -583,13 +605,50 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     return () => window.clearInterval(timer);
   }, [isWaiting, visuals, clockNow]);
 
-  // Occupied chairs derived directly from synced poses (in waiting) or deterministic map (in playing)
+  // Watch incoming kickEvent and run the Among Us gun-to-drumstick animation (corpse stays 3s then vanishes)
+  useEffect(() => {
+    if (!isWaiting || !kickEvent?.id) return;
+    if (seenKickIdsRef.current.has(kickEvent.id)) return;
+    seenKickIdsRef.current.add(kickEvent.id);
+    kickSfxPlayedRef.current = { id: kickEvent.id, shoot: false, death: false };
+    setActiveKick({
+      event: kickEvent,
+      startedAt: Date.now(),
+      aspectW: stageRef.current?.clientWidth || 1,
+      aspectH: stageRef.current?.clientHeight || 1,
+    });
+    setKickElapsed(0);
+  }, [isWaiting, kickEvent]);
+
+  useEffect(() => {
+    if (!activeKick) return;
+    const KICK_TOTAL_MS = 3550; // ~450ms aim/shoot + 3000ms drumstick corpse + fade-out
+    const timer = window.setInterval(() => {
+      const elapsed = Date.now() - activeKick.startedAt;
+      setKickElapsed(elapsed);
+      if (elapsed >= 240 && !kickSfxPlayedRef.current.shoot) {
+        kickSfxPlayedRef.current.shoot = true;
+        sfx.kickShoot();
+      }
+      if (elapsed >= 440 && !kickSfxPlayedRef.current.death) {
+        kickSfxPlayedRef.current.death = true;
+        sfx.amongUsDeath();
+      }
+      if (elapsed >= KICK_TOTAL_MS) {
+        setActiveKick(null);
+      }
+    }, 50);
+    return () => window.clearInterval(timer);
+  }, [activeKick]);
+
+  // Occupied chairs derived directly from synced poses (excluding offline players in waiting) or deterministic map (in playing)
   const occupiedChairIds = useMemo(() => {
     const set = new Set<number>();
     if (isPlayingStage) {
       playingSeatMap.forEach((seatId) => set.add(seatId));
     } else {
       sortedPlayers.forEach((p) => {
+        if (p.online === false) return;
         const c = p.pos?.c;
         if (typeof c === 'number' && c >= 0 && c < chairs.length) {
           set.add(c);
@@ -631,7 +690,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     myVisual.effectUntil !== undefined &&
     clockNow < myVisual.effectUntil;
 
-  const nonHostList = sortedPlayers.filter((p) => p.id !== hostId);
+  const nonHostList = sortedPlayers.filter(
+    (p) => p.id !== hostId && p.online !== false
+  );
   const resolvedTotalReady = totalReadyTarget ?? nonHostList.length;
   const resolvedReadyCount =
     readyCount ?? nonHostList.filter((p) => p.ready).length;
@@ -1467,7 +1528,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             (Math.atan2(54.5 - chair.y, 50 - chair.x) * 180) / Math.PI - 90;
 
           const occupant = isWaiting
-            ? sortedPlayers.find((p) => p.pos?.c === chair.id)
+            ? sortedPlayers.find(
+                (p) => p.online !== false && p.pos?.c === chair.id
+              )
             : undefined;
           const occVis = occupant ? visuals[occupant.id] : undefined;
           const justLandedOnChair = Boolean(
@@ -2197,8 +2260,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               !isPenaltyReveal &&
               roundResult?.optionIndex === null;
 
+            const isOffline = player.online === false;
             const showReadyBadge =
-              isWaiting && !isHost && player.ready && isSitting;
+              isWaiting && !isHost && !isOffline && player.ready && isSitting;
+            const canHostKickPlayer =
+              isWaiting &&
+              isCurrentHost &&
+              !isMe &&
+              !hostStarting &&
+              Boolean(onPlayerClick);
 
             const z = 40 + Math.round(posY) + (isGiant ? 20 : 0);
             const compactBody = maxPlayers > 12;
@@ -2209,20 +2279,42 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 initial={{
                   left: `${posX}%`,
                   top: `${posY}%`,
-                  opacity: 1,
+                  opacity: isOffline ? 0.45 : 1,
                 }}
                 animate={{
                   left: `${posX}%`,
                   top: `${posY}%`,
-                  opacity: 1,
+                  opacity: isOffline ? 0.45 : 1,
                 }}
                 exit={{ opacity: 0, scale: 0.4, transition: { duration: 0.25 } }}
                 transition={{
                   left: { duration: moveDur, ease: 'easeInOut' },
                   top: { duration: moveDur, ease: 'easeInOut' },
+                  opacity: { duration: 0.25 },
                 }}
                 style={{ zIndex: z }}
-                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+                title={
+                  canHostKickPlayer
+                    ? `點擊管理／剔除「${player.name}」`
+                    : isOffline
+                      ? `${player.name}（離線中）`
+                      : undefined
+                }
+                onClick={
+                  canHostKickPlayer
+                    ? (e) => {
+                        e.stopPropagation();
+                        onPlayerClick?.(player);
+                      }
+                    : undefined
+                }
+                className={`absolute -translate-x-1/2 -translate-y-1/2 ${
+                  isOffline ? 'grayscale-[45%]' : ''
+                } ${
+                  canHostKickPlayer
+                    ? 'pointer-events-auto cursor-pointer transition-[filter,transform] duration-150 hover:scale-105 hover:drop-shadow-[0_0_8px_rgba(244,63,94,0.55)]'
+                    : 'pointer-events-none'
+                }`}
               >
                 {/* Ground Shadow synced with ceiling drop */}
                 <motion.div
@@ -2238,7 +2330,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         ? { scale: 1.15, opacity: 0.22 }
                         : isDancing
                           ? { scale: [1, 0.8, 1.05, 0.85, 1], opacity: 0.3 }
-                          : { scale: 1, opacity: 0.3 }
+                          : isSitting
+                            ? { scale: 1.12, opacity: 0.22 }
+                            : { scale: 1, opacity: 0.3 }
                   }
                   transition={
                     isDancing
@@ -2802,11 +2896,233 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       <Crown className="h-2.5 w-2.5 shrink-0 text-amber-400" />
                     )}
                     <span className="max-w-[68px] truncate">{player.name}</span>
+                    {isOffline && (
+                      <span className="rounded bg-stone-200 px-1 py-0 text-[8px] font-black leading-tight text-stone-600">
+                        離線
+                      </span>
+                    )}
                   </div>
                 </motion.div>
               </motion.div>
             );
           })}
+        </AnimatePresence>
+
+        {/* Among Us Style Kick Animation Overlay: Host pulls blaster -> fires beam -> target turns into drumstick corpse (3s) -> vanishes */}
+        <AnimatePresence>
+          {isWaiting && activeKick && (() => {
+            const ev = activeKick.event;
+            const hostVis = visuals[ev.byId];
+            const hx = hostVis ? hostVis.x : ev.hostX;
+            const hy = hostVis ? hostVis.y : ev.hostY;
+            const tx = ev.targetX;
+            const ty = ev.targetY;
+            const stageW = activeKick.aspectW;
+            const stageH = activeKick.aspectH;
+            const angleRad = Math.atan2(
+              (ty - hy) * stageH,
+              (tx - hx) * stageW
+            );
+            const angleDeg = (angleRad * 180) / Math.PI;
+            const aimingLeft = Math.abs(angleDeg) > 90;
+            const showGun = kickElapsed < 760;
+            const showBeam = kickElapsed >= 240 && kickElapsed < 520;
+            const showImpact = kickElapsed >= 420 && kickElapsed < 900;
+            const isDrumstick = kickElapsed >= 440;
+            const isFadingOut = kickElapsed >= 3050;
+            const recoil = kickElapsed >= 240 && kickElapsed < 380;
+
+            return (
+              <React.Fragment key={ev.id}>
+                {/* Bullet / Laser Tracer SVG Layer */}
+                {showBeam && (
+                  <svg
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    style={{ zIndex: 135 }}
+                    className="pointer-events-none absolute inset-0 h-full w-full"
+                  >
+                    <line
+                      x1={hx}
+                      y1={hy - 1}
+                      x2={tx}
+                      y2={ty - 1}
+                      stroke="#facc15"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      opacity="0.7"
+                    />
+                    <line
+                      x1={hx}
+                      y1={hy - 1}
+                      x2={tx}
+                      y2={ty - 1}
+                      stroke="#ffffff"
+                      strokeWidth="0.65"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                )}
+
+                {/* Host Cartoon Blaster / Pistol aimed at Target */}
+                {showGun && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.4 }}
+                    animate={{
+                      opacity: kickElapsed > 620 ? 0 : 1,
+                      scale: recoil ? 1.18 : 1,
+                      x: recoil ? -Math.cos(angleRad) * 6 : 0,
+                      y: recoil ? -Math.sin(angleRad) * 6 : 0,
+                    }}
+                    exit={{ opacity: 0, scale: 0.5 }}
+                    transition={{ duration: 0.14 }}
+                    style={{
+                      left: `${hx}%`,
+                      top: `${hy - 1}%`,
+                      zIndex: 140,
+                      transform: `translate(-50%, -50%) rotate(${angleDeg}deg) ${
+                        aimingLeft ? 'scaleY(-1)' : ''
+                      }`,
+                    }}
+                    className="pointer-events-none absolute origin-center"
+                  >
+                    <div className="relative translate-x-5">
+                      <svg
+                        width="34"
+                        height="22"
+                        viewBox="0 0 34 22"
+                        fill="none"
+                        className="overflow-visible drop-shadow-md"
+                      >
+                        {/* Barrel */}
+                        <rect
+                          x="4"
+                          y="4"
+                          width="23"
+                          height="8"
+                          rx="2.5"
+                          fill="#475569"
+                          stroke="#0f172a"
+                          strokeWidth="2"
+                        />
+                        {/* Barrel Highlight */}
+                        <rect
+                          x="7"
+                          y="5.6"
+                          width="17"
+                          height="2.2"
+                          rx="1"
+                          fill="#cbd5e1"
+                        />
+                        {/* Red Accent Stripe */}
+                        <rect x="21" y="4" width="4" height="8" fill="#ef4444" />
+                        {/* Grip */}
+                        <path
+                          d="M6 12H13L11.5 19.5C11.3 20.4 10.5 21 9.6 21H7.2C6.1 21 5.3 20 5.5 18.9L6 12Z"
+                          fill="#334155"
+                          stroke="#0f172a"
+                          strokeWidth="2"
+                          strokeLinejoin="round"
+                        />
+                        {/* Muzzle Flash Burst */}
+                        {showBeam && (
+                          <g transform="translate(27, 8)">
+                            <polygon
+                              points="0,-3 5,-8 4,-2 11,0 4,2 5,8 0,3"
+                              fill="#facc15"
+                              stroke="#ea580c"
+                              strokeWidth="1"
+                            />
+                            <circle cx="3" cy="0" r="2.6" fill="#ffffff" />
+                          </g>
+                        )}
+                      </svg>
+                    </div>
+                  </motion.div>
+                )}
+
+                {/* Target Ghost -> Impact Flash -> Drumstick Corpse (lingers 3s then vanishes) */}
+                <motion.div
+                  initial={{ opacity: 1, scale: 1 }}
+                  animate={{
+                    opacity: isFadingOut ? 0 : 1,
+                    scale: isFadingOut ? 0.45 : 1,
+                  }}
+                  exit={{ opacity: 0, scale: 0.35 }}
+                  transition={{ duration: 0.42, ease: 'easeOut' }}
+                  style={{ left: `${tx}%`, top: `${ty}%`, zIndex: 138 }}
+                  className="pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
+                >
+                  {/* Impact Shockwave Ring & Sparks */}
+                  {showImpact && (
+                    <>
+                      <motion.span
+                        initial={{ scale: 0.3, opacity: 0.95 }}
+                        animate={{ scale: 2.3, opacity: 0 }}
+                        transition={{ duration: 0.42, ease: 'easeOut' }}
+                        className="absolute bottom-4 h-10 w-10 rounded-full border-4 border-amber-300"
+                      />
+                      <motion.span
+                        initial={{ scale: 0.2, opacity: 0.9 }}
+                        animate={{ scale: 1.9, opacity: 0 }}
+                        transition={{ duration: 0.36, ease: 'easeOut' }}
+                        className="absolute bottom-4 h-9 w-9 rounded-full bg-rose-500/60"
+                      />
+                    </>
+                  )}
+
+                  {/* Status Badge above Victim / Corpse */}
+                  <div
+                    className={`mb-0.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[9px] font-black text-white shadow-md ring-2 ring-white ${
+                      isDrumstick ? 'bg-rose-600' : 'animate-bounce bg-amber-500'
+                    }`}
+                  >
+                    {isDrumstick ? '💥 已被剔除' : '⚠️ !'}
+                  </div>
+
+                  {/* Pre-impact shocked victim OR Post-impact Among Us Drumstick Corpse */}
+                  <motion.div
+                    key={isDrumstick ? 'kick-corpse' : 'kick-victim'}
+                    initial={
+                      isDrumstick
+                        ? { scaleX: 1.38, scaleY: 0.55, rotate: -14 }
+                        : { scale: 1 }
+                    }
+                    animate={
+                      isDrumstick
+                        ? {
+                            scaleX: [1.38, 0.92, 1.06, 1],
+                            scaleY: [0.55, 1.1, 0.95, 1],
+                            rotate: [-14, 8, -3, 0],
+                          }
+                        : { x: [-2, 2, -2, 2, 0] }
+                    }
+                    transition={
+                      isDrumstick
+                        ? { duration: 0.42, ease: 'easeOut' }
+                        : { repeat: Infinity, duration: 0.2 }
+                    }
+                  >
+                    <CrewmateBody
+                      color={ev.targetColor}
+                      hat={ev.targetHat}
+                      seed={ev.targetId}
+                      facing={aimingLeft ? 'right' : 'left'}
+                      dead={isDrumstick}
+                      compact={maxPlayers > 12}
+                      size="stage"
+                    />
+                  </motion.div>
+
+                  {/* Victim Nameplate */}
+                  <div className="mt-0.5 flex items-center gap-1 rounded-full bg-stone-900/85 px-1.5 py-0.5 text-[10px] font-black text-white shadow-sm ring-1 ring-rose-400/70">
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+                    <span className="max-w-[68px] truncate">{ev.targetName}</span>
+                  </div>
+                </motion.div>
+              </React.Fragment>
+            );
+          })()}
         </AnimatePresence>
       </div>
     </div>

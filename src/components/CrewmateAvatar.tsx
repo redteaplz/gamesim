@@ -567,25 +567,32 @@ export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
   const hatScale = isPreview ? 1.85 : compact ? 0.85 : 1;
 
   return (
-    <div className="relative flex flex-col items-center">
+    <div
+      className={`relative flex flex-col items-center transition-transform duration-200 ${
+        sitting && !isPreview ? 'translate-y-[2px]' : ''
+      }`}
+    >
       {/* Headwear perched on top */}
       <CrewmateHat hat={hat} scale={hatScale} />
 
       {/* Backpack */}
       <div
-        className={`absolute border-stone-900/75 ${backpackClass}`}
+        className={`absolute border-stone-900/75 transition-transform duration-200 ${backpackClass}`}
         style={{
           backgroundColor: suit.shade,
           left: facing === 'right' ? (isPreview ? '-9px' : '-4px') : 'auto',
           right: facing === 'left' ? (isPreview ? '-9px' : '-4px') : 'auto',
+          transform: sitting ? 'translateY(1px) scaleY(0.88)' : undefined,
         }}
       />
 
-      {/* Main Bean Torso */}
+      {/* Main Bean Torso (wider & nestled lower when seated, upright when standing) */}
       <div
-        className={`relative flex items-center justify-center border-stone-900/85 shadow-sm ${torsoClass}`}
+        className={`relative flex items-center justify-center border-stone-900/85 shadow-sm transition-transform duration-200 ${torsoClass}`}
         style={{
           background: `linear-gradient(155deg, ${suit.body} 55%, ${suit.shade} 100%)`,
+          transformOrigin: 'bottom center',
+          transform: sitting ? 'scaleX(1.08) scaleY(0.86)' : 'scale(1)',
         }}
       >
         {/* Classic Glossy Sky-Blue Glass Visor */}
@@ -609,6 +616,15 @@ export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
             }`}
           />
         </div>
+
+        {/* Crisp lap/hip crease curve showing seated posture on chair cushion */}
+        {sitting && (
+          <span
+            className={`pointer-events-none absolute inset-x-1 bottom-0.5 rounded-full border-b-2 border-stone-900/25 ${
+              isPreview ? 'h-2.5' : 'h-1.5'
+            }`}
+          />
+        )}
       </div>
 
       {/* Animated Ceramic Coffee Mug & Steam when drinking at the coffee bar */}
@@ -696,41 +712,53 @@ export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
         </motion.div>
       )}
 
-      {/* Little Legs (supports seated, standing, and lively dancing kicks!) */}
+      {/* Legs: clearly distinct forward-tucked seated knees vs tall upright standing legs */}
       {sitting ? (
-        <div className={`-mt-1 flex ${isPreview ? 'gap-3' : 'gap-1.5'}`}>
+        <div
+          className={`relative z-10 flex items-center ${
+            isPreview ? '-mt-2.5 gap-3.5' : '-mt-1.5 gap-2'
+          }`}
+        >
           <span
-            className={`${isPreview ? 'h-3 w-4' : 'h-1.5 w-2'} rounded-full border border-stone-900/70`}
-            style={{ backgroundColor: suit.shade }}
-          />
+            className={`relative flex items-center justify-center rounded-full border-[1.5px] border-stone-900/85 shadow-xs ${
+              isPreview ? 'h-4.5 w-6' : compact ? 'h-2 w-3' : 'h-2.5 w-3.5'
+            }`}
+            style={{ backgroundColor: suit.body }}
+          >
+            <span className="h-[40%] w-[45%] rounded-full bg-white/30" />
+          </span>
           <span
-            className={`${isPreview ? 'h-3 w-4' : 'h-1.5 w-2'} rounded-full border border-stone-900/70`}
-            style={{ backgroundColor: suit.shade }}
-          />
+            className={`relative flex items-center justify-center rounded-full border-[1.5px] border-stone-900/85 shadow-xs ${
+              isPreview ? 'h-4.5 w-6' : compact ? 'h-2 w-3' : 'h-2.5 w-3.5'
+            }`}
+            style={{ backgroundColor: suit.body }}
+          >
+            <span className="h-[40%] w-[45%] rounded-full bg-white/30" />
+          </span>
         </div>
       ) : dancing ? (
-        <div className={`-mt-1 flex ${isPreview ? 'gap-3' : 'gap-1.5'}`}>
+        <div className={`-mt-0.5 flex ${isPreview ? 'gap-3.5' : 'gap-2'}`}>
           <motion.span
             animate={{ y: [0, -3.5, 0, 1, 0], rotate: [-18, 14, -18] }}
             transition={{ repeat: Infinity, duration: 0.48, ease: 'easeInOut' }}
-            className={`${isPreview ? 'h-4.5 w-4.5' : 'h-2.5 w-2.5'} rounded-b-md border-x-2 border-b-2 border-stone-900/80`}
+            className={`${isPreview ? 'h-6 w-5' : compact ? 'h-3 w-2.5' : 'h-3.5 w-2.5 sm:h-4 sm:w-3'} rounded-b-lg border-x-2 border-b-2 border-stone-900/85`}
             style={{ backgroundColor: suit.shade }}
           />
           <motion.span
             animate={{ y: [0, 1, 0, -3.5, 0], rotate: [14, -18, 14] }}
             transition={{ repeat: Infinity, duration: 0.48, ease: 'easeInOut' }}
-            className={`${isPreview ? 'h-4.5 w-4.5' : 'h-2.5 w-2.5'} rounded-b-md border-x-2 border-b-2 border-stone-900/80`}
+            className={`${isPreview ? 'h-6 w-5' : compact ? 'h-3 w-2.5' : 'h-3.5 w-2.5 sm:h-4 sm:w-3'} rounded-b-lg border-x-2 border-b-2 border-stone-900/85`}
             style={{ backgroundColor: suit.shade }}
           />
         </div>
       ) : (
-        <div className={`-mt-1 flex ${isPreview ? 'gap-3' : 'gap-1.5'}`}>
+        <div className={`-mt-0.5 flex ${isPreview ? 'gap-3.5' : 'gap-2'}`}>
           <span
-            className={`${isPreview ? 'h-4.5 w-4.5' : 'h-2.5 w-2.5'} rounded-b-md border-x-2 border-b-2 border-stone-900/80`}
+            className={`${isPreview ? 'h-6 w-5' : compact ? 'h-3 w-2.5' : 'h-3.5 w-2.5 sm:h-4 sm:w-3'} rounded-b-lg border-x-2 border-b-2 border-stone-900/85`}
             style={{ backgroundColor: suit.shade }}
           />
           <span
-            className={`${isPreview ? 'h-4.5 w-4.5' : 'h-2.5 w-2.5'} rounded-b-md border-x-2 border-b-2 border-stone-900/80`}
+            className={`${isPreview ? 'h-6 w-5' : compact ? 'h-3 w-2.5' : 'h-3.5 w-2.5 sm:h-4 sm:w-3'} rounded-b-lg border-x-2 border-b-2 border-stone-900/85`}
             style={{ backgroundColor: suit.shade }}
           />
         </div>

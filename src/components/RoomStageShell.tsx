@@ -40,6 +40,7 @@ export interface WaitingStageHandlers {
   onCopyInviteUrl: () => void;
   onNativeShare: () => void;
   onLeaveClick: () => void;
+  onPlayerClick: (player: PlayerState) => void;
 }
 
 interface RoomStageShellProps {
@@ -188,7 +189,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
     : undefined;
 
   const nonHostPlayers = useMemo(
-    () => players.filter((p) => p.id !== room.meta.hostId),
+    () => players.filter((p) => p.id !== room.meta.hostId && p.online !== false),
     [players, room.meta.hostId]
   );
   const readyNonHostCount = useMemo(
@@ -373,6 +374,8 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
       onCopyInviteUrl: () => waitingHandlersRef.current?.onCopyInviteUrl(),
       onNativeShare: () => waitingHandlersRef.current?.onNativeShare(),
       onLeaveClick: () => waitingHandlersRef.current?.onLeaveClick(),
+      onPlayerClick: (player: PlayerState) =>
+        waitingHandlersRef.current?.onPlayerClick(player),
       onNextAction: () => nextActionRef.current?.(),
     }),
     []
@@ -416,6 +419,8 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           wardrobeLockOwner={isWaiting ? (waitingState?.wardrobeLockOwner ?? null) : null}
           onWardrobeClick={stageCallbacks.onWardrobeClick}
           onArcadeClick={stageCallbacks.onArcadeClick}
+          onPlayerClick={stageCallbacks.onPlayerClick}
+          kickEvent={isWaiting ? (room.meta.kickEvent ?? null) : null}
           readyCount={isWaiting ? (waitingState?.readyCount ?? readyNonHostCount) : readyNonHostCount}
           totalReadyTarget={isWaiting ? (waitingState?.totalReadyTarget ?? nonHostPlayers.length) : nonHostPlayers.length}
           canStartGame={isWaiting ? (waitingState?.canStartGame ?? false) : false}

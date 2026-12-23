@@ -221,6 +221,12 @@ export const sfx = {
     playTone(480, 0.08, 'sine', 0.03, 0.02);
     playTone(320, 0.14, 'sine', 0.025, 0.1);
   },
+  kickShoot: () => {
+    playTone(920, 0.045, 'square', 0.06, 0);
+    playTone(540, 0.065, 'sawtooth', 0.075, 0.015);
+    playTone(210, 0.11, 'sawtooth', 0.08, 0.03);
+    playTone(95, 0.14, 'triangle', 0.095, 0.04);
+  },
 };
 
 const PROFILE_KEY = 'partyhub_profile_v1';
