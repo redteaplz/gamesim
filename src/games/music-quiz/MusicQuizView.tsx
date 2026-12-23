@@ -28,6 +28,11 @@ import {
 } from 'lucide-react';
 import { CrewmateBadge } from '../../components/CrewmateAvatar';
 import { LobbyRoomStage } from '../../components/LobbyRoomStage';
+import {
+  buildHistoryEntryFromRoom,
+  buildHistoryId,
+  buildHistoryPlayersMap,
+} from '../../platform/gameHistory';
 import { randomFloorSpot } from '../../platform/roomGeometry';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import {
@@ -148,12 +153,14 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   // --- Shared game timer & guess state ---
   const [now, setNow] = useState(() => adapter.getServerNow());
+  const [autoNextRemainSec, setAutoNextRemainSec] = useState<number>(3);
   const [guessInput, setGuessInput] = useState('');
   const [localNudge, setLocalNudge] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
   const [hasAudioEnded, setHasAudioEnded] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [audioError, setAudioError] = useState(false);
 
   // --- Versus DJ song picker state ---
   const [pickQuery, setPickQuery] = useState('');
@@ -171,11 +178,17 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   const pickAudioRef = useRef<HTMLAudioElement | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const playedRoundKeyRef = useRef<string>('');
+  const hasAudioEndedRef = useRef(false);
+  const lastAudioRoundRef = useRef<number | null>(null);
+  const pendingSeekRef = useRef<number | null>(null);
+  const mutedRef = useRef(false);
   const revealingRef = useRef(false);
   const skippingPickRef = useRef(false);
+  const autoNextFiredRoundRef = useRef<number | null>(null);
   const lastSoundPhaseRef = useRef('');
   const lastUrgentSecRef = useRef(-1);
   const lastGuessSentAtRef = useRef(0);
+  const autoNextRound = settings.autoNextRound ?? true;
 
   const solveBucket = gameState ? `r${gameState.roundIndex}` : '';
   const feedBucket = gameState ? `g${gameState.roundIndex}` : '';
@@ -293,12 +306,14 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   useEffect(() => {
     if (!onRemainingSecChange) return;
-    onRemainingSecChange(
-      gameState?.phase === 'question' || gameState?.phase === 'picking'
-        ? remainingSec
-        : undefined
-    );
-  }, [onRemainingSecChange, gameState?.phase, remainingSec]);
+    if (gameState?.phase === 'question' || gameState?.phase === 'picking') {
+      onRemainingSecChange(remainingSec);
+    } else if (gameState?.phase === 'reveal' && autoNextRound) {
+      onRemainingSecChange(Math.max(1, autoNextRemainSec));
+    } else {
+      onRemainingSecChange(undefined);
+    }
+  }, [onRemainingSecChange, gameState?.phase, remainingSec, autoNextRound, autoNextRemainSec]);
 
   // Reset per-round local state
   useEffect(() => {
@@ -314,22 +329,28 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     stopPickPreview();
   }, [gameState?.roundIndex, gameState?.phase]);
 
-  // Reset single-play audio lock only when entering a new round
-  useEffect(() => {
-    setHasAudioEnded(false);
-    playedRoundKeyRef.current = '';
-  }, [gameState?.roundIndex]);
-
   // Auto-scroll guess feed
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [guessFeed.length]);
 
-  // Sync round audio playback (plays once per round, never loops or replays)
+  // Sync round audio playback (plays once per round, never loops or replays;
+  // resets round flags synchronously via refs before checking playability to prevent stale silent rounds)
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
     audio.loop = false;
+
+    const currentRound = gameState?.roundIndex ?? null;
+    if (lastAudioRoundRef.current !== currentRound) {
+      lastAudioRoundRef.current = currentRound;
+      hasAudioEndedRef.current = false;
+      playedRoundKeyRef.current = '';
+      pendingSeekRef.current = null;
+      setHasAudioEnded(false);
+      setAudioError(false);
+      setAutoplayBlocked(false);
+    }
 
     if (
       !gameState ||
@@ -337,46 +358,80 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       gameState.phase === 'podium' ||
       gameState.phase === 'picking'
     ) {
+      pendingSeekRef.current = null;
       audio.pause();
       setIsAudioPlaying(false);
       return;
     }
 
     if (gameState.phase === 'question') {
-      const roundKey = `${gameState.roundIndex}_${activeTrack.id}`;
-      if (hasAudioEnded || playedRoundKeyRef.current === roundKey) {
+      const roundKey = `${gameState.roundIndex}_${gameState.roundStartedAt}_${activeTrack.id}`;
+      if (hasAudioEndedRef.current || playedRoundKeyRef.current === roundKey) {
         return;
       }
       playedRoundKeyRef.current = roundKey;
 
+      const startOffset = Math.min(
+        24,
+        Math.max(0, (adapter.getServerNow() - gameState.roundStartedAt) / 1000)
+      );
       if (audio.src !== activeTrack.previewUrl) {
         audio.src = activeTrack.previewUrl;
-      }
-      audio.loop = false;
-      audio.muted = muted;
-      audio.volume = 0.72;
-      const startOffset = Math.min(24, Math.max(0, elapsedMs / 1000));
-      if (Math.abs(audio.currentTime - startOffset) > 2.5) {
+        pendingSeekRef.current = startOffset > 2.5 ? startOffset : null;
+        audio.load();
+      } else if (
+        audio.readyState >= 1 &&
+        Math.abs(audio.currentTime - startOffset) > 2.5
+      ) {
         try {
           audio.currentTime = startOffset;
         } catch {
-          // ignore
+          pendingSeekRef.current = startOffset;
         }
       }
+      audio.loop = false;
+      audio.muted = mutedRef.current;
+      audio.volume = 0.72;
+      setAudioError(false);
+
       const p = audio.play();
       if (p) {
         p.then(() => {
           setAutoplayBlocked(false);
+          setAudioError(false);
           setIsAudioPlaying(true);
-        }).catch(() => {
-          setAutoplayBlocked(true);
+        }).catch((err: unknown) => {
+          const errName =
+            err && typeof err === 'object' && 'name' in err
+              ? String((err as { name?: unknown }).name || '')
+              : '';
+          if (errName === 'AbortError') {
+            // Normal interruption from src reload/pause; allow next call to proceed
+            if (playedRoundKeyRef.current === roundKey) {
+              playedRoundKeyRef.current = '';
+            }
+            return;
+          }
           setIsAudioPlaying(false);
+          if (errName === 'NotAllowedError') {
+            setAutoplayBlocked(true);
+          } else {
+            setAudioError(true);
+          }
         });
       }
     }
-  }, [gameState?.roundIndex, gameState?.phase, activeTrack?.previewUrl]);
+  }, [
+    gameState?.roundIndex,
+    gameState?.phase,
+    gameState?.roundStartedAt,
+    activeTrack?.id,
+    activeTrack?.previewUrl,
+    adapter,
+  ]);
 
   useEffect(() => {
+    mutedRef.current = muted;
     if (audioRef.current) {
       audioRef.current.muted = muted;
     }
@@ -424,26 +479,49 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   const handleUnlockAudio = () => {
     const audio = audioRef.current;
-    if (!audio || !activeTrack || hasAudioEnded) return;
-    if (audio.src !== activeTrack.previewUrl) {
+    if (!audio || !activeTrack || !gameState) return;
+    const syncOffset = Math.min(
+      26,
+      Math.max(0, (adapter.getServerNow() - gameState.roundStartedAt) / 1000)
+    );
+    const needReload = audio.src !== activeTrack.previewUrl || audioError;
+    if (needReload) {
       audio.src = activeTrack.previewUrl;
+      pendingSeekRef.current = syncOffset > 2.5 ? syncOffset : null;
+      audio.load();
+    } else if (audio.readyState >= 1) {
+      try {
+        audio.currentTime = syncOffset;
+      } catch {
+        pendingSeekRef.current = syncOffset;
+      }
     }
+    hasAudioEndedRef.current = false;
+    setHasAudioEnded(false);
+    setAudioError(false);
     audio.loop = false;
-    const syncOffset = Math.min(26, Math.max(0, elapsedMs / 1000));
-    try {
-      audio.currentTime = syncOffset;
-    } catch {
-      // ignore
-    }
     audio.muted = false;
+    mutedRef.current = false;
     setMuted(false);
     audio
       .play()
       .then(() => {
         setAutoplayBlocked(false);
+        setAudioError(false);
         setIsAudioPlaying(true);
       })
-      .catch(() => {});
+      .catch((err: unknown) => {
+        const errName =
+          err && typeof err === 'object' && 'name' in err
+            ? String((err as { name?: unknown }).name || '')
+            : '';
+        if (errName === 'NotAllowedError') {
+          setAutoplayBlocked(true);
+        } else if (errName !== 'AbortError') {
+          setAudioError(true);
+        }
+        setIsAudioPlaying(false);
+      });
   };
 
   // --- Versus DJ Picker Handlers ---
@@ -907,6 +985,20 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           'meta/status': 'finished',
           state: podiumState,
         });
+        if (room.meta.historyId && adapter.updateHistory) {
+          const endedAt = adapter.getServerNow();
+          const playersMap = buildHistoryPlayersMap(players);
+          void adapter
+            .updateHistory(room.meta.historyId, {
+              status: 'finished',
+              endedAt,
+              updatedAt: endedAt,
+              roundCountPlayed: gameState.roundIndex + 1,
+              playerCount: Object.keys(playersMap).length,
+              players: playersMap,
+            })
+            .catch(() => {});
+        }
         return;
       }
 
@@ -950,6 +1042,20 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         'meta/status': 'finished',
         state: podiumState,
       });
+      if (room.meta.historyId && adapter.updateHistory) {
+        const endedAt = adapter.getServerNow();
+        const playersMap = buildHistoryPlayersMap(players);
+        void adapter
+          .updateHistory(room.meta.historyId, {
+            status: 'finished',
+            endedAt,
+            updatedAt: endedAt,
+            roundCountPlayed: gameState.roundIndex + 1,
+            playerCount: Object.keys(playersMap).length,
+            players: playersMap,
+          })
+          .catch(() => {});
+      }
       return;
     }
 
@@ -982,8 +1088,67 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     return () => onRegisterNextAction(null);
   }, [onRegisterNextAction]);
 
+  // 3-second automatic next round countdown during reveal (host triggers advance once)
+  useEffect(() => {
+    if (!gameState || gameState.phase !== 'reveal' || !autoNextRound) {
+      autoNextFiredRoundRef.current = null;
+      return;
+    }
+    const targetRound = gameState.roundIndex;
+    const deadline = Date.now() + 3000;
+    const id = window.setInterval(() => {
+      const remainMs = deadline - Date.now();
+      if (remainMs <= 0) {
+        window.clearInterval(id);
+        setAutoNextRemainSec(0);
+        if (isHost && autoNextFiredRoundRef.current !== targetRound) {
+          autoNextFiredRoundRef.current = targetRound;
+          void handleNextRef.current();
+        }
+      } else {
+        setAutoNextRemainSec(Math.ceil(remainMs / 1000));
+      }
+    }, 150);
+    return () => {
+      window.clearInterval(id);
+      setAutoNextRemainSec(3);
+    };
+  }, [gameState?.phase, gameState?.roundIndex, autoNextRound, isHost]);
+
   const handleReplay = async () => {
     if (!isHost) return;
+    const recordReplayHistory = (nextHistoryId: string, nowTs: number) => {
+      if (!adapter.recordHistory) return;
+      const resetPlayers: Record<string, PlayerState> = {};
+      for (const p of players) {
+        resetPlayers[p.id] = {
+          ...p,
+          score: 0,
+          correctCount: 0,
+          streak: 0,
+          maxStreak: 0,
+          totalResponseMs: 0,
+        };
+      }
+      void adapter
+        .recordHistory(
+          buildHistoryEntryFromRoom(
+            {
+              ...room,
+              meta: { ...room.meta, historyId: nextHistoryId },
+              players: resetPlayers,
+            },
+            {
+              id: nextHistoryId,
+              status: 'playing',
+              createdAt: nowTs,
+              startedAt: nowTs,
+              updatedAt: nowTs,
+            }
+          )
+        )
+        .catch(() => {});
+    };
 
     if (isVersus) {
       if (players.length < 2) return;
@@ -1006,8 +1171,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         lastRoundResults: null,
       };
 
+      const nowTs = adapter.getServerNow();
+      const nextHistoryId = buildHistoryId(room.meta.code, nowTs);
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
+        'meta/historyId': nextHistoryId,
         actions: null,
         feed: null,
         state: startState,
@@ -1020,6 +1188,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         updates[`players/${p.id}/totalResponseMs`] = 0;
       }
       await adapter.patchRoom(room.meta.code, updates);
+      recordReplayHistory(nextHistoryId, nowTs);
       return;
     }
 
@@ -1044,8 +1213,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       lastRoundResults: null,
     };
 
+    const nowTs = adapter.getServerNow();
+    const nextHistoryId = buildHistoryId(room.meta.code, nowTs);
     const updates: Record<string, unknown> = {
       'meta/status': 'playing',
+      'meta/historyId': nextHistoryId,
       'meta/settings/trackIds': shuffledIds,
       actions: null,
       feed: null,
@@ -1058,8 +1230,8 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       updates[`players/${p.id}/maxStreak`] = 0;
       updates[`players/${p.id}/totalResponseMs`] = 0;
     }
-
     await adapter.patchRoom(room.meta.code, updates);
+    recordReplayHistory(nextHistoryId, nowTs);
   };
 
   const handleReturnToWaiting = async () => {
@@ -1070,6 +1242,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       feed: null,
       state: null,
       'meta/status': 'waiting',
+      'meta/historyId': null,
       [`players/${room.meta.hostId}/pos/em`]: null,
     };
     for (const p of players) {
@@ -1109,14 +1282,45 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     <audio
       ref={audioRef}
       preload="auto"
+      playsInline
       loop={false}
+      onLoadedMetadata={(e) => {
+        if (pendingSeekRef.current !== null) {
+          try {
+            e.currentTarget.currentTime = pendingSeekRef.current;
+          } catch {
+            // ignore
+          }
+          pendingSeekRef.current = null;
+        }
+      }}
+      onPlay={() => {
+        setIsAudioPlaying(true);
+        setAutoplayBlocked(false);
+        setAudioError(false);
+      }}
+      onPause={() => {
+        setIsAudioPlaying(false);
+      }}
       onEnded={() => {
         setIsAudioPlaying(false);
+        hasAudioEndedRef.current = true;
         setHasAudioEnded(true);
+      }}
+      onError={() => {
+        if (
+          audioRef.current?.getAttribute('src') &&
+          gameState?.phase === 'question'
+        ) {
+          setIsAudioPlaying(false);
+          setAudioError(true);
+        }
       }}
       className="hidden"
     />
   );
+
+  let viewContent: React.ReactNode = null;
 
   if (
     !gameState ||
@@ -1124,23 +1328,17 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       gameState.phase !== 'picking' &&
       !activeTrack)
   ) {
-    return (
-      <>
-        {hiddenAudio}
-        <div className="mx-auto max-w-md rounded-3xl bg-white p-8 text-center shadow-lg">
-          <p className="text-sm font-semibold text-stone-500">正在載入歌單與音訊...</p>
-        </div>
-      </>
+    viewContent = (
+      <div className="mx-auto max-w-md rounded-3xl bg-white p-8 text-center shadow-lg">
+        <p className="text-sm font-semibold text-stone-500">正在載入歌單與音訊...</p>
+      </div>
     );
-  }
-
-  // ===================== PODIUM VIEW =====================
-  if (gameState.phase === 'podium') {
+  } else if (gameState.phase === 'podium') {
+    // ===================== PODIUM VIEW =====================
     const top3 = [rankedPlayers[1], rankedPlayers[0], rankedPlayers[2]];
 
-    return (
+    viewContent = (
       <div className="mx-auto w-full max-w-3xl space-y-6 pb-10">
-        {hiddenAudio}
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
@@ -1346,10 +1544,8 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         </div>
       </div>
     );
-  }
-
-  // ===================== PICKING VIEW (VERSUS MODE) =====================
-  if (gameState.phase === 'picking') {
+  } else if (gameState.phase === 'picking') {
+    // ===================== PICKING VIEW (VERSUS MODE) =====================
     const pickingTopBar = (
       <motion.div
         initial={{ opacity: 0, y: -8 }}
@@ -1387,7 +1583,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       </motion.div>
     );
 
-    return (
+    viewContent = (
       <div
         className={
           hideStage
@@ -1395,8 +1591,6 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
             : 'mx-auto w-full max-w-4xl space-y-2 pb-4 sm:space-y-3'
         }
       >
-        {hiddenAudio}
-
         {/* Top Bar */}
         {topBarTarget
           ? createPortal(pickingTopBar, topBarTarget)
@@ -1708,9 +1902,8 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         </div>
       </div>
     );
-  }
-
-  // ===================== QUESTION & REVEAL VIEW =====================
+  } else {
+    // ===================== QUESTION & REVEAL VIEW =====================
   const track = activeTrack!;
   const isReveal = gameState.phase === 'reveal';
   const showArtistHint =
@@ -1805,7 +1998,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     </motion.div>
   );
 
-  return (
+  viewContent = (
     <div
       className={
         hideStage
@@ -1813,8 +2006,6 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           : 'mx-auto w-full max-w-4xl space-y-2 pb-3 sm:space-y-3 sm:pb-5'
       }
     >
-      {hiddenAudio}
-
       {/* Slim Top Status Bar */}
       {topBarTarget
         ? createPortal(questionTopBar, topBarTarget)
@@ -1851,14 +2042,16 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           transition={{ duration: 0.2 }}
           className="rounded-2xl border border-stone-200/80 bg-white/95 p-3 shadow-lg shadow-violet-100/40 sm:rounded-3xl sm:p-4"
         >
-          {autoplayBlocked && !isReveal && !hasAudioEnded && (
+          {(autoplayBlocked || audioError) && !isReveal && !hasAudioEnded && (
             <button
               type="button"
               onClick={handleUnlockAudio}
               className="mb-2.5 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-500 px-4 py-2.5 text-xs font-black text-white shadow-md transition hover:brightness-105"
             >
               <Volume2 className="h-4 w-4 animate-bounce" />
-              點一下開啟音樂播放（瀏覽器限制自動播放）
+              {audioError
+                ? '音訊載入失敗，點一下重試播放'
+                : '點一下開啟音樂播放（瀏覽器限制自動播放）'}
             </button>
           )}
 
@@ -2132,13 +2325,16 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                         : gameState.roundIndex + 1 >= gameState.totalRounds
                           ? '查看最終排名'
                           : '下一首歌'}
+                      {autoNextRound ? ` (${Math.max(1, autoNextRemainSec)}s)` : ''}
                       <ArrowRight className="h-4 w-4" />
                     </button>
                   ) : (
                     <span className="text-xs font-semibold text-stone-400">
-                      {hasTargetWinner
-                        ? '🏆 已有玩家達標！等待房主進入頒獎台...'
-                        : '等待房主切換下一輪...'}
+                      {autoNextRound
+                        ? `${Math.max(1, autoNextRemainSec)} 秒後自動切換...`
+                        : hasTargetWinner
+                          ? '🏆 已有玩家達標！等待房主進入頒獎台...'
+                          : '等待房主切換下一輪...'}
                     </span>
                   )}
                 </div>
@@ -2247,5 +2443,13 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         </motion.div>
       )}
     </div>
+  );
+  }
+
+  return (
+    <>
+      {hiddenAudio}
+      {viewContent}
+    </>
   );
 };

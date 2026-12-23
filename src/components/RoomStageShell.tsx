@@ -250,6 +250,14 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         hasTargetWinner ||
         (!isVersus && musicState.roundIndex + 1 >= musicState.totalRounds);
 
+      const autoNextRound =
+        (room.meta.settings as { autoNextRound?: boolean } | undefined)
+          ?.autoNextRound ?? true;
+      const countdownSec =
+        isReveal && autoNextRound && liveRemainingSec !== undefined
+          ? liveRemainingSec
+          : null;
+
       return {
         stageMode,
         pickerId,
@@ -263,18 +271,30 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         turntableArtworkUrl: artworkUrl,
         nextActionLabel: isReveal
           ? isEnding
-            ? '查看排名 🏆'
+            ? countdownSec !== null
+              ? `查看排名 (${countdownSec}s)`
+              : '查看排名 🏆'
             : isVersus
-              ? '下一輪'
-              : '下一首'
+              ? countdownSec !== null
+                ? `下一輪 (${countdownSec}s)`
+                : '下一輪'
+              : countdownSec !== null
+                ? `下一首 (${countdownSec}s)`
+                : '下一首'
           : null,
         nextActionHighlight: isReveal && isEnding,
         nextWaitingText: isReveal
-          ? isEnding
-            ? '等待房主看排名...'
-            : isVersus
-              ? '等待房主下一輪...'
-              : '等待房主下一首...'
+          ? countdownSec !== null
+            ? isEnding
+              ? `${countdownSec}s 後查看排名...`
+              : isVersus
+                ? `${countdownSec}s 後自動下一輪...`
+                : `${countdownSec}s 後自動下一首...`
+            : isEnding
+              ? '等待房主看排名...'
+              : isVersus
+                ? '等待房主下一輪...'
+                : '等待房主下一首...'
           : null,
       };
     }
@@ -301,6 +321,13 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           : -1;
       const isReveal = stageMode === 'reveal';
       const isLastRound = quizState.roundIndex + 1 >= quizState.totalRounds;
+      const autoNextRound =
+        (room.meta.settings as { autoNextRound?: boolean } | undefined)
+          ?.autoNextRound ?? true;
+      const countdownSec =
+        isReveal && autoNextRound && liveRemainingSec !== undefined
+          ? liveRemainingSec
+          : null;
 
       return {
         stageMode,
@@ -315,14 +342,22 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         turntableArtworkUrl: null,
         nextActionLabel: isReveal
           ? isLastRound
-            ? '查看排名 🏆'
-            : '下一題'
+            ? countdownSec !== null
+              ? `查看排名 (${countdownSec}s)`
+              : '查看排名 🏆'
+            : countdownSec !== null
+              ? `下一題 (${countdownSec}s)`
+              : '下一題'
           : null,
         nextActionHighlight: isReveal && isLastRound,
         nextWaitingText: isReveal
-          ? isLastRound
-            ? '等待房主看排名...'
-            : '等待房主下一題...'
+          ? countdownSec !== null
+            ? isLastRound
+              ? `${countdownSec}s 後查看排名...`
+              : `${countdownSec}s 後自動下一題...`
+            : isLastRound
+              ? '等待房主看排名...'
+              : '等待房主下一題...'
           : null,
       };
     }
@@ -416,6 +451,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           onAddBot={stageCallbacks.onAddBot}
           onMovePose={stageCallbacks.onMovePose}
           onChairClick={stageCallbacks.onChairClick}
+          getNow={() => adapter.getServerNow()}
           wardrobeLockOwner={isWaiting ? (waitingState?.wardrobeLockOwner ?? null) : null}
           onWardrobeClick={stageCallbacks.onWardrobeClick}
           onArcadeClick={stageCallbacks.onArcadeClick}

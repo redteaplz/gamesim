@@ -17,6 +17,11 @@ import {
 } from 'lucide-react';
 import { CrewmateBadge } from '../../components/CrewmateAvatar';
 import { LobbyRoomStage } from '../../components/LobbyRoomStage';
+import {
+  buildHistoryEntryFromRoom,
+  buildHistoryId,
+  buildHistoryPlayersMap,
+} from '../../platform/gameHistory';
 import { randomFloorSpot } from '../../platform/roomGeometry';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import { formatScore, formatSeconds, sfx } from '../../platform/utils';
@@ -113,6 +118,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   }, [gameState, customQuestions, resolvedAllQuestions]);
 
   const [now, setNow] = useState(() => adapter.getServerNow());
+  const [autoNextRemainSec, setAutoNextRemainSec] = useState<number>(3);
   const [localChoice, setLocalChoice] = useState<{
     roundIndex: number;
     optionIndex: number;
@@ -120,8 +126,10 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   } | null>(null);
   const revealingRef = useRef(false);
   const submittingRef = useRef(false);
+  const autoNextFiredRoundRef = useRef<number | null>(null);
   const lastSoundPhaseRef = useRef<string>('');
   const lastUrgentSecRef = useRef<number>(-1);
+  const autoNextRound = settings.autoNextRound ?? true;
 
   const roundBucket = gameState ? `r${gameState.roundIndex}` : '';
   const roundActions = useMemo(
@@ -170,10 +178,14 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
 
   useEffect(() => {
     if (!onRemainingSecChange) return;
-    onRemainingSecChange(
-      gameState?.phase === 'question' ? remainingSec : undefined
-    );
-  }, [onRemainingSecChange, gameState?.phase, remainingSec]);
+    if (gameState?.phase === 'question') {
+      onRemainingSecChange(remainingSec);
+    } else if (gameState?.phase === 'reveal' && autoNextRound) {
+      onRemainingSecChange(Math.max(1, autoNextRemainSec));
+    } else {
+      onRemainingSecChange(undefined);
+    }
+  }, [onRemainingSecChange, gameState?.phase, remainingSec, autoNextRound, autoNextRemainSec]);
 
   // Reset revealing lock & local choice on new round
   useEffect(() => {
@@ -377,6 +389,20 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
         'meta/status': 'finished',
         state: podiumState,
       });
+      if (room.meta.historyId && adapter.updateHistory) {
+        const endedAt = adapter.getServerNow();
+        const playersMap = buildHistoryPlayersMap(players);
+        void adapter
+          .updateHistory(room.meta.historyId, {
+            status: 'finished',
+            endedAt,
+            updatedAt: endedAt,
+            roundCountPlayed: gameState.roundIndex + 1,
+            playerCount: Object.keys(playersMap).length,
+            players: playersMap,
+          })
+          .catch(() => {});
+      }
       return;
     }
 
@@ -407,6 +433,33 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     return () => onRegisterNextAction(null);
   }, [onRegisterNextAction]);
 
+  // 3-second automatic next round countdown during reveal (host triggers advance once)
+  useEffect(() => {
+    if (!gameState || gameState.phase !== 'reveal' || !autoNextRound) {
+      autoNextFiredRoundRef.current = null;
+      return;
+    }
+    const targetRound = gameState.roundIndex;
+    const deadline = Date.now() + 3000;
+    const id = window.setInterval(() => {
+      const remainMs = deadline - Date.now();
+      if (remainMs <= 0) {
+        window.clearInterval(id);
+        setAutoNextRemainSec(0);
+        if (isHost && autoNextFiredRoundRef.current !== targetRound) {
+          autoNextFiredRoundRef.current = targetRound;
+          void handleNextRef.current();
+        }
+      } else {
+        setAutoNextRemainSec(Math.ceil(remainMs / 1000));
+      }
+    }, 150);
+    return () => {
+      window.clearInterval(id);
+      setAutoNextRemainSec(3);
+    };
+  }, [gameState?.phase, gameState?.roundIndex, autoNextRound, isHost]);
+
   // Single atomic multi-path write for replay (always fresh random order & subset)
   const handleReplay = async () => {
     if (!isHost) return;
@@ -431,8 +484,11 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       lastCorrectIndex: null,
     };
 
+    const nowTs = adapter.getServerNow();
+    const nextHistoryId = buildHistoryId(room.meta.code, nowTs);
     const updates: Record<string, unknown> = {
       'meta/status': 'playing',
+      'meta/historyId': nextHistoryId,
       'meta/settings/bankId': bankId,
       'meta/settings/questionIds': orderedIds,
       actions: null,
@@ -447,6 +503,41 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     }
 
     await adapter.patchRoom(room.meta.code, updates);
+    if (adapter.recordHistory) {
+      const resetPlayers: Record<string, PlayerState> = {};
+      for (const p of players) {
+        resetPlayers[p.id] = {
+          ...p,
+          score: 0,
+          correctCount: 0,
+          streak: 0,
+          maxStreak: 0,
+          totalResponseMs: 0,
+        };
+      }
+      void adapter
+        .recordHistory(
+          buildHistoryEntryFromRoom(
+            {
+              ...room,
+              meta: {
+                ...room.meta,
+                historyId: nextHistoryId,
+                settings: { ...settings, bankId },
+              },
+              players: resetPlayers,
+            },
+            {
+              id: nextHistoryId,
+              status: 'playing',
+              createdAt: nowTs,
+              startedAt: nowTs,
+              updatedAt: nowTs,
+            }
+          )
+        )
+        .catch(() => {});
+    }
   };
 
   // Single atomic multi-path write to return to waiting room (clears seats so ready state matches chair UI!)
@@ -458,6 +549,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       actions: null,
       state: null,
       'meta/status': 'waiting',
+      'meta/historyId': null,
       [`players/${room.meta.hostId}/pos/em`]: null,
     };
     for (const p of players) {
@@ -1002,14 +1094,20 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 px-4 py-2 text-xs font-extrabold text-white shadow-md shadow-rose-200 transition hover:brightness-105 active:scale-95"
                 >
                   {gameState.roundIndex + 1 >= gameState.totalRounds
-                    ? '查看最終排名'
-                    : '下一題'}
+                    ? autoNextRound
+                      ? `查看最終排名 (${Math.max(1, autoNextRemainSec)}s)`
+                      : '查看最終排名'
+                    : autoNextRound
+                      ? `下一題 (${Math.max(1, autoNextRemainSec)}s)`
+                      : '下一題'}
                   <ArrowRight className="h-4 w-4" />
                 </button>
               )}
               {!hideStage && !isHost && isReveal && (
                 <span className="text-xs font-semibold text-stone-400">
-                  等待房主切換下一題...
+                  {autoNextRound
+                    ? `${Math.max(1, autoNextRemainSec)} 秒後自動切換...`
+                    : '等待房主切換下一題...'}
                 </span>
               )}
             </div>

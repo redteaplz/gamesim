@@ -80,9 +80,40 @@ export interface RoomMeta {
   maxPlayers: number;
   status: RoomStatus;
   createdAt: number;
+  historyId?: string;
   wardrobeLock?: WardrobeLock | null;
   kickEvent?: KickEvent | null;
   settings: Record<string, unknown>;
+}
+
+export interface GameHistoryPlayerRecord {
+  id: string;
+  name: string;
+  isBot?: boolean;
+  color?: string;
+  hat?: string | null;
+  joinedAt: number;
+  score: number;
+  correctCount: number;
+  maxStreak: number;
+}
+
+export interface GameHistoryEntry {
+  id: string;
+  roomCode: string;
+  gameId: string;
+  hostId: string;
+  hostName: string;
+  maxPlayers: number;
+  status: RoomStatus;
+  createdAt: number;
+  startedAt?: number | null;
+  endedAt?: number | null;
+  updatedAt: number;
+  playerCount: number;
+  players: Record<string, GameHistoryPlayerRecord>;
+  settings: Record<string, unknown>;
+  roundCountPlayed?: number | null;
 }
 
 export interface RoomData {
@@ -133,6 +164,7 @@ export interface RoomAdapter {
     code: string,
     onUpdate: (room: RoomData | null) => void
   ): () => void;
+  subscribeConnection?(onChange: (connected: boolean) => void): () => void;
   patchRoom(code: string, updates: Record<string, unknown>): Promise<void>;
   updateMeta(code: string, patch: Partial<RoomMeta>): Promise<void>;
   updateSettings(code: string, settings: Record<string, unknown>): Promise<void>;
@@ -186,6 +218,15 @@ export interface RoomAdapter {
   clearActions(code: string, bucket?: string): Promise<void>;
   saveCustomQuiz(code: string, questions: unknown[]): Promise<void>;
   loadCustomQuiz<T = unknown>(code: string): Promise<T[] | null>;
+  recordHistory?(entry: GameHistoryEntry): Promise<void>;
+  updateHistory?(
+    historyId: string,
+    patch: Record<string, unknown>
+  ): Promise<void>;
+  upsertHistoryPlayer?(
+    historyId: string,
+    player: GameHistoryPlayerRecord
+  ): Promise<void>;
   getServerNow(): number;
   getServerTimestamp(): unknown;
 }

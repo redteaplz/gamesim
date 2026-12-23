@@ -44,6 +44,12 @@ import type {
   QuizQuestion,
   QuizSettings,
 } from '../games/quick-quiz/types';
+import {
+  buildHistoryEntryFromRoom,
+  buildHistoryId,
+  buildHistoryPlayersMap,
+  sanitizeHistorySettings,
+} from '../platform/gameHistory';
 import { getGameMeta } from '../platform/gameRegistry';
 import {
   generateChairs,
@@ -126,6 +132,18 @@ const QUICK_CHAT_CATEGORIES: Array<{
     id: 'react',
     label: '反應',
     messages: ['🎵 歌好好聽！', '😂 剛剛好好笑', '👏 厲害喔～', '😱 完蛋啦！'],
+  },
+  {
+    id: 'taunt',
+    label: '嘲諷',
+    messages: [
+      '😏 就這？',
+      '🐢 太慢囉～',
+      '🥱 我閉眼都會',
+      '🤭 你確定嗎？',
+      '👑 冠軍我先拿走了',
+      '🍼 還差得遠呢',
+    ],
   },
 ];
 
@@ -297,6 +315,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       if (prev.timeLimitSec !== cur.timeLimitSec && cur.timeLimitSec != null) {
         changes.push(`作答時間改為 ${String(cur.timeLimitSec)} 秒`);
       }
+    }
+
+    if ((prev.autoNextRound ?? true) !== (cur.autoNextRound ?? true)) {
+      changes.push(
+        (cur.autoNextRound ?? true)
+          ? '自動下一題改為開啟（3 秒）'
+          : '自動下一題改為手動切換'
+      );
     }
 
     if (changes.length === 0) return;
@@ -854,7 +880,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         draftMusicSettings.roundCount !== musicSettings.roundCount ||
         draftMusicSettings.timeLimitSec !== musicSettings.timeLimitSec ||
         draftMusicSettings.pickTimeLimitSec !== musicSettings.pickTimeLimitSec ||
-        draftMusicSettings.targetScore !== musicSettings.targetScore
+        draftMusicSettings.targetScore !== musicSettings.targetScore ||
+        (draftMusicSettings.autoNextRound ?? true) !==
+          (musicSettings.autoNextRound ?? true)
       );
     }
     if (!draftQuizSettings) return false;
@@ -862,7 +890,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       draftQuizSettings.bankId !== quizSettings.bankId ||
       draftQuizSettings.bankName !== quizSettings.bankName ||
       draftQuizSettings.questionCount !== quizSettings.questionCount ||
-      draftQuizSettings.timeLimitSec !== quizSettings.timeLimitSec
+      draftQuizSettings.timeLimitSec !== quizSettings.timeLimitSec ||
+      (draftQuizSettings.autoNextRound ?? true) !==
+        (quizSettings.autoNextRound ?? true)
     );
   })();
 
@@ -889,6 +919,16 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           room.meta.code,
           draftMusicSettings as unknown as Record<string, unknown>
         );
+        if (room.meta.historyId && adapter.updateHistory) {
+          void adapter
+            .updateHistory(room.meta.historyId, {
+              settings: sanitizeHistorySettings(
+                draftMusicSettings as unknown as Record<string, unknown>
+              ),
+              updatedAt: adapter.getServerNow(),
+            })
+            .catch(() => {});
+        }
       } else if (!isMusicQuiz && draftQuizSettings) {
         const next: QuizSettings = { ...draftQuizSettings };
         delete next.questions;
@@ -896,6 +936,16 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           room.meta.code,
           next as unknown as Record<string, unknown>
         );
+        if (room.meta.historyId && adapter.updateHistory) {
+          void adapter
+            .updateHistory(room.meta.historyId, {
+              settings: sanitizeHistorySettings(
+                next as unknown as Record<string, unknown>
+              ),
+              updatedAt: adapter.getServerNow(),
+            })
+            .catch(() => {});
+        }
       }
       setArcadeOpen(false);
       resetArcadeDrafts();
@@ -1186,7 +1236,41 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           updates[`players/${p.id}/maxStreak`] = 0;
           updates[`players/${p.id}/totalResponseMs`] = 0;
         }
+        const startedAt = adapter.getServerNow();
+        const activeHistoryId =
+          room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
+        if (!room.meta.historyId) updates['meta/historyId'] = activeHistoryId;
         await adapter.patchRoom(room.meta.code, updates);
+        if (room.meta.historyId && adapter.updateHistory) {
+          const playersMap = buildHistoryPlayersMap(players);
+          void adapter
+            .updateHistory(activeHistoryId, {
+              status: 'playing',
+              startedAt,
+              updatedAt: startedAt,
+              playerCount: Object.keys(playersMap).length,
+              players: playersMap,
+              settings: sanitizeHistorySettings(
+                musicSettings as unknown as Record<string, unknown>
+              ),
+            })
+            .catch(() => {});
+        } else if (adapter.recordHistory) {
+          void adapter
+            .recordHistory(
+              buildHistoryEntryFromRoom(
+                { ...room, meta: { ...room.meta, historyId: activeHistoryId } },
+                {
+                  id: activeHistoryId,
+                  status: 'playing',
+                  createdAt: startedAt,
+                  startedAt,
+                  updatedAt: startedAt,
+                }
+              )
+            )
+            .catch(() => {});
+        }
         setHostStarting(false);
         return;
       }
@@ -1213,11 +1297,15 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         lastRoundResults: null,
       };
 
+      const startedAt = adapter.getServerNow();
+      const activeHistoryId =
+        room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
         'meta/wardrobeLock': null,
         'meta/kickEvent': null,
         'meta/settings/trackIds': shuffledIds,
+        ...(!room.meta.historyId ? { 'meta/historyId': activeHistoryId } : {}),
         actions: null,
         feed: null,
         state: startState,
@@ -1230,6 +1318,36 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         updates[`players/${p.id}/totalResponseMs`] = 0;
       }
       await adapter.patchRoom(room.meta.code, updates);
+      if (room.meta.historyId && adapter.updateHistory) {
+        const playersMap = buildHistoryPlayersMap(players);
+        void adapter
+          .updateHistory(activeHistoryId, {
+            status: 'playing',
+            startedAt,
+            updatedAt: startedAt,
+            playerCount: Object.keys(playersMap).length,
+            players: playersMap,
+            settings: sanitizeHistorySettings(
+              musicSettings as unknown as Record<string, unknown>
+            ),
+          })
+          .catch(() => {});
+      } else if (adapter.recordHistory) {
+        void adapter
+          .recordHistory(
+            buildHistoryEntryFromRoom(
+              { ...room, meta: { ...room.meta, historyId: activeHistoryId } },
+              {
+                id: activeHistoryId,
+                status: 'playing',
+                createdAt: startedAt,
+                startedAt,
+                updatedAt: startedAt,
+              }
+            )
+          )
+          .catch(() => {});
+      }
       setHostStarting(false);
       return;
     }
@@ -1258,12 +1376,16 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       lastCorrectIndex: null,
     };
 
+    const startedAt = adapter.getServerNow();
+    const activeHistoryId =
+      room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
     const updates: Record<string, unknown> = {
       'meta/status': 'playing',
       'meta/wardrobeLock': null,
       'meta/kickEvent': null,
       'meta/settings/bankId': safeBankId,
       'meta/settings/questionIds': orderedIds,
+      ...(!room.meta.historyId ? { 'meta/historyId': activeHistoryId } : {}),
       actions: null,
       state: startState,
     };
@@ -1276,6 +1398,44 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
 
     await adapter.patchRoom(room.meta.code, updates);
+    if (room.meta.historyId && adapter.updateHistory) {
+      const playersMap = buildHistoryPlayersMap(players);
+      void adapter
+        .updateHistory(activeHistoryId, {
+          status: 'playing',
+          startedAt,
+          updatedAt: startedAt,
+          playerCount: Object.keys(playersMap).length,
+          players: playersMap,
+          settings: sanitizeHistorySettings({
+            ...quizSettings,
+            bankId: safeBankId,
+          } as unknown as Record<string, unknown>),
+        })
+        .catch(() => {});
+    } else if (adapter.recordHistory) {
+      void adapter
+        .recordHistory(
+          buildHistoryEntryFromRoom(
+            {
+              ...room,
+              meta: {
+                ...room.meta,
+                historyId: activeHistoryId,
+                settings: { ...quizSettings, bankId: safeBankId },
+              },
+            },
+            {
+              id: activeHistoryId,
+              status: 'playing',
+              createdAt: startedAt,
+              startedAt,
+              updatedAt: startedAt,
+            }
+          )
+        )
+        .catch(() => {});
+    }
     setHostStarting(false);
   };
 
@@ -1462,6 +1622,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             onAddBot={() => void handleAddBot()}
             onMovePose={handleMovePose}
             onChairClick={handleChairClick}
+            getNow={() => adapter.getServerNow()}
             wardrobeLockOwner={wardrobeLockOwner}
             onWardrobeClick={(prop) => void handleWardrobeClick(prop)}
             onArcadeClick={handleArcadeClick}
@@ -1808,6 +1969,48 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                           </div>
                         </div>
 
+                        <div>
+                          <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                            <span>揭曉後切換下一輪</span>
+                            <span
+                              className={`rounded-lg px-2 py-0.5 text-[11px] font-black ${
+                                (modalMusicSettings.autoNextRound ?? true)
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-stone-100 text-stone-600'
+                              }`}
+                            >
+                              {(modalMusicSettings.autoNextRound ?? true)
+                                ? '3 秒自動'
+                                : '房主手動'}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {[
+                              { val: true, label: '自動切換（3 秒）' },
+                              { val: false, label: '手動按下一步' },
+                            ].map((opt) => (
+                              <button
+                                key={String(opt.val)}
+                                type="button"
+                                disabled={!isHost}
+                                onClick={() =>
+                                  handleUpdateMusicSettings({
+                                    autoNextRound: opt.val,
+                                  })
+                                }
+                                className={`rounded-xl py-2 text-xs font-extrabold transition ${
+                                  (modalMusicSettings.autoNextRound ?? true) ===
+                                  opt.val
+                                    ? 'bg-stone-900 text-white'
+                                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:cursor-not-allowed disabled:opacity-50'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
                         <div className="space-y-1 rounded-2xl border border-violet-200/80 bg-violet-50/70 p-3 text-xs leading-relaxed text-stone-600">
                           <div>
                             <strong className="text-stone-900">
@@ -2003,6 +2206,48 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                           </div>
                         </div>
 
+                        <div>
+                          <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                            <span>揭曉後切換下一首</span>
+                            <span
+                              className={`rounded-lg px-2 py-0.5 text-[11px] font-black ${
+                                (modalMusicSettings.autoNextRound ?? true)
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-stone-100 text-stone-600'
+                              }`}
+                            >
+                              {(modalMusicSettings.autoNextRound ?? true)
+                                ? '3 秒自動'
+                                : '房主手動'}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {[
+                              { val: true, label: '自動切換（3 秒）' },
+                              { val: false, label: '手動按下一步' },
+                            ].map((opt) => (
+                              <button
+                                key={String(opt.val)}
+                                type="button"
+                                disabled={!isHost}
+                                onClick={() =>
+                                  handleUpdateMusicSettings({
+                                    autoNextRound: opt.val,
+                                  })
+                                }
+                                className={`rounded-xl py-2 text-xs font-extrabold transition ${
+                                  (modalMusicSettings.autoNextRound ?? true) ===
+                                  opt.val
+                                    ? 'bg-stone-900 text-white'
+                                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:cursor-not-allowed disabled:opacity-50'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
                         <div className="rounded-2xl border border-violet-100 bg-violet-50/60 p-3 text-xs leading-relaxed text-stone-600">
                           <strong className="text-stone-900">計分規則：</strong>
                           猜中得 <strong>200</strong> 基本分＋最多 <strong>600</strong>{' '}
@@ -2128,6 +2373,48 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                             }`}
                           >
                             {sec}s
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                        <span>揭曉後切換下一題</span>
+                        <span
+                          className={`rounded-lg px-2 py-0.5 text-[11px] font-black ${
+                            (modalQuizSettings.autoNextRound ?? true)
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-stone-100 text-stone-600'
+                          }`}
+                        >
+                          {(modalQuizSettings.autoNextRound ?? true)
+                            ? '3 秒自動'
+                            : '房主手動'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {[
+                          { val: true, label: '自動切換（3 秒）' },
+                          { val: false, label: '手動按下一步' },
+                        ].map((opt) => (
+                          <button
+                            key={String(opt.val)}
+                            type="button"
+                            disabled={!isHost}
+                            onClick={() =>
+                              handleUpdateQuizSettings({
+                                autoNextRound: opt.val,
+                              })
+                            }
+                            className={`rounded-xl py-2 text-xs font-extrabold transition ${
+                              (modalQuizSettings.autoNextRound ?? true) ===
+                              opt.val
+                                ? 'bg-stone-900 text-white'
+                                : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:cursor-not-allowed disabled:opacity-50'
+                            }`}
+                          >
+                            {opt.label}
                           </button>
                         ))}
                       </div>

@@ -3,6 +3,7 @@ import { getAuth, signInAnonymously, type Auth } from 'firebase/auth';
 import {
   get,
   getDatabase,
+  goOnline,
   onDisconnect,
   onValue,
   ref,
@@ -13,9 +14,16 @@ import {
   update,
   type Database,
 } from 'firebase/database';
+import {
+  buildHistoryEntryFromRoom,
+  buildHistoryId,
+  toHistoryPlayer,
+} from '../gameHistory';
 import { randomFloorSpot } from '../roomGeometry';
 import type {
   FirebaseClientConfig,
+  GameHistoryEntry,
+  GameHistoryPlayerRecord,
   PlayerProfile,
   PlayerState,
   QuizSubmissionRecord,
@@ -36,6 +44,8 @@ export class FirebaseRoomAdapter implements RoomAdapter {
   private db: Database;
   private user: PlayerProfile | null = null;
   private serverTimeOffset = 0;
+  private isConnected = false;
+  private connectionListeners = new Set<(connected: boolean) => void>();
   private presenceUnsub: (() => void) | null = null;
   private presenceOnlineRef: ReturnType<typeof ref> | null = null;
 
@@ -51,6 +61,37 @@ export class FirebaseRoomAdapter implements RoomAdapter {
         this.serverTimeOffset = val;
       }
     });
+
+    const connectedRef = ref(this.db, '.info/connected');
+    onValue(connectedRef, (snap) => {
+      const connected = Boolean(snap.val());
+      this.isConnected = connected;
+      for (const listener of this.connectionListeners) {
+        listener(connected);
+      }
+    });
+
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      const tryReconnect = () => {
+        if (!this.isConnected) {
+          goOnline(this.db);
+        }
+      };
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          tryReconnect();
+        }
+      });
+      window.addEventListener('online', tryReconnect);
+    }
+  }
+
+  subscribeConnection(onChange: (connected: boolean) => void): () => void {
+    this.connectionListeners.add(onChange);
+    onChange(this.isConnected);
+    return () => {
+      this.connectionListeners.delete(onChange);
+    };
   }
 
   async ensureUser(profile?: Partial<PlayerProfile>): Promise<PlayerProfile> {
@@ -116,6 +157,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     let createdRoom: RoomData | null = null;
     for (let i = 0; i < 10; i++) {
       const code = generateRoomCode(4);
+      const historyId = buildHistoryId(code, now);
       const room: RoomData = {
         meta: {
           code,
@@ -124,6 +166,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
           maxPlayers: clampedMax,
           status: 'waiting',
           createdAt: now,
+          historyId,
           wardrobeLock: null,
           settings,
         },
@@ -144,6 +187,13 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       if (tx.committed) {
         createdRoom = room;
         this.setupPresence(code, user.id);
+        await this.recordHistory(
+          buildHistoryEntryFromRoom(room, {
+            id: historyId,
+            createdAt: now,
+            updatedAt: now,
+          })
+        ).catch(() => {});
         break;
       }
     }
@@ -271,6 +321,12 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     }
 
     this.setupPresence(upper, user.id);
+    if (room.meta.historyId) {
+      void this.upsertHistoryPlayer(
+        room.meta.historyId,
+        toHistoryPlayer(playerState)
+      ).catch(() => {});
+    }
     return {
       ...room,
       players: { ...(room.players || {}), [user.id]: playerState },
@@ -610,6 +666,27 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     if (!snap.exists()) return null;
     const val = snap.val();
     return Array.isArray(val) ? (val as T[]) : null;
+  }
+
+  async recordHistory(entry: GameHistoryEntry): Promise<void> {
+    await set(ref(this.db, `gameHistory/${entry.id}`), entry);
+  }
+
+  async updateHistory(
+    historyId: string,
+    patch: Record<string, unknown>
+  ): Promise<void> {
+    await update(ref(this.db, `gameHistory/${historyId}`), patch);
+  }
+
+  async upsertHistoryPlayer(
+    historyId: string,
+    player: GameHistoryPlayerRecord
+  ): Promise<void> {
+    await set(
+      ref(this.db, `gameHistory/${historyId}/players/${player.id}`),
+      player
+    );
   }
 
   getServerNow(): number {
