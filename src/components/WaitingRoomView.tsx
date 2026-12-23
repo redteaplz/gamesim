@@ -181,6 +181,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [arcadeOpen, setArcadeOpen] = useState(false);
+  const [draftQuizSettings, setDraftQuizSettings] =
+    useState<QuizSettings | null>(null);
+  const [draftMusicSettings, setDraftMusicSettings] =
+    useState<MusicQuizSettings | null>(null);
+  const [draftMusicTracks, setDraftMusicTracks] = useState<MusicTrack[] | null>(
+    null
+  );
+  const [savingSettings, setSavingSettings] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const [kickTarget, setKickTarget] = useState<PlayerState | null>(null);
@@ -538,8 +546,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     return getAllQuestionBanks();
   }, [customVersion]);
   const activeBankId = quizSettings.bankId || DEFAULT_BANK_ID;
-  const activeBank = getBankById(activeBankId);
-  const activeBankLabel = quizSettings.bankName || activeBank.name;
   const resolvedQuestions = useMemo(
     () =>
       isMusicQuiz
@@ -569,6 +575,28 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     void customVersion;
     return loadSavedCustomPlaylist().length;
   }, [customVersion]);
+
+  // Modal display helpers: Host edits local drafts; guests always view live synced settings
+  const modalQuizSettings = isHost && draftQuizSettings ? draftQuizSettings : quizSettings;
+  const modalBankId = modalQuizSettings.bankId || DEFAULT_BANK_ID;
+  const modalBank = getBankById(modalBankId);
+  const modalBankLabel = modalQuizSettings.bankName || modalBank.name;
+  const modalMaxQuestionCount =
+    modalQuizSettings.totalAvailable ||
+    modalQuizSettings.questionIds?.length ||
+    maxQuestionCount;
+
+  const modalMusicSettings = isHost && draftMusicSettings ? draftMusicSettings : musicSettings;
+  const modalMusicMode: MusicGameMode = modalMusicSettings?.mode || 'playlist';
+  const modalTargetScore = modalMusicSettings?.targetScore || 3000;
+  const modalPickTimeLimitSec = modalMusicSettings?.pickTimeLimitSec || 45;
+  const modalMusicTracks =
+    isHost && draftMusicTracks ? draftMusicTracks : activeMusicTracks;
+  const modalMaxMusicCount =
+    modalMusicSettings.totalAvailable ||
+    modalMusicSettings.trackIds?.length ||
+    modalMusicTracks.length ||
+    0;
 
   const copyText = async (text: string) => {
     try {
@@ -780,11 +808,27 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         t: adapter.getServerNow(),
       });
     }
+    if (isHost) {
+      if (isMusicQuiz) {
+        setDraftMusicSettings({ ...musicSettings });
+      } else {
+        setDraftQuizSettings({ ...quizSettings });
+      }
+      setDraftMusicTracks(null);
+    }
     setArcadeOpen(true);
   };
 
+  const resetArcadeDrafts = () => {
+    setDraftQuizSettings(null);
+    setDraftMusicSettings(null);
+    setDraftMusicTracks(null);
+  };
+
   const handleCloseArcade = () => {
+    if (savingSettings) return;
     setArcadeOpen(false);
+    resetArcadeDrafts();
     if (me?.pos?.pr === 'arcade' && (isHost || !myReady)) {
       void adapter.updatePlayer(room.meta.code, currentUserId, {
         pos: {
@@ -794,6 +838,81 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           t: adapter.getServerNow(),
         },
       });
+    }
+  };
+
+  const hasDraftChanges = (() => {
+    if (!isHost || !arcadeOpen) return false;
+    if (isMusicQuiz) {
+      if (!draftMusicSettings) return false;
+      if (draftMusicTracks !== null) return true;
+      return (
+        draftMusicSettings.mode !== musicSettings.mode ||
+        draftMusicSettings.playlistId !== musicSettings.playlistId ||
+        draftMusicSettings.playlistName !== musicSettings.playlistName ||
+        draftMusicSettings.playlistVersion !== musicSettings.playlistVersion ||
+        draftMusicSettings.roundCount !== musicSettings.roundCount ||
+        draftMusicSettings.timeLimitSec !== musicSettings.timeLimitSec ||
+        draftMusicSettings.pickTimeLimitSec !== musicSettings.pickTimeLimitSec ||
+        draftMusicSettings.targetScore !== musicSettings.targetScore
+      );
+    }
+    if (!draftQuizSettings) return false;
+    return (
+      draftQuizSettings.bankId !== quizSettings.bankId ||
+      draftQuizSettings.bankName !== quizSettings.bankName ||
+      draftQuizSettings.questionCount !== quizSettings.questionCount ||
+      draftQuizSettings.timeLimitSec !== quizSettings.timeLimitSec
+    );
+  })();
+
+  const handleApplyArcadeSettings = async () => {
+    if (!isHost) {
+      handleCloseArcade();
+      return;
+    }
+    if (loadingPlaylistId || savingSettings) return;
+    if (!hasDraftChanges) {
+      handleCloseArcade();
+      return;
+    }
+
+    sfx.submit();
+    setSavingSettings(true);
+    try {
+      if (isMusicQuiz && draftMusicSettings) {
+        if (draftMusicTracks && draftMusicTracks.length > 0) {
+          await adapter.saveCustomQuiz(room.meta.code, draftMusicTracks);
+          onMusicTracksLoaded(draftMusicTracks);
+        }
+        await adapter.updateSettings(
+          room.meta.code,
+          draftMusicSettings as unknown as Record<string, unknown>
+        );
+      } else if (!isMusicQuiz && draftQuizSettings) {
+        const next: QuizSettings = { ...draftQuizSettings };
+        delete next.questions;
+        await adapter.updateSettings(
+          room.meta.code,
+          next as unknown as Record<string, unknown>
+        );
+      }
+      setArcadeOpen(false);
+      resetArcadeDrafts();
+      if (me?.pos?.pr === 'arcade') {
+        void adapter.updatePlayer(room.meta.code, currentUserId, {
+          pos: {
+            ...me.pos,
+            pr: null,
+            em: null,
+            t: adapter.getServerNow(),
+          },
+        });
+      }
+    } catch {
+      showWardrobeNotice('套用設定失敗，請再試一次');
+    } finally {
+      setSavingSettings(false);
     }
   };
 
@@ -825,27 +944,22 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     });
   };
 
-  // --- Quick Quiz Settings Handlers ---
-  const handleUpdateQuizSettings = async (patch: Partial<QuizSettings>) => {
+  // --- Quick Quiz Draft Settings Handlers (committed on Confirm) ---
+  const handleUpdateQuizSettings = (patch: Partial<QuizSettings>) => {
     if (!isHost) return;
-    const next: QuizSettings = {
-      ...quizSettings,
+    setDraftQuizSettings((prev) => ({
+      ...(prev ?? quizSettings),
       ...patch,
-    };
-    delete next.questions;
-    await adapter.updateSettings(
-      room.meta.code,
-      next as unknown as Record<string, unknown>
-    );
+    }));
   };
 
-  const handleSelectBank = async (bankId: string) => {
+  const handleSelectBank = (bankId: string) => {
     if (!isHost) return;
     sfx.click();
     const safeId = bankId === CUSTOM_BANK_ID ? DEFAULT_BANK_ID : bankId;
     const bank = getBankById(safeId);
     const nextIds = buildBankQuestionIds(safeId, safeId === MIXED_BANK_ID);
-    await handleUpdateQuizSettings({
+    handleUpdateQuizSettings({
       bankId: safeId,
       bankName: bank.name,
       questionIds: nextIds,
@@ -854,19 +968,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     });
   };
 
-  // --- Music Quiz Settings Handlers ---
-  const handleUpdateMusicSettings = async (
-    patch: Partial<MusicQuizSettings>
-  ) => {
+  // --- Music Quiz Draft Settings Handlers (committed on Confirm) ---
+  const handleUpdateMusicSettings = (patch: Partial<MusicQuizSettings>) => {
     if (!isHost) return;
-    const next: MusicQuizSettings = {
-      ...musicSettings,
+    setDraftMusicSettings((prev) => ({
+      ...(prev ?? musicSettings),
       ...patch,
-    };
-    await adapter.updateSettings(
-      room.meta.code,
-      next as unknown as Record<string, unknown>
-    );
+    }));
   };
 
   const handleSelectPlaylist = async (playlistId: string) => {
@@ -879,9 +987,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         setPlaylistModalOpen(true);
         return;
       }
-      await adapter.saveCustomQuiz(room.meta.code, saved);
-      onMusicTracksLoaded(saved);
-      await handleUpdateMusicSettings({
+      setDraftMusicTracks(saved);
+      handleUpdateMusicSettings({
         playlistId: CUSTOM_PLAYLIST_ID,
         playlistName: '自訂歌單',
         trackIds: saved.map((t) => t.id),
@@ -901,9 +1008,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         setPlaylistProgress({ loaded: loadedCount, total });
       });
       if (loaded.length > 0) {
-        await adapter.saveCustomQuiz(room.meta.code, loaded);
-        onMusicTracksLoaded(loaded);
-        await handleUpdateMusicSettings({
+        setDraftMusicTracks(loaded);
+        handleUpdateMusicSettings({
           playlistId: preset.id,
           playlistName: preset.name,
           trackIds: loaded.map((t) => t.id),
@@ -918,19 +1024,18 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
   };
 
-  const handleSaveCustomPlaylist = async (tracks: MusicTrack[]) => {
+  const handleSaveCustomPlaylist = (tracks: MusicTrack[]) => {
     saveCustomPlaylist(tracks);
     setCustomVersion((v) => v + 1);
-    onMusicTracksLoaded(tracks);
-    await adapter.saveCustomQuiz(room.meta.code, tracks);
-    await handleUpdateMusicSettings({
+    setDraftMusicTracks(tracks);
+    const currentRound = (draftMusicSettings ?? musicSettings).roundCount || 10;
+    handleUpdateMusicSettings({
       playlistId: CUSTOM_PLAYLIST_ID,
       playlistName: '自訂歌單',
       trackIds: tracks.map((t) => t.id),
       totalAvailable: tracks.length,
       playlistVersion: Date.now(),
-      roundCount:
-        Math.min(musicSettings.roundCount || 10, tracks.length) || tracks.length,
+      roundCount: Math.min(currentRound, tracks.length) || tracks.length,
     });
   };
 
@@ -1503,16 +1608,24 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                         <Lock className="h-3 w-3" /> 僅供觀看（由房主調整）
                       </span>
                     )}
+                    {isHost && hasDraftChanges && (
+                      <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-rose-700">
+                        尚未套用
+                      </span>
+                    )}
                   </div>
                   <p className="mt-0.5 text-[11px] font-semibold text-stone-500">
                     {gameMeta.icon} {gameMeta.title}
-                    {!isHost ? '｜目前房間規則如下' : '｜調整後會即時同步給房內所有玩家'}
+                    {!isHost
+                      ? '｜目前房間規則如下'
+                      : '｜調整完成後按「確認套用」才會同步給所有玩家'}
                   </p>
                 </div>
                 <button
                   type="button"
+                  disabled={savingSettings}
                   onClick={handleCloseArcade}
-                  className="rounded-xl p-2 text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-700"
+                  className="rounded-xl p-2 text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-700 disabled:opacity-40"
                   aria-label="關閉遊戲設定"
                 >
                   <X className="h-5 w-5" />
@@ -1533,7 +1646,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                       <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
                         <span>遊戲模式</span>
                         <span className="rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-extrabold text-violet-700">
-                          {musicMode === 'versus' ? '🎤 互相出題' : '📚 題庫出題'}
+                          {modalMusicMode === 'versus' ? '🎤 互相出題' : '📚 題庫出題'}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
@@ -1542,10 +1655,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                           disabled={!isHost}
                           onClick={() => {
                             sfx.click();
-                            void handleUpdateMusicSettings({ mode: 'playlist' });
+                            handleUpdateMusicSettings({ mode: 'playlist' });
                           }}
                           className={`flex flex-col items-start gap-0.5 rounded-2xl border p-2.5 text-left transition ${
-                            musicMode === 'playlist'
+                            modalMusicMode === 'playlist'
                               ? 'border-stone-900 bg-stone-900 text-white shadow-sm'
                               : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-violet-300 hover:bg-violet-50/40 disabled:cursor-not-allowed disabled:opacity-55'
                           }`}
@@ -1555,7 +1668,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                           </span>
                           <span
                             className={`text-[10px] font-semibold ${
-                              musicMode === 'playlist'
+                              modalMusicMode === 'playlist'
                                 ? 'text-stone-300'
                                 : 'text-stone-400'
                             }`}
@@ -1569,14 +1682,15 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                           disabled={!isHost}
                           onClick={() => {
                             sfx.click();
-                            void handleUpdateMusicSettings({
+                            handleUpdateMusicSettings({
                               mode: 'versus',
-                              targetScore: musicSettings.targetScore || 3000,
-                              pickTimeLimitSec: musicSettings.pickTimeLimitSec || 45,
+                              targetScore: modalMusicSettings.targetScore || 3000,
+                              pickTimeLimitSec:
+                                modalMusicSettings.pickTimeLimitSec || 45,
                             });
                           }}
                           className={`flex flex-col items-start gap-0.5 rounded-2xl border p-2.5 text-left transition ${
-                            musicMode === 'versus'
+                            modalMusicMode === 'versus'
                               ? 'border-violet-700 bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white shadow-sm'
                               : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-violet-300 hover:bg-violet-50/40 disabled:cursor-not-allowed disabled:opacity-55'
                           }`}
@@ -1586,7 +1700,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                           </span>
                           <span
                             className={`text-[10px] font-semibold ${
-                              musicMode === 'versus'
+                              modalMusicMode === 'versus'
                                 ? 'text-violet-100'
                                 : 'text-stone-400'
                             }`}
@@ -1597,7 +1711,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                       </div>
                     </div>
 
-                    {musicMode === 'versus' ? (
+                    {modalMusicMode === 'versus' ? (
                       /* ---- Versus Mode Settings ---- */
                       <>
                         <div>
@@ -1607,7 +1721,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                               結算目標分數
                             </span>
                             <span className="rounded-lg bg-violet-100 px-2 py-0.5 font-black text-violet-700 tabular-nums">
-                              {targetScore.toLocaleString()} 分
+                              {modalTargetScore.toLocaleString()} 分
                             </span>
                           </div>
                           <div className="grid grid-cols-5 gap-1">
@@ -1618,12 +1732,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                                 disabled={!isHost}
                                 onClick={() => {
                                   sfx.click();
-                                  void handleUpdateMusicSettings({
+                                  handleUpdateMusicSettings({
                                     targetScore: pts,
                                   });
                                 }}
                                 className={`rounded-xl py-2 text-[11px] font-extrabold tabular-nums transition ${
-                                  targetScore === pts
+                                  modalTargetScore === pts
                                     ? 'bg-stone-900 text-white'
                                     : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:cursor-not-allowed disabled:opacity-50'
                                 }`}
@@ -1638,7 +1752,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                           <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
                             <span>每首搶答時間</span>
                             <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-black text-amber-800 tabular-nums">
-                              {musicSettings.timeLimitSec || 30} 秒
+                              {modalMusicSettings.timeLimitSec || 30} 秒
                             </span>
                           </div>
                           <div className="grid grid-cols-3 gap-1.5">
@@ -1648,12 +1762,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                                 type="button"
                                 disabled={!isHost}
                                 onClick={() =>
-                                  void handleUpdateMusicSettings({
+                                  handleUpdateMusicSettings({
                                     timeLimitSec: sec,
                                   })
                                 }
                                 className={`rounded-xl py-2 text-xs font-extrabold transition ${
-                                  (musicSettings.timeLimitSec || 30) === sec
+                                  (modalMusicSettings.timeLimitSec || 30) === sec
                                     ? 'bg-stone-900 text-white'
                                     : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:cursor-not-allowed disabled:opacity-50'
                                 }`}
@@ -1668,7 +1782,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                           <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
                             <span>每輪挑歌時間</span>
                             <span className="rounded-lg bg-stone-100 px-2 py-0.5 font-black text-stone-700 tabular-nums">
-                              {pickTimeLimitSec} 秒
+                              {modalPickTimeLimitSec} 秒
                             </span>
                           </div>
                           <div className="grid grid-cols-3 gap-1.5">
@@ -1678,12 +1792,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                                 type="button"
                                 disabled={!isHost}
                                 onClick={() =>
-                                  void handleUpdateMusicSettings({
+                                  handleUpdateMusicSettings({
                                     pickTimeLimitSec: sec,
                                   })
                                 }
                                 className={`rounded-xl py-2 text-xs font-extrabold transition ${
-                                  pickTimeLimitSec === sec
+                                  modalPickTimeLimitSec === sec
                                     ? 'bg-stone-900 text-white'
                                     : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:cursor-not-allowed disabled:opacity-50'
                                 }`}
@@ -1713,7 +1827,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                             <li>
                               任一玩家達到{' '}
                               <strong className="text-violet-800">
-                                {targetScore.toLocaleString()} 分
+                                {modalTargetScore.toLocaleString()} 分
                               </strong>{' '}
                               即立即結算最終排名。
                             </li>
@@ -1727,13 +1841,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                           <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
                             <span>選擇歌單</span>
                             <span className="rounded-lg bg-violet-100 px-2 py-0.5 text-[11px] font-extrabold text-violet-700">
-                              🎵 {musicSettings.playlistName || '華語金曲'}（
-                              {maxMusicCount} 首）
+                              🎵 {modalMusicSettings.playlistName || '華語金曲'}（
+                              {modalMaxMusicCount} 首）
                             </span>
                           </div>
                           <div className="grid grid-cols-2 gap-1.5">
                             {PRESET_PLAYLISTS.map((p) => {
-                              const isSelected = musicSettings.playlistId === p.id;
+                              const isSelected =
+                                modalMusicSettings.playlistId === p.id;
                               const isLoadingThis = loadingPlaylistId === p.id;
                               return (
                                 <button
@@ -1775,7 +1890,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                                 void handleSelectPlaylist(CUSTOM_PLAYLIST_ID)
                               }
                               className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                                musicSettings.playlistId === CUSTOM_PLAYLIST_ID
+                                modalMusicSettings.playlistId === CUSTOM_PLAYLIST_ID
                                   ? 'border-stone-900 bg-stone-900 text-white'
                                   : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-violet-300 hover:bg-violet-50/40 disabled:cursor-not-allowed disabled:opacity-55'
                               }`}
@@ -1786,7 +1901,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                               </span>
                               <span
                                 className={`text-[10px] ${
-                                  musicSettings.playlistId === CUSTOM_PLAYLIST_ID
+                                  modalMusicSettings.playlistId === CUSTOM_PLAYLIST_ID
                                     ? 'text-stone-300'
                                     : 'text-stone-400'
                                 }`}
@@ -1827,14 +1942,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                           )}
                         </div>
 
-                        {maxMusicCount > 0 && (
+                        {modalMaxMusicCount > 0 && (
                           <div>
                             <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
                               <span>猜歌曲數</span>
                               <span className="rounded-lg bg-violet-100 px-2 py-0.5 font-black text-violet-700 tabular-nums">
                                 {Math.min(
-                                  musicSettings.roundCount || 10,
-                                  maxMusicCount
+                                  modalMusicSettings.roundCount || 10,
+                                  modalMaxMusicCount
                                 )}{' '}
                                 首
                               </span>
@@ -1842,14 +1957,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                             <input
                               type="range"
                               min={1}
-                              max={maxMusicCount}
+                              max={modalMaxMusicCount}
                               value={Math.min(
-                                musicSettings.roundCount || 10,
-                                maxMusicCount
+                                modalMusicSettings.roundCount || 10,
+                                modalMaxMusicCount
                               )}
                               disabled={!isHost}
                               onChange={(e) =>
-                                void handleUpdateMusicSettings({
+                                handleUpdateMusicSettings({
                                   roundCount: Number(e.target.value),
                                 })
                               }
@@ -1862,7 +1977,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                           <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
                             <span>每首作答時間</span>
                             <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-black text-amber-800 tabular-nums">
-                              {musicSettings.timeLimitSec || 30} 秒
+                              {modalMusicSettings.timeLimitSec || 30} 秒
                             </span>
                           </div>
                           <div className="grid grid-cols-3 gap-1.5">
@@ -1872,12 +1987,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                                 type="button"
                                 disabled={!isHost}
                                 onClick={() =>
-                                  void handleUpdateMusicSettings({
+                                  handleUpdateMusicSettings({
                                     timeLimitSec: sec,
                                   })
                                 }
                                 className={`rounded-xl py-2 text-xs font-extrabold transition ${
-                                  (musicSettings.timeLimitSec || 30) === sec
+                                  (modalMusicSettings.timeLimitSec || 30) === sec
                                     ? 'bg-stone-900 text-white'
                                     : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:cursor-not-allowed disabled:opacity-50'
                                 }`}
@@ -1889,10 +2004,11 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                         </div>
 
                         <div className="rounded-2xl border border-violet-100 bg-violet-50/60 p-3 text-xs leading-relaxed text-stone-600">
-                          <strong className="text-stone-900">Gartic 搶答規則：</strong>
-                          聽 30 秒高音質試聽片段，直接在輸入框打字猜歌名！猜中會
-                          <strong>自動保密</strong>並依速度與名次計分（第 1 名額外 +100
-                          分），倒數過程會逐步揭曉歌手與字元提示。
+                          <strong className="text-stone-900">計分規則：</strong>
+                          猜中得 <strong>200</strong> 基本分＋最多 <strong>600</strong>{' '}
+                          速度加分（越早越賺）＋前 4 名搶答加分{' '}
+                          <strong>+200 / +120 / +60 / +25</strong>（最高{' '}
+                          <strong>1,000</strong> 分/首）。
                         </div>
 
                         {isHost && (
@@ -1902,7 +2018,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                             className="flex w-full items-center justify-center gap-2 rounded-2xl border border-violet-200 bg-white px-4 py-2.5 text-xs font-extrabold text-violet-800 transition hover:border-violet-400 hover:bg-violet-50/60"
                           >
                             <Search className="h-3.5 w-3.5 text-violet-600" />
-                            線上搜歌 / 編輯歌單（目前 {maxMusicCount} 首）
+                            線上搜歌 / 編輯歌單（目前 {modalMaxMusicCount} 首）
                           </button>
                         )}
                       </>
@@ -1921,18 +2037,18 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                           <BookOpen className="h-3.5 w-3.5 text-rose-500" /> 題庫分類
                         </span>
                         <span className="rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-extrabold text-stone-700">
-                          {activeBank.icon} {activeBankLabel}
+                          {modalBank.icon} {modalBankLabel}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-1.5">
                         {banks.map((bank) => {
-                          const isSelected = activeBankId === bank.id;
+                          const isSelected = modalBankId === bank.id;
                           return (
                             <button
                               key={bank.id}
                               type="button"
                               disabled={!isHost}
-                              onClick={() => void handleSelectBank(bank.id)}
+                              onClick={() => handleSelectBank(bank.id)}
                               className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
                                 isSelected
                                   ? 'border-stone-900 bg-stone-900 text-white'
@@ -1964,17 +2080,24 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                       <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
                         <span>總題數</span>
                         <span className="rounded-lg bg-rose-100 px-2 py-0.5 font-black text-rose-700 tabular-nums">
-                          {Math.min(quizSettings.questionCount, maxQuestionCount)} 題
+                          {Math.min(
+                            modalQuizSettings.questionCount,
+                            modalMaxQuestionCount
+                          )}{' '}
+                          題
                         </span>
                       </div>
                       <input
                         type="range"
                         min={1}
-                        max={maxQuestionCount}
-                        value={Math.min(quizSettings.questionCount, maxQuestionCount)}
+                        max={modalMaxQuestionCount}
+                        value={Math.min(
+                          modalQuizSettings.questionCount,
+                          modalMaxQuestionCount
+                        )}
                         disabled={!isHost}
                         onChange={(e) =>
-                          void handleUpdateQuizSettings({
+                          handleUpdateQuizSettings({
                             questionCount: Number(e.target.value),
                           })
                         }
@@ -1986,7 +2109,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                       <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
                         <span>每題作答時間</span>
                         <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-black text-amber-800 tabular-nums">
-                          {quizSettings.timeLimitSec} 秒
+                          {modalQuizSettings.timeLimitSec} 秒
                         </span>
                       </div>
                       <div className="grid grid-cols-4 gap-1.5">
@@ -1996,10 +2119,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                             type="button"
                             disabled={!isHost}
                             onClick={() =>
-                              void handleUpdateQuizSettings({ timeLimitSec: sec })
+                              handleUpdateQuizSettings({ timeLimitSec: sec })
                             }
                             className={`rounded-xl py-2 text-xs font-extrabold transition ${
-                              quizSettings.timeLimitSec === sec
+                              modalQuizSettings.timeLimitSec === sec
                                 ? 'bg-stone-900 text-white'
                                 : 'bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:cursor-not-allowed disabled:opacity-50'
                             }`}
@@ -2012,8 +2135,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
                     <div className="rounded-2xl border border-stone-100 bg-stone-50 p-3 text-xs leading-relaxed text-stone-600">
                       <strong className="text-stone-900">計分規則：</strong>
-                      答對獲得 <strong>500</strong> 基本分＋最多 <strong>500</strong>{' '}
-                      速度加分（越快作答分數越高，最高 <strong>1,000</strong> 分/題）。
+                      答對獲得 <strong>200</strong> 基本分＋最多 <strong>600</strong>{' '}
+                      速度加分（前段差距更大）＋前 4 名搶答加分{' '}
+                      <strong>+200 / +120 / +60 / +25</strong>（最高{' '}
+                      <strong>1,000</strong> 分/題）。
                     </div>
                   </div>
                 )}
@@ -2021,13 +2146,47 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
               {/* Modal Footer */}
               <div className="border-t border-stone-100 bg-stone-50/80 px-5 py-3.5">
-                <button
-                  type="button"
-                  onClick={handleCloseArcade}
-                  className="w-full rounded-2xl bg-stone-900 px-4 py-2.5 text-sm font-black text-white transition hover:bg-stone-800 active:scale-[0.99]"
-                >
-                  {isHost ? '完成設定' : '關閉'}
-                </button>
+                {isHost ? (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={savingSettings}
+                      onClick={handleCloseArcade}
+                      className="cursor-pointer rounded-2xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-extrabold text-stone-700 transition hover:bg-stone-50 disabled:opacity-50"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingSettings || loadingPlaylistId !== null}
+                      onClick={() => void handleApplyArcadeSettings()}
+                      className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-4 py-2.5 text-sm font-black text-white transition active:scale-[0.99] disabled:opacity-60 ${
+                        hasDraftChanges
+                          ? 'bg-gradient-to-r from-rose-500 to-amber-500 shadow-md shadow-rose-200 hover:brightness-105'
+                          : 'bg-stone-900 hover:bg-stone-800'
+                      }`}
+                    >
+                      {savingSettings ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          套用中...
+                        </>
+                      ) : hasDraftChanges ? (
+                        '確認套用設定'
+                      ) : (
+                        '關閉'
+                      )}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleCloseArcade}
+                    className="w-full cursor-pointer rounded-2xl bg-stone-900 px-4 py-2.5 text-sm font-black text-white transition hover:bg-stone-800 active:scale-[0.99]"
+                  >
+                    關閉
+                  </button>
+                )}
               </div>
             </motion.div>
           </motion.div>
@@ -2037,10 +2196,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       {isMusicQuiz && (
         <PlaylistEditorModal
           open={playlistModalOpen}
-          playlistName={musicSettings.playlistName}
-          tracks={activeMusicTracks}
+          playlistName={modalMusicSettings.playlistName}
+          tracks={modalMusicTracks}
           onClose={() => setPlaylistModalOpen(false)}
-          onSave={(tracks) => void handleSaveCustomPlaylist(tracks)}
+          onSave={(tracks) => handleSaveCustomPlaylist(tracks)}
         />
       )}
       <WardrobeModal
