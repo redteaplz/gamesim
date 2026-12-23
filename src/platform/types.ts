@@ -133,6 +133,7 @@ export interface RoomAdapter {
     code: string,
     onUpdate: (room: RoomData | null) => void
   ): () => void;
+  subscribeConnection?(onChange: (connected: boolean) => void): () => void;
   patchRoom(code: string, updates: Record<string, unknown>): Promise<void>;
   updateMeta(code: string, patch: Partial<RoomMeta>): Promise<void>;
   updateSettings(code: string, settings: Record<string, unknown>): Promise<void>;

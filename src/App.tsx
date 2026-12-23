@@ -66,8 +66,38 @@ export function App() {
   const [applyPwaUpdate, setApplyPwaUpdate] = useState<(() => void) | null>(
     null
   );
+  const [showReconnecting, setShowReconnecting] = useState(false);
+  const hasConnectedOnceRef = useRef(false);
+  const reconnectTimerRef = useRef<number | null>(null);
   const prevRoomRef = useRef<RoomData | null>(null);
   const voluntaryLeaveRef = useRef(false);
+
+  // Monitor real Firebase connection status (ignore initial connect; debounce brief drops by 1s)
+  useEffect(() => {
+    if (adapter.mode !== 'firebase' || !adapter.subscribeConnection) return;
+    const unsub = adapter.subscribeConnection((connected) => {
+      if (connected) {
+        hasConnectedOnceRef.current = true;
+        if (reconnectTimerRef.current !== null) {
+          window.clearTimeout(reconnectTimerRef.current);
+          reconnectTimerRef.current = null;
+        }
+        setShowReconnecting(false);
+      } else if (hasConnectedOnceRef.current && reconnectTimerRef.current === null) {
+        reconnectTimerRef.current = window.setTimeout(() => {
+          reconnectTimerRef.current = null;
+          setShowReconnecting(true);
+        }, 1000);
+      }
+    });
+    return () => {
+      unsub();
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+    };
+  }, [adapter]);
 
   // Register PWA Service Worker (production only) and listen for updates
   useEffect(() => {
@@ -313,24 +343,38 @@ export function App() {
 
         {/* Simple read-only connection status + version indicator */}
         <div
-          className={`inline-flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold shadow-sm ring-1 backdrop-blur ${
+          className={`inline-flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold shadow-sm ring-1 backdrop-blur transition-colors ${
             adapter.mode === 'firebase'
-              ? 'bg-emerald-50/90 text-emerald-800 ring-emerald-200'
+              ? showReconnecting
+                ? 'bg-amber-50/95 text-amber-800 ring-amber-300'
+                : 'bg-emerald-50/90 text-emerald-800 ring-emerald-200'
               : 'bg-amber-50/90 text-amber-800 ring-amber-200'
           }`}
         >
           <span
             className={`h-2 w-2 rounded-full ${
-              adapter.mode === 'firebase' ? 'bg-emerald-500' : 'bg-amber-500'
+              adapter.mode === 'firebase'
+                ? showReconnecting
+                  ? 'animate-ping bg-amber-500'
+                  : 'bg-emerald-500'
+                : 'bg-amber-500'
             }`}
           />
           {adapter.mode === 'firebase' ? (
-            <Database className="h-3.5 w-3.5" />
+            showReconnecting ? (
+              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Database className="h-3.5 w-3.5" />
+            )
           ) : (
             <Laptop className="h-3.5 w-3.5" />
           )}
           <span>
-            {adapter.mode === 'firebase' ? 'Firebase 已連線' : '本機模式'}
+            {adapter.mode === 'firebase'
+              ? showReconnecting
+                ? '重連中...'
+                : 'Firebase 已連線'
+              : '本機模式'}
           </span>
           <span className="ml-0.5 rounded-md bg-black/5 px-1.5 py-0.5 font-mono text-[10px] font-bold opacity-80">
             {APP_VERSION}

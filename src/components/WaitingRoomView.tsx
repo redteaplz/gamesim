@@ -1462,6 +1462,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             onAddBot={() => void handleAddBot()}
             onMovePose={handleMovePose}
             onChairClick={handleChairClick}
+            getNow={() => adapter.getServerNow()}
             wardrobeLockOwner={wardrobeLockOwner}
             onWardrobeClick={(prop) => void handleWardrobeClick(prop)}
             onArcadeClick={handleArcadeClick}

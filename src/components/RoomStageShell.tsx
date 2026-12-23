@@ -416,6 +416,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           onAddBot={stageCallbacks.onAddBot}
           onMovePose={stageCallbacks.onMovePose}
           onChairClick={stageCallbacks.onChairClick}
+          getNow={() => adapter.getServerNow()}
           wardrobeLockOwner={isWaiting ? (waitingState?.wardrobeLockOwner ?? null) : null}
           onWardrobeClick={stageCallbacks.onWardrobeClick}
           onArcadeClick={stageCallbacks.onArcadeClick}

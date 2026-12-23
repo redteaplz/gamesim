@@ -51,6 +51,8 @@ interface LobbyRoomStageProps {
   onMovePose?: (pose: PlayerLobbyPose) => void;
   /** Called when local player clicks a chair (non-host sitting marks ready; clicking own chair stands up) */
   onChairClick?: (chair: ChairDef) => void;
+  /** Optional server-aligned clock function for pose timestamps and animation catch-up */
+  getNow?: () => number;
   /** Player currently locking the wardrobe (if any) */
   wardrobeLockOwner?: PlayerState | null;
   /** Called when local player clicks the wardrobe prop */
@@ -167,6 +169,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   onAddBot,
   onMovePose,
   onChairClick,
+  getNow,
   wardrobeLockOwner = null,
   onWardrobeClick,
   onArcadeClick,
@@ -205,6 +208,20 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const stageRef = useRef<HTMLDivElement>(null);
   const seenPlayerIdsRef = useRef<Set<string>>(new Set());
   const lastMoveSentAtRef = useRef<number>(0);
+  const pendingPoseTimerRef = useRef<number | null>(null);
+  const pendingPoseRef = useRef<PlayerLobbyPose | null>(null);
+  const getNowRef = useRef<() => number>(getNow ?? Date.now);
+  const livePoseStateRef = useRef<{
+    isWaiting: boolean;
+    hostStarting: boolean;
+    isCurrentDead: boolean;
+    onMovePose?: (pose: PlayerLobbyPose) => void;
+  }>({
+    isWaiting,
+    hostStarting,
+    isCurrentDead: false,
+    onMovePose,
+  });
   const playedDrinkPoseRef = useRef<Map<string, number>>(new Map());
   const playedEffectPoseRef = useRef<Map<string, number>>(new Map());
   const seenKickIdsRef = useRef<Set<string>>(
@@ -414,10 +431,17 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         const movedDist = distance2D(existing.x, existing.y, targetX, targetY);
         if (movedDist > 0.5 || poseTs !== existing.lastPoseTs) {
           const speed = p.id === hostId && hostStarting ? 42 : 28;
-          const dur =
+          const rawDur =
             movedDist > 0.5
               ? Math.min(1.8, Math.max(0.32, movedDist / speed))
               : 0.2;
+          let dur = rawDur;
+          if (movedDist > 0.5 && poseTs > 0 && p.id !== currentUserId) {
+            const elapsedMs = getNowRef.current() - poseTs;
+            if (elapsedMs > 0 && elapsedMs <= 2000) {
+              dur = Math.max(0.12, rawDur - elapsedMs / 1000);
+            }
+          }
           const nextArrivesAt = now + dur * 1000;
           const triggeredCoffee =
             p.pos?.pr === 'coffee' && poseTs !== existing.lastPoseTs;
@@ -722,12 +746,75 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const allReadyDone =
     resolvedTotalReady > 0 && resolvedReadyCount >= resolvedTotalReady;
 
+  const cancelPendingPose = () => {
+    if (pendingPoseTimerRef.current !== null) {
+      window.clearTimeout(pendingPoseTimerRef.current);
+      pendingPoseTimerRef.current = null;
+    }
+    pendingPoseRef.current = null;
+  };
+
+  useEffect(() => {
+    getNowRef.current = getNow ?? Date.now;
+    livePoseStateRef.current = {
+      isWaiting,
+      hostStarting,
+      isCurrentDead,
+      onMovePose,
+    };
+    if (!isWaiting || hostStarting || isCurrentDead) {
+      if (pendingPoseTimerRef.current !== null) {
+        window.clearTimeout(pendingPoseTimerRef.current);
+        pendingPoseTimerRef.current = null;
+      }
+      pendingPoseRef.current = null;
+    }
+  }, [getNow, isWaiting, hostStarting, isCurrentDead, onMovePose]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingPoseTimerRef.current !== null) {
+        window.clearTimeout(pendingPoseTimerRef.current);
+        pendingPoseTimerRef.current = null;
+      }
+      pendingPoseRef.current = null;
+    };
+  }, []);
+
   const emitThrottledPose = (pose: PlayerLobbyPose) => {
     if (!onMovePose) return;
-    const now = Date.now();
-    if (now - lastMoveSentAtRef.current < 280) return;
-    lastMoveSentAtRef.current = now;
-    onMovePose(pose);
+    const nowLocal = Date.now();
+    const elapsed = nowLocal - lastMoveSentAtRef.current;
+    if (elapsed >= 280) {
+      cancelPendingPose();
+      lastMoveSentAtRef.current = nowLocal;
+      onMovePose(pose);
+      return;
+    }
+    pendingPoseRef.current = pose;
+    if (pendingPoseTimerRef.current !== null) {
+      window.clearTimeout(pendingPoseTimerRef.current);
+    }
+    pendingPoseTimerRef.current = window.setTimeout(() => {
+      pendingPoseTimerRef.current = null;
+      const queued = pendingPoseRef.current;
+      pendingPoseRef.current = null;
+      const live = livePoseStateRef.current;
+      if (
+        !queued ||
+        !live.isWaiting ||
+        live.hostStarting ||
+        live.isCurrentDead ||
+        !live.onMovePose
+      ) {
+        return;
+      }
+      lastMoveSentAtRef.current = Date.now();
+      live.onMovePose({
+        ...queued,
+        t: getNowRef.current(),
+      });
+    }, 280 - elapsed);
   };
 
   const moveSelfToFloor = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -737,9 +824,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     const rawX = ((e.clientX - rect.left) / rect.width) * 100;
     const rawY = ((e.clientY - rect.top) / rect.height) * 100;
     const target = pushOutsideObstacles(rawX, rawY);
-    const now = Date.now();
+    const localNow = Date.now();
+    const serverNow = getNowRef.current();
 
-    setClickPing({ x: target.x, y: target.y, key: now });
+    setClickPing({ x: target.x, y: target.y, key: localNow });
     const pose: PlayerLobbyPose = {
       x: target.x,
       y: target.y,
@@ -747,11 +835,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       pr: null,
       em: null,
       ef: null,
-      t: now,
+      t: serverNow,
     };
     // Bypass walk throttle when standing up from a chair so ready cancellation is instant
     if (isCurrentSeated || isCurrentReadyNonHost) {
-      lastMoveSentAtRef.current = now;
+      cancelPendingPose();
+      lastMoveSentAtRef.current = localNow;
       onMovePose(pose);
       return;
     }
@@ -761,6 +850,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const sitSelfOnChair = (chair: ChairDef, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!isWaiting || hostStarting || isCurrentDead) return;
+    cancelPendingPose();
     const isMyChair = currentPlayer?.pos?.c === chair.id;
     if (occupiedChairIds.has(chair.id) && !isMyChair) return;
     if (onChairClick) {
@@ -769,8 +859,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     }
     if (!onMovePose || isMyChair) return;
     sfx.click();
-    const now = Date.now();
-    lastMoveSentAtRef.current = now;
+    const localNow = Date.now();
+    lastMoveSentAtRef.current = localNow;
     onMovePose({
       x: chair.x,
       y: Math.round((chair.y - 1.5) * 10) / 10,
@@ -778,13 +868,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       pr: null,
       em: null,
       ef: null,
-      t: now,
+      t: getNowRef.current(),
     });
   };
 
   const interactSelfWithProp = (prop: RoomPropDef, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!isWaiting || hostStarting) return;
+    cancelPendingPose();
     if (prop.id === 'arcade') {
       onArcadeClick?.(prop);
       return;
@@ -815,7 +906,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     } else {
       sfx.click();
     }
-    const now = Date.now();
+    const localNow = Date.now();
     const targetSpot =
       prop.id === 'coffee' || prop.id === 'jukebox'
         ? pickPropInteractSpot(prop, sortedPlayers, currentUserId)
@@ -827,10 +918,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       pr: prop.id,
       em,
       ef,
-      t: now,
+      t: getNowRef.current(),
     };
     if (isCurrentSeated || isCurrentReadyNonHost || prop.id === 'coffee') {
-      lastMoveSentAtRef.current = now;
+      lastMoveSentAtRef.current = localNow;
       onMovePose(pose);
       return;
     }
