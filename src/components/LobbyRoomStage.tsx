@@ -2238,6 +2238,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             let droppedAtKey = 0;
             let activeProp: RoomPropId | null = null;
             let facing: 'left' | 'right' = 'right';
+            let seatedChair: ChairDef | null = null;
             let bubbleText: string | undefined;
             let isChatBubble = false;
             let chatBubbleKey = '';
@@ -2245,11 +2246,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             if (isPlayingStage) {
               const seatId = playingSeatMap.get(player.id) ?? 0;
               const chair = chairs[seatId % chairs.length];
+              seatedChair = chair;
               posX = chair.x;
               posY = chair.y - 2;
               moveDur = 0.55;
               isSitting = true;
-              facing = chair.x < 50 ? 'right' : 'left';
+              facing = chair.x <= 50 ? 'right' : 'left';
             } else {
               const vis = visuals[player.id];
               if (!vis) return null;
@@ -2271,6 +2273,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               const propId = player.pos?.pr || null;
 
               isSitting = arrived && hasChair;
+              if (isSitting && typeof player.pos?.c === 'number') {
+                seatedChair =
+                  chairs.find((c) => c.id === player.pos?.c) ??
+                  chairs[player.pos.c] ??
+                  null;
+              }
               isInteracting = arrived && Boolean(propId);
               activeProp = isInteracting ? propId : null;
 
@@ -2365,6 +2373,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
             const z = 40 + Math.round(posY) + (isGiant ? 20 : 0);
             const compactBody = maxPlayers > 12;
+
+            let seatedLookDir: { x: number; y: number } | null = null;
+            if (isSitting && !isDead && seatedChair) {
+              const dx = (50 - seatedChair.x) * stageSize.w;
+              const dy = (54.5 - seatedChair.y) * stageSize.h;
+              const len = Math.hypot(dx, dy) || 1;
+              seatedLookDir = { x: dx / len, y: dy / len };
+              facing = seatedChair.x <= 50 ? 'right' : 'left';
+            }
 
             return (
               <motion.div
@@ -2847,7 +2864,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         isDead
                           ? { scaleX: 1.32, scaleY: 0.58, rotate: -14 }
                           : isWaiting && isSitting
-                            ? { y: -12, scaleX: 0.88, scaleY: 1.14, rotate: 0 }
+                            ? { x: 0, y: -12, scaleX: 0.88, scaleY: 1.14, rotate: 0 }
                             : stageMode === 'question' && hasAnswered
                               ? { scale: 1.2, y: -8 }
                               : { scale: 1 }
@@ -2858,11 +2875,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                               scaleX: [1.32, 0.94, 1.06, 1],
                               scaleY: [0.58, 1.08, 0.96, 1],
                               rotate: [-14, 6, -3, 0],
+                              x: 0,
                               y: 0,
                             }
                           : isCorrectReveal
                             ? {
                                 scale: [1, 1.12, 1],
+                                x: 0,
                                 y: [0, -13, 0, -7, 0],
                                 rotate: [0, -6, 6, 0],
                               }
@@ -2874,9 +2893,24 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                                 }
                               : isWaiting && isSitting
                                 ? {
-                                    y: [-12, 2.5, -2.5, 0],
-                                    scaleX: [0.88, 1.2, 0.94, 1],
-                                    scaleY: [1.14, 0.76, 1.08, 1],
+                                    x: seatedLookDir
+                                      ? [
+                                          0,
+                                          -seatedLookDir.x * 1,
+                                          -seatedLookDir.x * 3,
+                                          -seatedLookDir.x * 1.4,
+                                        ]
+                                      : 0,
+                                    y: seatedLookDir
+                                      ? [
+                                          -10,
+                                          2,
+                                          -seatedLookDir.y * 2.4,
+                                          -seatedLookDir.y * 1.1,
+                                        ]
+                                      : [-12, 2.5, -2.5, 0],
+                                    scaleX: [0.88, 1.18, 0.95, 1],
+                                    scaleY: [1.14, 0.78, 1.06, 1],
                                     rotate: 0,
                                   }
                                 : isDrinking
@@ -2885,26 +2919,28 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                                         facing === 'left'
                                           ? [0, 9, 11, 2, 9, 11, 0]
                                           : [0, -9, -11, -2, -9, -11, 0],
+                                      x: 0,
                                       y: [0, -2.5, -3, 0, -2.5, -3, 0],
                                       scaleX: [1, 0.97, 0.96, 1, 0.97, 0.96, 1],
                                       scaleY: [1, 1.04, 1.05, 1, 1.04, 1.05, 1],
                                     }
                                   : isDancing
                                     ? {
+                                        x: 0,
                                         y: [0, -9, -1, -7, 0],
                                         rotate: [-14, 14, -12, 12, -14],
                                         scaleX: [1, 1.09, 0.93, 1.07, 1],
                                         scaleY: [1, 0.92, 1.08, 0.94, 1],
                                       }
                                     : isInteracting && activeProp === 'arcade'
-                                      ? { rotate: [-4, 4, -4], y: [0, -3, 0] }
+                                      ? { rotate: [-4, 4, -4], x: 0, y: [0, -3, 0] }
                                       : isInteracting
-                                        ? { y: [0, -2.5, 0], rotate: [0, -3, 0] }
+                                        ? { x: 0, y: [0, -2.5, 0], rotate: [0, -3, 0] }
                                         : isWalking
-                                          ? { rotate: [-5, 5, -5], y: [0, -3, 0] }
+                                          ? { rotate: [-5, 5, -5], x: 0, y: [0, -3, 0] }
                                           : isSitting
-                                            ? { rotate: 0, y: [0, -1, 0] }
-                                            : { rotate: 0, y: [0, -1.5, 0] }
+                                            ? { rotate: 0, x: 0, y: [0, -1, 0] }
+                                            : { rotate: 0, x: 0, y: [0, -1.5, 0] }
                       }
                       transition={
                         isDead
@@ -2956,6 +2992,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         hat={player.hat}
                         seed={player.id}
                         facing={facing}
+                        lookDir={seatedLookDir}
                         sitting={isSitting}
                         compact={compactBody}
                         dancing={isDancing}

@@ -435,6 +435,8 @@ interface CrewmateBodyProps {
   hat?: string | null;
   seed: string;
   facing?: 'left' | 'right';
+  /** Optional unit vector in screen coords pointing toward target (e.g. table center when seated) */
+  lookDir?: { x: number; y: number } | null;
   sitting?: boolean;
   compact?: boolean;
   dancing?: boolean;
@@ -451,6 +453,7 @@ export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
   hat,
   seed,
   facing = 'right',
+  lookDir = null,
   sitting = false,
   compact = false,
   dancing = false,
@@ -565,6 +568,30 @@ export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
       : 'top-2.5 h-5 w-2.5 rounded-md border sm:top-3 sm:h-6';
 
   const hatScale = isPreview ? 1.85 : compact ? 0.85 : 1;
+  const activeLook = sitting && !isPreview ? lookDir : null;
+  const isFacingAway = Boolean(activeLook && activeLook.y < -0.58);
+  const visorOffsetX = activeLook
+    ? activeLook.x * (compact ? 3.8 : 5.2)
+    : facing === 'right'
+      ? isPreview
+        ? 5
+        : 2.5
+      : isPreview
+        ? -5
+        : -2.5;
+  const visorOffsetY = activeLook ? activeLook.y * (compact ? 2.4 : 3.4) : 0;
+  const backpackTranslateX = activeLook
+    ? -activeLook.x * (compact ? 14 : 17)
+    : undefined;
+  const backpackTranslateY = activeLook
+    ? -activeLook.y * (compact ? 4 : 5.5) + 1
+    : sitting
+      ? 1
+      : 0;
+  const backFacingPackShiftX = activeLook
+    ? -activeLook.x * (compact ? 4.5 : 6)
+    : 0;
+  const showSideBackpack = !activeLook || Math.abs(activeLook.x) > 0.35;
 
   return (
     <div
@@ -575,16 +602,49 @@ export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
       {/* Headwear perched on top */}
       <CrewmateHat hat={hat} scale={hatScale} />
 
-      {/* Backpack */}
-      <div
-        className={`absolute border-stone-900/75 transition-transform duration-200 ${backpackClass}`}
-        style={{
-          backgroundColor: suit.shade,
-          left: facing === 'right' ? (isPreview ? '-9px' : '-4px') : 'auto',
-          right: facing === 'left' ? (isPreview ? '-9px' : '-4px') : 'auto',
-          transform: sitting ? 'translateY(1px) scaleY(0.88)' : undefined,
-        }}
-      />
+      {/* Backpack (sits opposite lookDir against the chair backrest; comes forward on bottom seats facing away) */}
+      {isFacingAway ? (
+        <div
+          className={`pointer-events-none absolute z-20 rounded-md border-[1.5px] border-stone-900/80 shadow-xs transition-transform duration-200 ${
+            compact ? 'top-2.5 h-4 w-5' : 'top-3.5 h-5 w-6'
+          }`}
+          style={{
+            backgroundColor: suit.shade,
+            left: '50%',
+            transform: `translateX(calc(-50% + ${backFacingPackShiftX}px))`,
+          }}
+        >
+          <span className="absolute inset-x-1 top-1 h-0.5 rounded-full bg-white/25" />
+        </div>
+      ) : (
+        showSideBackpack && (
+          <div
+            className={`absolute border-stone-900/75 transition-transform duration-200 ${backpackClass}`}
+            style={{
+              backgroundColor: suit.shade,
+              left: activeLook
+                ? '50%'
+                : facing === 'right'
+                  ? isPreview
+                    ? '-9px'
+                    : '-4px'
+                  : 'auto',
+              right: activeLook
+                ? 'auto'
+                : facing === 'left'
+                  ? isPreview
+                    ? '-9px'
+                    : '-4px'
+                  : 'auto',
+              transform: activeLook
+                ? `translate(calc(-50% + ${backpackTranslateX}px), ${backpackTranslateY}px) scaleY(0.88)`
+                : sitting
+                  ? 'translateY(1px) scaleY(0.88)'
+                  : undefined,
+            }}
+          />
+        )
+      )}
 
       {/* Main Bean Torso (wider & nestled lower when seated, upright when standing) */}
       <div
@@ -595,30 +655,25 @@ export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
           transform: sitting ? 'scaleX(1.08) scaleY(0.86)' : 'scale(1)',
         }}
       >
-        {/* Classic Glossy Sky-Blue Glass Visor */}
-        <div
-          className={`relative overflow-hidden border-stone-900/75 bg-gradient-to-b from-sky-200 via-cyan-300 to-sky-500 shadow-inner ${visorClass}`}
-          style={{
-            transform:
-              facing === 'right'
-                ? isPreview
-                  ? 'translateX(5px)'
-                  : 'translateX(2.5px)'
-                : isPreview
-                  ? 'translateX(-5px)'
-                  : 'translateX(-2.5px)',
-          }}
-        >
-          {/* Specular Reflection Highlight */}
-          <span
-            className={`absolute left-1 top-0.5 rounded-full bg-white/85 ${
-              isPreview ? 'h-2 w-5' : 'h-1 w-2.5 sm:h-1.5 sm:w-3'
-            }`}
-          />
-        </div>
+        {/* Classic Glossy Sky-Blue Glass Visor (hidden on pure back-facing seats) */}
+        {!isFacingAway && (
+          <div
+            className={`relative overflow-hidden border-stone-900/75 bg-gradient-to-b from-sky-200 via-cyan-300 to-sky-500 shadow-inner transition-transform duration-200 ${visorClass}`}
+            style={{
+              transform: `translate(${visorOffsetX}px, ${visorOffsetY}px)`,
+            }}
+          >
+            {/* Specular Reflection Highlight */}
+            <span
+              className={`absolute left-1 top-0.5 rounded-full bg-white/85 ${
+                isPreview ? 'h-2 w-5' : 'h-1 w-2.5 sm:h-1.5 sm:w-3'
+              }`}
+            />
+          </div>
+        )}
 
         {/* Crisp lap/hip crease curve showing seated posture on chair cushion */}
-        {sitting && (
+        {sitting && !isFacingAway && (
           <span
             className={`pointer-events-none absolute inset-x-1 bottom-0.5 rounded-full border-b-2 border-stone-900/25 ${
               isPreview ? 'h-2.5' : 'h-1.5'
@@ -714,28 +769,37 @@ export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
 
       {/* Legs: clearly distinct forward-tucked seated knees vs tall upright standing legs */}
       {sitting ? (
-        <div
-          className={`relative z-10 flex items-center ${
-            isPreview ? '-mt-2.5 gap-3.5' : '-mt-1.5 gap-2'
-          }`}
-        >
-          <span
-            className={`relative flex items-center justify-center rounded-full border-[1.5px] border-stone-900/85 shadow-xs ${
-              isPreview ? 'h-4.5 w-6' : compact ? 'h-2 w-3' : 'h-2.5 w-3.5'
+        isFacingAway ? (
+          <div className={isPreview ? 'h-2' : 'h-1'} />
+        ) : (
+          <div
+            className={`relative z-10 flex items-center transition-transform duration-200 ${
+              isPreview ? '-mt-2.5 gap-3.5' : '-mt-1.5 gap-2'
             }`}
-            style={{ backgroundColor: suit.body }}
+            style={{
+              transform: activeLook
+                ? `translate(${activeLook.x * (compact ? 2.5 : 3.5)}px, ${activeLook.y * (compact ? 1.4 : 2)}px)`
+                : undefined,
+            }}
           >
-            <span className="h-[40%] w-[45%] rounded-full bg-white/30" />
-          </span>
-          <span
-            className={`relative flex items-center justify-center rounded-full border-[1.5px] border-stone-900/85 shadow-xs ${
-              isPreview ? 'h-4.5 w-6' : compact ? 'h-2 w-3' : 'h-2.5 w-3.5'
-            }`}
-            style={{ backgroundColor: suit.body }}
-          >
-            <span className="h-[40%] w-[45%] rounded-full bg-white/30" />
-          </span>
-        </div>
+            <span
+              className={`relative flex items-center justify-center rounded-full border-[1.5px] border-stone-900/85 shadow-xs ${
+                isPreview ? 'h-4.5 w-6' : compact ? 'h-2 w-3' : 'h-2.5 w-3.5'
+              }`}
+              style={{ backgroundColor: suit.body }}
+            >
+              <span className="h-[40%] w-[45%] rounded-full bg-white/30" />
+            </span>
+            <span
+              className={`relative flex items-center justify-center rounded-full border-[1.5px] border-stone-900/85 shadow-xs ${
+                isPreview ? 'h-4.5 w-6' : compact ? 'h-2 w-3' : 'h-2.5 w-3.5'
+              }`}
+              style={{ backgroundColor: suit.body }}
+            >
+              <span className="h-[40%] w-[45%] rounded-full bg-white/30" />
+            </span>
+          </div>
+        )
       ) : dancing ? (
         <div className={`-mt-0.5 flex ${isPreview ? 'gap-3.5' : 'gap-2'}`}>
           <motion.span
