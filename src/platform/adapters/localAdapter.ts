@@ -204,12 +204,20 @@ export class LocalRoomAdapter implements RoomAdapter {
       throw new Error(`找不到房間「${upper}」，請確認房號是否正確`);
     }
     const user = await this.ensureUser(profile);
-    const existing = room.players[user.id];
+    const rawExisting = room.players[user.id];
+    const existing =
+      rawExisting && typeof rawExisting.id === 'string' && rawExisting.id
+        ? rawExisting
+        : undefined;
     if (!existing && room.meta.status === 'playing') {
       throw new Error(`房間「${upper}」遊戲正在進行中，請等待本局結束後再加入`);
     }
     const limit = room.meta.maxPlayers || 8;
-    if (!existing && Object.keys(room.players || {}).length >= limit) {
+    if (
+      !existing &&
+      Object.values(room.players || {}).filter((p) => Boolean(p?.id)).length >=
+        limit
+    ) {
       throw new Error(`房間「${upper}」人數已滿（上限 ${limit} 人）`);
     }
     const now = this.getServerNow();

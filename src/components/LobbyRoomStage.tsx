@@ -2910,7 +2910,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
         {/* Among Us Style Kick Animation Overlay: Host pulls blaster -> fires beam -> target turns into drumstick corpse (3s) -> vanishes */}
         <AnimatePresence>
-          {isWaiting && activeKick && (() => {
+          {isWaiting &&
+            activeKick &&
+            !sortedPlayers.some((p) => p.id === activeKick.event.targetId) &&
+            (() => {
             const ev = activeKick.event;
             const hostVis = visuals[ev.byId];
             const hx = hostVis ? hostVis.x : ev.hostX;
