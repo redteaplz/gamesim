@@ -34,6 +34,8 @@ export interface MusicQuizSettings {
   totalAvailable: number;
   trackIds: string[];
   autoRevealWhenAllSolved: boolean;
+  /** Automatically advance to next round 3 seconds after reveal (default true) */
+  autoNextRound?: boolean;
 }
 
 export type MusicPhase = 'picking' | 'question' | 'reveal' | 'podium';

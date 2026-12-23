@@ -29,6 +29,8 @@ export interface QuizSettings {
   /** Legacy fallback if an older room stored questions inline */
   questions?: QuizQuestion[];
   autoRevealWhenAllAnswered: boolean;
+  /** Automatically advance to next round 3 seconds after reveal (default true) */
+  autoNextRound?: boolean;
 }
 
 export type QuizPhase = 'question' | 'reveal' | 'podium';

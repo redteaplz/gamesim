@@ -229,6 +229,7 @@ export function App() {
           totalAvailable: initialTracks.length,
           trackIds: initialTracks.map((t) => t.id),
           autoRevealWhenAllSolved: true,
+          autoNextRound: true,
         };
 
         const created = await adapter.createRoom(
@@ -260,6 +261,7 @@ export function App() {
         timeLimitSec: 30,
         questionIds,
         autoRevealWhenAllAnswered: true,
+        autoNextRound: true,
       };
       const created = await adapter.createRoom(
         selectedGameId,

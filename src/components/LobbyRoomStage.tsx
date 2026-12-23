@@ -2987,22 +2987,36 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                                     x: seatedLookDir
                                       ? [
                                           0,
-                                          -seatedLookDir.x * 1,
-                                          -seatedLookDir.x * 3,
-                                          -seatedLookDir.x * 1.4,
+                                          0,
+                                          -seatedLookDir.x * 3.2,
+                                          -seatedLookDir.x * 2.2,
                                         ]
                                       : 0,
                                     y: seatedLookDir
                                       ? [
-                                          -10,
-                                          2,
-                                          -seatedLookDir.y * 2.4,
-                                          -seatedLookDir.y * 1.1,
+                                          -11,
+                                          2.5,
+                                          -seatedLookDir.y * 2.9,
+                                          -seatedLookDir.y * 2.0,
                                         ]
-                                      : [-12, 2.5, -2.5, 0],
-                                    scaleX: [0.88, 1.18, 0.95, 1],
-                                    scaleY: [1.14, 0.78, 1.06, 1],
-                                    rotate: 0,
+                                      : [-11, 2.5, -2.5, -1.5],
+                                    scaleX: [0.88, 1.18, 0.96, 1],
+                                    scaleY: seatedLookDir
+                                      ? [
+                                          1.14,
+                                          0.78,
+                                          (1 - seatedLookDir.y * 0.035) * 1.03,
+                                          1 - seatedLookDir.y * 0.035,
+                                        ]
+                                      : [1.14, 0.78, 1.05, 1],
+                                    rotate: seatedLookDir
+                                      ? [
+                                          0,
+                                          0,
+                                          -seatedLookDir.x * 10.5,
+                                          -seatedLookDir.x * 7.5,
+                                        ]
+                                      : 0,
                                   }
                                 : isDrinking
                                   ? {
@@ -3030,8 +3044,25 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                                         : isWalking
                                           ? { rotate: [-5, 5, -5], x: 0, y: [0, -3, 0] }
                                           : isSitting
-                                            ? { rotate: 0, x: 0, y: [0, -1, 0] }
-                                            : { rotate: 0, x: 0, y: [0, -1.5, 0] }
+                                            ? {
+                                                rotate: seatedLookDir
+                                                  ? -seatedLookDir.x * 7.5
+                                                  : 0,
+                                                x: seatedLookDir
+                                                  ? -seatedLookDir.x * 2.2
+                                                  : 0,
+                                                y: seatedLookDir
+                                                  ? [
+                                                      -seatedLookDir.y * 2.0,
+                                                      -seatedLookDir.y * 2.0 - 0.8,
+                                                      -seatedLookDir.y * 2.0,
+                                                    ]
+                                                  : [0, -1, 0],
+                                                scaleY: seatedLookDir
+                                                  ? 1 - seatedLookDir.y * 0.035
+                                                  : 1,
+                                              }
+                                            : { rotate: 0, x: 0, y: [0, -1.5, 0], scaleY: 1 }
                       }
                       transition={
                         isDead
@@ -3042,8 +3073,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                               ? { duration: 0.65, ease: 'easeInOut' }
                               : isWaiting && isSitting
                                 ? {
-                                    duration: 0.46,
-                                    times: [0, 0.42, 0.74, 1],
+                                    duration: 0.52,
+                                    times: [0, 0.36, 0.72, 1],
                                     ease: 'easeOut',
                                   }
                                 : isDrinking

@@ -148,6 +148,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   // --- Shared game timer & guess state ---
   const [now, setNow] = useState(() => adapter.getServerNow());
+  const [autoNextRemainSec, setAutoNextRemainSec] = useState<number>(3);
   const [guessInput, setGuessInput] = useState('');
   const [localNudge, setLocalNudge] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
@@ -178,9 +179,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   const mutedRef = useRef(false);
   const revealingRef = useRef(false);
   const skippingPickRef = useRef(false);
+  const autoNextFiredRoundRef = useRef<number | null>(null);
   const lastSoundPhaseRef = useRef('');
   const lastUrgentSecRef = useRef(-1);
   const lastGuessSentAtRef = useRef(0);
+  const autoNextRound = settings.autoNextRound ?? true;
 
   const solveBucket = gameState ? `r${gameState.roundIndex}` : '';
   const feedBucket = gameState ? `g${gameState.roundIndex}` : '';
@@ -298,12 +301,14 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   useEffect(() => {
     if (!onRemainingSecChange) return;
-    onRemainingSecChange(
-      gameState?.phase === 'question' || gameState?.phase === 'picking'
-        ? remainingSec
-        : undefined
-    );
-  }, [onRemainingSecChange, gameState?.phase, remainingSec]);
+    if (gameState?.phase === 'question' || gameState?.phase === 'picking') {
+      onRemainingSecChange(remainingSec);
+    } else if (gameState?.phase === 'reveal' && autoNextRound) {
+      onRemainingSecChange(Math.max(1, autoNextRemainSec));
+    } else {
+      onRemainingSecChange(undefined);
+    }
+  }, [onRemainingSecChange, gameState?.phase, remainingSec, autoNextRound, autoNextRemainSec]);
 
   // Reset per-round local state
   useEffect(() => {
@@ -1049,6 +1054,33 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     onRegisterNextAction(() => void handleNextRef.current());
     return () => onRegisterNextAction(null);
   }, [onRegisterNextAction]);
+
+  // 3-second automatic next round countdown during reveal (host triggers advance once)
+  useEffect(() => {
+    if (!gameState || gameState.phase !== 'reveal' || !autoNextRound) {
+      autoNextFiredRoundRef.current = null;
+      return;
+    }
+    const targetRound = gameState.roundIndex;
+    const deadline = Date.now() + 3000;
+    const id = window.setInterval(() => {
+      const remainMs = deadline - Date.now();
+      if (remainMs <= 0) {
+        window.clearInterval(id);
+        setAutoNextRemainSec(0);
+        if (isHost && autoNextFiredRoundRef.current !== targetRound) {
+          autoNextFiredRoundRef.current = targetRound;
+          void handleNextRef.current();
+        }
+      } else {
+        setAutoNextRemainSec(Math.ceil(remainMs / 1000));
+      }
+    }, 150);
+    return () => {
+      window.clearInterval(id);
+      setAutoNextRemainSec(3);
+    };
+  }, [gameState?.phase, gameState?.roundIndex, autoNextRound, isHost]);
 
   const handleReplay = async () => {
     if (!isHost) return;
@@ -2220,13 +2252,16 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                         : gameState.roundIndex + 1 >= gameState.totalRounds
                           ? '查看最終排名'
                           : '下一首歌'}
+                      {autoNextRound ? ` (${Math.max(1, autoNextRemainSec)}s)` : ''}
                       <ArrowRight className="h-4 w-4" />
                     </button>
                   ) : (
                     <span className="text-xs font-semibold text-stone-400">
-                      {hasTargetWinner
-                        ? '🏆 已有玩家達標！等待房主進入頒獎台...'
-                        : '等待房主切換下一輪...'}
+                      {autoNextRound
+                        ? `${Math.max(1, autoNextRemainSec)} 秒後自動切換...`
+                        : hasTargetWinner
+                          ? '🏆 已有玩家達標！等待房主進入頒獎台...'
+                          : '等待房主切換下一輪...'}
                     </span>
                   )}
                 </div>
