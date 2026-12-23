@@ -17,6 +17,11 @@ import {
 } from 'lucide-react';
 import { CrewmateBadge } from '../../components/CrewmateAvatar';
 import { LobbyRoomStage } from '../../components/LobbyRoomStage';
+import {
+  buildHistoryEntryFromRoom,
+  buildHistoryId,
+  buildHistoryPlayersMap,
+} from '../../platform/gameHistory';
 import { randomFloorSpot } from '../../platform/roomGeometry';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import { formatScore, formatSeconds, sfx } from '../../platform/utils';
@@ -384,6 +389,20 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
         'meta/status': 'finished',
         state: podiumState,
       });
+      if (room.meta.historyId && adapter.updateHistory) {
+        const endedAt = adapter.getServerNow();
+        const playersMap = buildHistoryPlayersMap(players);
+        void adapter
+          .updateHistory(room.meta.historyId, {
+            status: 'finished',
+            endedAt,
+            updatedAt: endedAt,
+            roundCountPlayed: gameState.roundIndex + 1,
+            playerCount: Object.keys(playersMap).length,
+            players: playersMap,
+          })
+          .catch(() => {});
+      }
       return;
     }
 
@@ -465,8 +484,11 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       lastCorrectIndex: null,
     };
 
+    const nowTs = adapter.getServerNow();
+    const nextHistoryId = buildHistoryId(room.meta.code, nowTs);
     const updates: Record<string, unknown> = {
       'meta/status': 'playing',
+      'meta/historyId': nextHistoryId,
       'meta/settings/bankId': bankId,
       'meta/settings/questionIds': orderedIds,
       actions: null,
@@ -481,6 +503,41 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     }
 
     await adapter.patchRoom(room.meta.code, updates);
+    if (adapter.recordHistory) {
+      const resetPlayers: Record<string, PlayerState> = {};
+      for (const p of players) {
+        resetPlayers[p.id] = {
+          ...p,
+          score: 0,
+          correctCount: 0,
+          streak: 0,
+          maxStreak: 0,
+          totalResponseMs: 0,
+        };
+      }
+      void adapter
+        .recordHistory(
+          buildHistoryEntryFromRoom(
+            {
+              ...room,
+              meta: {
+                ...room.meta,
+                historyId: nextHistoryId,
+                settings: { ...settings, bankId },
+              },
+              players: resetPlayers,
+            },
+            {
+              id: nextHistoryId,
+              status: 'playing',
+              createdAt: nowTs,
+              startedAt: nowTs,
+              updatedAt: nowTs,
+            }
+          )
+        )
+        .catch(() => {});
+    }
   };
 
   // Single atomic multi-path write to return to waiting room (clears seats so ready state matches chair UI!)
@@ -492,6 +549,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       actions: null,
       state: null,
       'meta/status': 'waiting',
+      'meta/historyId': null,
       [`players/${room.meta.hostId}/pos/em`]: null,
     };
     for (const p of players) {

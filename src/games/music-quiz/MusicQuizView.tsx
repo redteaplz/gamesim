@@ -28,6 +28,11 @@ import {
 } from 'lucide-react';
 import { CrewmateBadge } from '../../components/CrewmateAvatar';
 import { LobbyRoomStage } from '../../components/LobbyRoomStage';
+import {
+  buildHistoryEntryFromRoom,
+  buildHistoryId,
+  buildHistoryPlayersMap,
+} from '../../platform/gameHistory';
 import { randomFloorSpot } from '../../platform/roomGeometry';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import {
@@ -980,6 +985,20 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           'meta/status': 'finished',
           state: podiumState,
         });
+        if (room.meta.historyId && adapter.updateHistory) {
+          const endedAt = adapter.getServerNow();
+          const playersMap = buildHistoryPlayersMap(players);
+          void adapter
+            .updateHistory(room.meta.historyId, {
+              status: 'finished',
+              endedAt,
+              updatedAt: endedAt,
+              roundCountPlayed: gameState.roundIndex + 1,
+              playerCount: Object.keys(playersMap).length,
+              players: playersMap,
+            })
+            .catch(() => {});
+        }
         return;
       }
 
@@ -1023,6 +1042,20 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         'meta/status': 'finished',
         state: podiumState,
       });
+      if (room.meta.historyId && adapter.updateHistory) {
+        const endedAt = adapter.getServerNow();
+        const playersMap = buildHistoryPlayersMap(players);
+        void adapter
+          .updateHistory(room.meta.historyId, {
+            status: 'finished',
+            endedAt,
+            updatedAt: endedAt,
+            roundCountPlayed: gameState.roundIndex + 1,
+            playerCount: Object.keys(playersMap).length,
+            players: playersMap,
+          })
+          .catch(() => {});
+      }
       return;
     }
 
@@ -1084,6 +1117,38 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   const handleReplay = async () => {
     if (!isHost) return;
+    const recordReplayHistory = (nextHistoryId: string, nowTs: number) => {
+      if (!adapter.recordHistory) return;
+      const resetPlayers: Record<string, PlayerState> = {};
+      for (const p of players) {
+        resetPlayers[p.id] = {
+          ...p,
+          score: 0,
+          correctCount: 0,
+          streak: 0,
+          maxStreak: 0,
+          totalResponseMs: 0,
+        };
+      }
+      void adapter
+        .recordHistory(
+          buildHistoryEntryFromRoom(
+            {
+              ...room,
+              meta: { ...room.meta, historyId: nextHistoryId },
+              players: resetPlayers,
+            },
+            {
+              id: nextHistoryId,
+              status: 'playing',
+              createdAt: nowTs,
+              startedAt: nowTs,
+              updatedAt: nowTs,
+            }
+          )
+        )
+        .catch(() => {});
+    };
 
     if (isVersus) {
       if (players.length < 2) return;
@@ -1106,8 +1171,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         lastRoundResults: null,
       };
 
+      const nowTs = adapter.getServerNow();
+      const nextHistoryId = buildHistoryId(room.meta.code, nowTs);
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
+        'meta/historyId': nextHistoryId,
         actions: null,
         feed: null,
         state: startState,
@@ -1120,6 +1188,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         updates[`players/${p.id}/totalResponseMs`] = 0;
       }
       await adapter.patchRoom(room.meta.code, updates);
+      recordReplayHistory(nextHistoryId, nowTs);
       return;
     }
 
@@ -1144,8 +1213,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       lastRoundResults: null,
     };
 
+    const nowTs = adapter.getServerNow();
+    const nextHistoryId = buildHistoryId(room.meta.code, nowTs);
     const updates: Record<string, unknown> = {
       'meta/status': 'playing',
+      'meta/historyId': nextHistoryId,
       'meta/settings/trackIds': shuffledIds,
       actions: null,
       feed: null,
@@ -1158,8 +1230,8 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       updates[`players/${p.id}/maxStreak`] = 0;
       updates[`players/${p.id}/totalResponseMs`] = 0;
     }
-
     await adapter.patchRoom(room.meta.code, updates);
+    recordReplayHistory(nextHistoryId, nowTs);
   };
 
   const handleReturnToWaiting = async () => {
@@ -1170,6 +1242,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       feed: null,
       state: null,
       'meta/status': 'waiting',
+      'meta/historyId': null,
       [`players/${room.meta.hostId}/pos/em`]: null,
     };
     for (const p of players) {

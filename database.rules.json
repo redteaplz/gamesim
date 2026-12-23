@@ -88,6 +88,21 @@
         ".read": "auth != null",
         ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()"
       }
+    },
+    "gameHistory": {
+      ".indexOn": ["createdAt", "status", "gameId", "roomCode"],
+      ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'YOUR_ADMIN_EMAIL@gmail.com'",
+      "$historyId": {
+        ".write": "auth != null && ((auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'YOUR_ADMIN_EMAIL@gmail.com') || (!data.exists() && newData.child('hostId').val() === auth.uid) || (newData.exists() && data.exists() && (data.child('hostId').val() === auth.uid || root.child('rooms/' + data.child('roomCode').val() + '/meta/hostId').val() === auth.uid)))",
+        "hostId": {
+          ".validate": "!data.exists() || newData.val() === data.val()"
+        },
+        "players": {
+          "$uid": {
+            ".write": "auth != null && data.parent().parent().exists() && newData.exists() && (auth.uid === $uid || data.parent().parent().child('hostId').val() === auth.uid || root.child('rooms/' + data.parent().parent().child('roomCode').val() + '/meta/hostId').val() === auth.uid)"
+          }
+        }
+      }
     }
   }
 }

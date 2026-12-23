@@ -44,6 +44,12 @@ import type {
   QuizQuestion,
   QuizSettings,
 } from '../games/quick-quiz/types';
+import {
+  buildHistoryEntryFromRoom,
+  buildHistoryId,
+  buildHistoryPlayersMap,
+  sanitizeHistorySettings,
+} from '../platform/gameHistory';
 import { getGameMeta } from '../platform/gameRegistry';
 import {
   generateChairs,
@@ -913,6 +919,16 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           room.meta.code,
           draftMusicSettings as unknown as Record<string, unknown>
         );
+        if (room.meta.historyId && adapter.updateHistory) {
+          void adapter
+            .updateHistory(room.meta.historyId, {
+              settings: sanitizeHistorySettings(
+                draftMusicSettings as unknown as Record<string, unknown>
+              ),
+              updatedAt: adapter.getServerNow(),
+            })
+            .catch(() => {});
+        }
       } else if (!isMusicQuiz && draftQuizSettings) {
         const next: QuizSettings = { ...draftQuizSettings };
         delete next.questions;
@@ -920,6 +936,16 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           room.meta.code,
           next as unknown as Record<string, unknown>
         );
+        if (room.meta.historyId && adapter.updateHistory) {
+          void adapter
+            .updateHistory(room.meta.historyId, {
+              settings: sanitizeHistorySettings(
+                next as unknown as Record<string, unknown>
+              ),
+              updatedAt: adapter.getServerNow(),
+            })
+            .catch(() => {});
+        }
       }
       setArcadeOpen(false);
       resetArcadeDrafts();
@@ -1210,7 +1236,41 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           updates[`players/${p.id}/maxStreak`] = 0;
           updates[`players/${p.id}/totalResponseMs`] = 0;
         }
+        const startedAt = adapter.getServerNow();
+        const activeHistoryId =
+          room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
+        if (!room.meta.historyId) updates['meta/historyId'] = activeHistoryId;
         await adapter.patchRoom(room.meta.code, updates);
+        if (room.meta.historyId && adapter.updateHistory) {
+          const playersMap = buildHistoryPlayersMap(players);
+          void adapter
+            .updateHistory(activeHistoryId, {
+              status: 'playing',
+              startedAt,
+              updatedAt: startedAt,
+              playerCount: Object.keys(playersMap).length,
+              players: playersMap,
+              settings: sanitizeHistorySettings(
+                musicSettings as unknown as Record<string, unknown>
+              ),
+            })
+            .catch(() => {});
+        } else if (adapter.recordHistory) {
+          void adapter
+            .recordHistory(
+              buildHistoryEntryFromRoom(
+                { ...room, meta: { ...room.meta, historyId: activeHistoryId } },
+                {
+                  id: activeHistoryId,
+                  status: 'playing',
+                  createdAt: startedAt,
+                  startedAt,
+                  updatedAt: startedAt,
+                }
+              )
+            )
+            .catch(() => {});
+        }
         setHostStarting(false);
         return;
       }
@@ -1237,11 +1297,15 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         lastRoundResults: null,
       };
 
+      const startedAt = adapter.getServerNow();
+      const activeHistoryId =
+        room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
         'meta/wardrobeLock': null,
         'meta/kickEvent': null,
         'meta/settings/trackIds': shuffledIds,
+        ...(!room.meta.historyId ? { 'meta/historyId': activeHistoryId } : {}),
         actions: null,
         feed: null,
         state: startState,
@@ -1254,6 +1318,36 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         updates[`players/${p.id}/totalResponseMs`] = 0;
       }
       await adapter.patchRoom(room.meta.code, updates);
+      if (room.meta.historyId && adapter.updateHistory) {
+        const playersMap = buildHistoryPlayersMap(players);
+        void adapter
+          .updateHistory(activeHistoryId, {
+            status: 'playing',
+            startedAt,
+            updatedAt: startedAt,
+            playerCount: Object.keys(playersMap).length,
+            players: playersMap,
+            settings: sanitizeHistorySettings(
+              musicSettings as unknown as Record<string, unknown>
+            ),
+          })
+          .catch(() => {});
+      } else if (adapter.recordHistory) {
+        void adapter
+          .recordHistory(
+            buildHistoryEntryFromRoom(
+              { ...room, meta: { ...room.meta, historyId: activeHistoryId } },
+              {
+                id: activeHistoryId,
+                status: 'playing',
+                createdAt: startedAt,
+                startedAt,
+                updatedAt: startedAt,
+              }
+            )
+          )
+          .catch(() => {});
+      }
       setHostStarting(false);
       return;
     }
@@ -1282,12 +1376,16 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       lastCorrectIndex: null,
     };
 
+    const startedAt = adapter.getServerNow();
+    const activeHistoryId =
+      room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
     const updates: Record<string, unknown> = {
       'meta/status': 'playing',
       'meta/wardrobeLock': null,
       'meta/kickEvent': null,
       'meta/settings/bankId': safeBankId,
       'meta/settings/questionIds': orderedIds,
+      ...(!room.meta.historyId ? { 'meta/historyId': activeHistoryId } : {}),
       actions: null,
       state: startState,
     };
@@ -1300,6 +1398,44 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
 
     await adapter.patchRoom(room.meta.code, updates);
+    if (room.meta.historyId && adapter.updateHistory) {
+      const playersMap = buildHistoryPlayersMap(players);
+      void adapter
+        .updateHistory(activeHistoryId, {
+          status: 'playing',
+          startedAt,
+          updatedAt: startedAt,
+          playerCount: Object.keys(playersMap).length,
+          players: playersMap,
+          settings: sanitizeHistorySettings({
+            ...quizSettings,
+            bankId: safeBankId,
+          } as unknown as Record<string, unknown>),
+        })
+        .catch(() => {});
+    } else if (adapter.recordHistory) {
+      void adapter
+        .recordHistory(
+          buildHistoryEntryFromRoom(
+            {
+              ...room,
+              meta: {
+                ...room.meta,
+                historyId: activeHistoryId,
+                settings: { ...quizSettings, bankId: safeBankId },
+              },
+            },
+            {
+              id: activeHistoryId,
+              status: 'playing',
+              createdAt: startedAt,
+              startedAt,
+              updatedAt: startedAt,
+            }
+          )
+        )
+        .catch(() => {});
+    }
     setHostStarting(false);
   };
 

@@ -1,5 +1,12 @@
+import {
+  buildHistoryEntryFromRoom,
+  buildHistoryId,
+  toHistoryPlayer,
+} from '../gameHistory';
 import { randomFloorSpot } from '../roomGeometry';
 import type {
+  GameHistoryEntry,
+  GameHistoryPlayerRecord,
   PlayerProfile,
   PlayerState,
   RoomAdapter,
@@ -15,9 +22,37 @@ import {
 
 const ROOMS_PREFIX = 'partyhub_room_v1_';
 const QUIZZES_PREFIX = 'partyhub_quiz_v1_';
+const HISTORY_STORAGE_KEY = 'partyhub_history_v1';
 const USER_KEY = 'partyhub_local_user_id_v1';
 const CHANNEL_NAME = 'partyhub_realtime_v1';
 const WARDROBE_LOCK_TTL_MS = 45_000;
+
+export function loadLocalGameHistory(): GameHistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Record<string, GameHistoryEntry>;
+    if (!parsed || typeof parsed !== 'object') return [];
+    return Object.values(parsed)
+      .filter((e): e is GameHistoryEntry => Boolean(e && e.id && e.roomCode))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  } catch {
+    return [];
+  }
+}
+
+export function deleteLocalGameHistory(historyId: string): void {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, GameHistoryEntry>;
+    if (!parsed || typeof parsed !== 'object') return;
+    delete parsed[historyId];
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(parsed));
+  } catch {
+    // ignore
+  }
+}
 
 function applyPathPatch(root: Record<string, unknown>, path: string, value: unknown) {
   const parts = path.split('/').filter(Boolean);
@@ -175,6 +210,7 @@ export class LocalRoomAdapter implements RoomAdapter {
       totalResponseMs: 0,
     };
 
+    const historyId = buildHistoryId(code, now);
     const room: RoomData = {
       meta: {
         code,
@@ -183,6 +219,7 @@ export class LocalRoomAdapter implements RoomAdapter {
         maxPlayers: clampedMax,
         status: 'waiting',
         createdAt: now,
+        historyId,
         wardrobeLock: null,
         settings,
       },
@@ -194,6 +231,13 @@ export class LocalRoomAdapter implements RoomAdapter {
     };
 
     this.writeRoom(code, room);
+    void this.recordHistory(
+      buildHistoryEntryFromRoom(room, {
+        id: historyId,
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
     return room;
   }
 
@@ -259,6 +303,12 @@ export class LocalRoomAdapter implements RoomAdapter {
         };
 
     this.writeRoom(upper, room);
+    if (room.meta.historyId) {
+      void this.upsertHistoryPlayer(
+        room.meta.historyId,
+        toHistoryPlayer(room.players[user.id])
+      );
+    }
     return room;
   }
 
@@ -526,6 +576,60 @@ export class LocalRoomAdapter implements RoomAdapter {
     } catch {
       return null;
     }
+  }
+
+  private readAllHistory(): Record<string, GameHistoryEntry> {
+    try {
+      const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<string, GameHistoryEntry>;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private writeAllHistory(map: Record<string, GameHistoryEntry>): void {
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(map));
+    } catch {
+      // ignore quota
+    }
+  }
+
+  async recordHistory(entry: GameHistoryEntry): Promise<void> {
+    const map = this.readAllHistory();
+    map[entry.id] = entry;
+    this.writeAllHistory(map);
+  }
+
+  async updateHistory(
+    historyId: string,
+    patch: Record<string, unknown>
+  ): Promise<void> {
+    const map = this.readAllHistory();
+    const existing = map[historyId];
+    if (!existing) return;
+    const copy = JSON.parse(JSON.stringify(existing)) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(patch)) {
+      applyPathPatch(copy, k, v);
+    }
+    map[historyId] = copy as unknown as GameHistoryEntry;
+    this.writeAllHistory(map);
+  }
+
+  async upsertHistoryPlayer(
+    historyId: string,
+    player: GameHistoryPlayerRecord
+  ): Promise<void> {
+    const map = this.readAllHistory();
+    const existing = map[historyId];
+    if (!existing) return;
+    existing.players = existing.players || {};
+    existing.players[player.id] = player;
+    existing.playerCount = Object.keys(existing.players).length;
+    existing.updatedAt = Date.now();
+    this.writeAllHistory(map);
   }
 
   getServerNow(): number {
