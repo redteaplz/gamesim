@@ -165,7 +165,11 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     if (!room || !room.meta?.code) {
       throw new Error(`房間「${upper}」資料異常或已關閉`);
     }
-    const existing = room.players?.[user.id];
+    const rawExisting = room.players?.[user.id];
+    const existing =
+      rawExisting && typeof rawExisting.id === 'string' && rawExisting.id
+        ? rawExisting
+        : undefined;
     if (!existing && room.meta.status === 'playing') {
       throw new Error(`房間「${upper}」遊戲正在進行中，請等待本局結束後再加入`);
     }
@@ -191,6 +195,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
         : pickRandomUnusedColor(otherColors);
 
     const existingChairTaken =
+      Boolean(existing) &&
       room.meta.status === 'waiting' &&
       typeof existing?.pos?.c === 'number' &&
       existing.pos.c >= 0 &&
@@ -204,11 +209,24 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     const playerState: PlayerState = existing
       ? {
           ...existing,
+          id: user.id,
           name: user.name.slice(0, 20),
           color: assignedColor,
           hat: existing.hat ?? null,
+          score: typeof existing.score === 'number' ? existing.score : 0,
           online: true,
-          ...(existingChairTaken
+          ready: Boolean(existing.ready),
+          joinedAt: typeof existing.joinedAt === 'number' ? existing.joinedAt : now,
+          correctCount:
+            typeof existing.correctCount === 'number' ? existing.correctCount : 0,
+          streak: typeof existing.streak === 'number' ? existing.streak : 0,
+          maxStreak:
+            typeof existing.maxStreak === 'number' ? existing.maxStreak : 0,
+          totalResponseMs:
+            typeof existing.totalResponseMs === 'number'
+              ? existing.totalResponseMs
+              : 0,
+          ...(existingChairTaken || !existing.pos
             ? {
                 ...(room.meta.hostId !== user.id ? { ready: false } : {}),
                 pos: { x: spawn.x, y: spawn.y, c: null, pr: null, em: null, t: now },
@@ -459,7 +477,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     await onDisconnect(lockRef).cancel().catch(() => {});
     const snap = await get(lockRef);
     const current = snap.val() as WardrobeLock | null;
-    if (!current || current.playerId === playerId) {
+    if (current && current.playerId === playerId) {
       await remove(lockRef);
     }
   }

@@ -31,19 +31,19 @@
               }
             },
             "score": {
-              ".validate": "newData.isNumber() && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!data.parent().exists() && newData.val() === 0) || newData.val() === data.val())"
+              ".validate": "newData.isNumber() && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!data.exists() && newData.val() === 0) || newData.val() === data.val())"
             },
             "correctCount": {
-              ".validate": "newData.isNumber() && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!data.parent().exists() && newData.val() === 0) || newData.val() === data.val())"
+              ".validate": "newData.isNumber() && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!data.exists() && newData.val() === 0) || newData.val() === data.val())"
             },
             "streak": {
-              ".validate": "newData.isNumber() && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!data.parent().exists() && newData.val() === 0) || newData.val() === data.val())"
+              ".validate": "newData.isNumber() && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!data.exists() && newData.val() === 0) || newData.val() === data.val())"
             },
             "maxStreak": {
-              ".validate": "newData.isNumber() && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!data.parent().exists() && newData.val() === 0) || newData.val() === data.val())"
+              ".validate": "newData.isNumber() && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!data.exists() && newData.val() === 0) || newData.val() === data.val())"
             },
             "totalResponseMs": {
-              ".validate": "newData.isNumber() && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!data.parent().exists() && newData.val() === 0) || newData.val() === data.val())"
+              ".validate": "newData.isNumber() && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!data.exists() && newData.val() === 0) || newData.val() === data.val())"
             }
           }
         },

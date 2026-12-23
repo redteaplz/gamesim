@@ -225,11 +225,34 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     aspectH: number;
   } | null>(null);
   const [kickElapsed, setKickElapsed] = useState(0);
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({
+    w: 1000,
+    h: 540,
+  });
   const [clickPing, setClickPing] = useState<{
     x: number;
     y: number;
     key: number;
   } | null>(null);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const update = () => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) {
+        setStageSize((prev) =>
+          prev.w === el.clientWidth && prev.h === el.clientHeight
+            ? prev
+            : { w: el.clientWidth, h: el.clientHeight }
+        );
+      }
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const chairs = useMemo(
     () => generateChairs(maxPlayers, isPlayingStage),
@@ -1525,7 +1548,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           const canClickChair =
             isWaiting && !hostStarting && (!isOccupied || isMyChair);
           const seatAngleDeg =
-            (Math.atan2(54.5 - chair.y, 50 - chair.x) * 180) / Math.PI - 90;
+            (Math.atan2(
+              (54.5 - chair.y) * stageSize.h,
+              (50 - chair.x) * stageSize.w
+            ) *
+              180) /
+              Math.PI -
+            90;
 
           const occupant = isWaiting
             ? sortedPlayers.find(
@@ -1537,7 +1566,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             isWaiting &&
               occVis &&
               clockNow >= occVis.arrivesAt - 80 &&
-              clockNow < occVis.arrivesAt + 520
+              clockNow < occVis.arrivesAt + 560
           );
 
           // Distinct cozy color palettes by chair state
@@ -1545,15 +1574,17 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             ? {
                 wood: '#065F46',
                 rim: '#047857',
+                backPad: '#34D399',
                 cushion: '#6EE7B7',
                 cushionShade: '#10B981',
                 stitch: '#D1FAE5',
-                glow: 'drop-shadow-[0_0_8px_rgba(16,185,129,0.55)]',
+                glow: 'drop-shadow-[0_0_9px_rgba(16,185,129,0.6)]',
               }
             : isOccupied
               ? {
                   wood: '#78350F',
                   rim: '#92400E',
+                  backPad: '#FBBF24',
                   cushion: '#FCD34D',
                   cushionShade: '#D97706',
                   stitch: '#FEF3C7',
@@ -1563,6 +1594,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 ? {
                     wood: '#065F46',
                     rim: '#059669',
+                    backPad: '#6EE7B7',
                     cushion: '#A7F3D0',
                     cushionShade: '#34D399',
                     stitch: '#ECFDF5',
@@ -1571,6 +1603,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 : {
                     wood: '#78350F',
                     rim: '#A16207',
+                    backPad: '#FCD34D',
                     cushion: '#FDE68A',
                     cushionShade: '#EAB308',
                     stitch: '#FFFBEB',
@@ -1605,110 +1638,170 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 canClickChair ? 'cursor-pointer hover:scale-112 active:scale-95' : 'cursor-default'
               }`}
             >
-              {/* Subtle soft ripple ring when a player settles onto the chair */}
+              {/* Subtle soft ripple ring when a player leans back and settles ready */}
               {justLandedOnChair && (
                 <motion.span
                   key={`chair-ripple-${occVis?.lastPoseTs ?? 0}`}
                   initial={{ scale: 0.65, opacity: 0.85 }}
-                  animate={{ scale: 1.65, opacity: 0 }}
-                  transition={{ duration: 0.48, ease: 'easeOut' }}
-                  className={`pointer-events-none absolute -inset-0.5 rounded-full border-2 ${
+                  animate={{ scale: 1.75, opacity: 0 }}
+                  transition={{ duration: 0.5, ease: 'easeOut' }}
+                  className={`pointer-events-none absolute -inset-1 rounded-full border-2 ${
                     isMyChair ? 'border-emerald-400' : 'border-amber-400'
                   }`}
                 />
               )}
 
-              <motion.div
-                key={justLandedOnChair ? `sit-${occVis?.lastPoseTs ?? 0}` : 'idle'}
-                initial={justLandedOnChair ? { scale: 1 } : false}
-                animate={
-                  justLandedOnChair
-                    ? { scale: [1, 1.18, 0.9, 1.06, 1] }
-                    : { scale: 1 }
-                }
-                transition={{ duration: 0.42, ease: 'easeOut' }}
+              {/* Outer plain rotation wrapper (never overwritten by Framer Motion transforms!) */}
+              <div
                 style={{ transform: `rotate(${seatAngleDeg}deg)` }}
                 className="flex h-full w-full items-center justify-center"
               >
-                <svg
-                  viewBox="0 0 38 38"
-                  fill="none"
-                  className={`h-full w-full overflow-visible transition-[filter] duration-200 ${palette.glow}`}
+                <motion.div
+                  key={justLandedOnChair ? `sit-${occVis?.lastPoseTs ?? 0}` : 'idle'}
+                  initial={justLandedOnChair ? { y: 0, scaleX: 1, scaleY: 1 } : false}
+                  animate={
+                    justLandedOnChair
+                      ? {
+                          y: [0, -5.5, -1.5, -2.5, -1],
+                          scaleX: [1, 1.08, 0.98, 1.02, 1],
+                          scaleY: [1, 0.92, 1.04, 0.99, 1],
+                        }
+                      : { y: isOccupied ? -1 : 0, scaleX: 1, scaleY: 1 }
+                  }
+                  transition={
+                    justLandedOnChair
+                      ? {
+                          duration: 0.5,
+                          times: [0, 0.3, 0.6, 0.82, 1],
+                          ease: 'easeOut',
+                        }
+                      : { duration: 0.25 }
+                  }
+                  className="flex h-full w-full items-center justify-center"
                 >
-                  {/* Ground Contact Shadow */}
-                  <ellipse cx="19" cy="22.5" rx="14.5" ry="13" fill="rgba(28,25,23,0.18)" />
+                  <svg
+                    viewBox="0 0 42 46"
+                    fill="none"
+                    className={`h-[118%] w-[112%] overflow-visible transition-[filter] duration-200 ${palette.glow}`}
+                  >
+                    {/* Ground Contact Shadow */}
+                    <ellipse
+                      cx="21"
+                      cy="26"
+                      rx="16"
+                      ry="15.5"
+                      fill="rgba(28,25,23,0.18)"
+                    />
 
-                  {/* Curved Wooden Backrest Rim (faces outward from table) */}
-                  <path
-                    d="M5 18C5 9.2 11.2 3.8 19 3.8C26.8 3.8 33 9.2 33 18C33 21.8 31.2 24.4 29 25.4L27.5 19.5C27.5 14 23.7 10.6 19 10.6C14.3 10.6 10.5 14 10.5 19.5L9 25.4C6.8 24.4 5 21.8 5 18Z"
-                    fill={palette.rim}
-                    stroke={palette.wood}
-                    strokeWidth="2.1"
-                    strokeLinejoin="round"
-                  />
-                  {/* Backrest Gloss Highlight */}
-                  <path
-                    d="M9.8 12.2C12 9 15.3 7.2 19 7.2C22.7 7.2 26 9 28.2 12.2"
-                    stroke="rgba(255,255,255,0.45)"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                  />
+                    {/* High Backrest Assembly (reclines slightly when seated / pops back on READY) */}
+                    <g
+                      style={{
+                        transform: `translateY(${
+                          justLandedOnChair ? -3 : isOccupied ? -1.4 : 0
+                        }px)`,
+                        transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      }}
+                    >
+                      {/* Tall Sculpted Backrest Outer Frame (faces outward away from table) */}
+                      <path
+                        d="M5.5 22C5.5 11.2 10.6 2.2 21 2.2C31.4 2.2 36.5 11.2 36.5 22L34.5 26.5H7.5L5.5 22Z"
+                        fill={palette.rim}
+                        stroke={palette.wood}
+                        strokeWidth="2.2"
+                        strokeLinejoin="round"
+                      />
+                      {/* Plush High-Back Lumbar & Headrest Cushion */}
+                      <path
+                        d="M9 20.5C9 12.2 13 5.8 21 5.8C29 5.8 33 12.2 33 20.5V22H9V20.5Z"
+                        fill={palette.backPad}
+                        stroke={palette.wood}
+                        strokeWidth="1.5"
+                        strokeLinejoin="round"
+                      />
+                      {/* Padded Headrest Bolster Pill */}
+                      <rect
+                        x="12.5"
+                        y="6.8"
+                        width="17"
+                        height="5.2"
+                        rx="2.6"
+                        fill={palette.cushion}
+                        stroke={palette.wood}
+                        strokeWidth="1.3"
+                      />
+                      {/* Gloss Highlight along Headrest Top */}
+                      <path
+                        d="M15.2 8.7H26.8"
+                        stroke="rgba(255,255,255,0.65)"
+                        strokeWidth="1.3"
+                        strokeLinecap="round"
+                      />
+                      {/* Vertical Backrest Stitching Channels */}
+                      <path
+                        d="M16.5 13.5V19.6M21 13V19.6M25.5 13.5V19.6"
+                        stroke={palette.stitch}
+                        strokeWidth="1.2"
+                        strokeLinecap="round"
+                        opacity="0.85"
+                      />
+                    </g>
 
-                  {/* Side Armrest Rounded Caps */}
-                  <rect
-                    x="4.5"
-                    y="15.5"
-                    width="5.2"
-                    height="12"
-                    rx="2.6"
-                    fill={palette.rim}
-                    stroke={palette.wood}
-                    strokeWidth="1.6"
-                  />
-                  <rect
-                    x="28.3"
-                    y="15.5"
-                    width="5.2"
-                    height="12"
-                    rx="2.6"
-                    fill={palette.rim}
-                    stroke={palette.wood}
-                    strokeWidth="1.6"
-                  />
+                    {/* Side Armrest Rounded Caps */}
+                    <rect
+                      x="3.8"
+                      y="19.5"
+                      width="5.6"
+                      height="14.5"
+                      rx="2.8"
+                      fill={palette.rim}
+                      stroke={palette.wood}
+                      strokeWidth="1.8"
+                    />
+                    <rect
+                      x="32.6"
+                      y="19.5"
+                      width="5.6"
+                      height="14.5"
+                      rx="2.8"
+                      fill={palette.rim}
+                      stroke={palette.wood}
+                      strokeWidth="1.8"
+                    />
 
-                  {/* Plush Rounded Seat Cushion (faces inward toward table) */}
-                  <rect
-                    x="8.2"
-                    y="12.2"
-                    width="21.6"
-                    height="19.8"
-                    rx="9"
-                    fill={palette.cushion}
-                    stroke={palette.wood}
-                    strokeWidth="1.8"
-                  />
-                  {/* Cushion Depth Shading */}
-                  <path
-                    d="M9.4 23.5C11.2 27.2 14.8 29.8 19 29.8C23.2 29.8 26.8 27.2 28.6 23.5V24.6C28.6 28.6 25.1 31.1 20.6 31.1H17.4C12.9 31.1 9.4 28.6 9.4 24.6V23.5Z"
-                    fill={palette.cushionShade}
-                    opacity="0.45"
-                  />
-                  {/* Inner Stitched Cushion Seam */}
-                  <rect
-                    x="11.4"
-                    y="15"
-                    width="15.2"
-                    height="13.8"
-                    rx="6.2"
-                    stroke={palette.stitch}
-                    strokeWidth="1.4"
-                    strokeDasharray="2.8 2.2"
-                    opacity="0.9"
-                  />
-                  {/* Center Tufted Button */}
-                  <circle cx="19" cy="21.8" r="1.4" fill={palette.wood} opacity="0.28" />
-                </svg>
-              </motion.div>
+                    {/* Plush Rounded Seat Cushion (faces straight inward toward table center) */}
+                    <rect
+                      x="8.2"
+                      y="18.2"
+                      width="25.6"
+                      height="21.5"
+                      rx="9.5"
+                      fill={palette.cushion}
+                      stroke={palette.wood}
+                      strokeWidth="1.9"
+                    />
+                    {/* Cushion Front Lip Depth Shading (toward table) */}
+                    <path
+                      d="M9.6 30.8C11.8 35.1 16 37.8 21 37.8C26 37.8 30.2 35.1 32.4 30.8V32.2C32.4 36.2 28.4 39 23.2 39H18.8C13.6 39 9.6 36.2 9.6 32.2V30.8Z"
+                      fill={palette.cushionShade}
+                      opacity="0.48"
+                    />
+                    {/* Inner Stitched Seat Seam */}
+                    <rect
+                      x="11.6"
+                      y="21.2"
+                      width="18.8"
+                      height="15"
+                      rx="6.6"
+                      stroke={palette.stitch}
+                      strokeWidth="1.4"
+                      strokeDasharray="2.8 2.2"
+                      opacity="0.92"
+                    />
+                    {/* Center Tufted Button */}
+                    <circle cx="21" cy="28.6" r="1.5" fill={palette.wood} opacity="0.28" />
+                  </svg>
+                </motion.div>
+              </div>
 
               {/* Soft pulse ring inviting non-host players to sit & ready up */}
               {isInviteToSit && (
@@ -2145,6 +2238,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             let droppedAtKey = 0;
             let activeProp: RoomPropId | null = null;
             let facing: 'left' | 'right' = 'right';
+            let seatedChair: ChairDef | null = null;
             let bubbleText: string | undefined;
             let isChatBubble = false;
             let chatBubbleKey = '';
@@ -2152,11 +2246,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             if (isPlayingStage) {
               const seatId = playingSeatMap.get(player.id) ?? 0;
               const chair = chairs[seatId % chairs.length];
+              seatedChair = chair;
               posX = chair.x;
               posY = chair.y - 2;
               moveDur = 0.55;
               isSitting = true;
-              facing = chair.x < 50 ? 'right' : 'left';
+              facing = chair.x <= 50 ? 'right' : 'left';
             } else {
               const vis = visuals[player.id];
               if (!vis) return null;
@@ -2178,6 +2273,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               const propId = player.pos?.pr || null;
 
               isSitting = arrived && hasChair;
+              if (isSitting && typeof player.pos?.c === 'number') {
+                seatedChair =
+                  chairs.find((c) => c.id === player.pos?.c) ??
+                  chairs[player.pos.c] ??
+                  null;
+              }
               isInteracting = arrived && Boolean(propId);
               activeProp = isInteracting ? propId : null;
 
@@ -2272,6 +2373,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
             const z = 40 + Math.round(posY) + (isGiant ? 20 : 0);
             const compactBody = maxPlayers > 12;
+
+            let seatedLookDir: { x: number; y: number } | null = null;
+            if (isSitting && !isDead && seatedChair) {
+              const dx = (50 - seatedChair.x) * stageSize.w;
+              const dy = (54.5 - seatedChair.y) * stageSize.h;
+              const len = Math.hypot(dx, dy) || 1;
+              seatedLookDir = { x: dx / len, y: dy / len };
+              facing = seatedChair.x <= 50 ? 'right' : 'left';
+            }
 
             return (
               <motion.div
@@ -2754,7 +2864,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         isDead
                           ? { scaleX: 1.32, scaleY: 0.58, rotate: -14 }
                           : isWaiting && isSitting
-                            ? { y: -12, scaleX: 0.88, scaleY: 1.14, rotate: 0 }
+                            ? { x: 0, y: -12, scaleX: 0.88, scaleY: 1.14, rotate: 0 }
                             : stageMode === 'question' && hasAnswered
                               ? { scale: 1.2, y: -8 }
                               : { scale: 1 }
@@ -2765,11 +2875,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                               scaleX: [1.32, 0.94, 1.06, 1],
                               scaleY: [0.58, 1.08, 0.96, 1],
                               rotate: [-14, 6, -3, 0],
+                              x: 0,
                               y: 0,
                             }
                           : isCorrectReveal
                             ? {
                                 scale: [1, 1.12, 1],
+                                x: 0,
                                 y: [0, -13, 0, -7, 0],
                                 rotate: [0, -6, 6, 0],
                               }
@@ -2781,9 +2893,24 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                                 }
                               : isWaiting && isSitting
                                 ? {
-                                    y: [-12, 2.5, -2.5, 0],
-                                    scaleX: [0.88, 1.2, 0.94, 1],
-                                    scaleY: [1.14, 0.76, 1.08, 1],
+                                    x: seatedLookDir
+                                      ? [
+                                          0,
+                                          -seatedLookDir.x * 1,
+                                          -seatedLookDir.x * 3,
+                                          -seatedLookDir.x * 1.4,
+                                        ]
+                                      : 0,
+                                    y: seatedLookDir
+                                      ? [
+                                          -10,
+                                          2,
+                                          -seatedLookDir.y * 2.4,
+                                          -seatedLookDir.y * 1.1,
+                                        ]
+                                      : [-12, 2.5, -2.5, 0],
+                                    scaleX: [0.88, 1.18, 0.95, 1],
+                                    scaleY: [1.14, 0.78, 1.06, 1],
                                     rotate: 0,
                                   }
                                 : isDrinking
@@ -2792,26 +2919,28 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                                         facing === 'left'
                                           ? [0, 9, 11, 2, 9, 11, 0]
                                           : [0, -9, -11, -2, -9, -11, 0],
+                                      x: 0,
                                       y: [0, -2.5, -3, 0, -2.5, -3, 0],
                                       scaleX: [1, 0.97, 0.96, 1, 0.97, 0.96, 1],
                                       scaleY: [1, 1.04, 1.05, 1, 1.04, 1.05, 1],
                                     }
                                   : isDancing
                                     ? {
+                                        x: 0,
                                         y: [0, -9, -1, -7, 0],
                                         rotate: [-14, 14, -12, 12, -14],
                                         scaleX: [1, 1.09, 0.93, 1.07, 1],
                                         scaleY: [1, 0.92, 1.08, 0.94, 1],
                                       }
                                     : isInteracting && activeProp === 'arcade'
-                                      ? { rotate: [-4, 4, -4], y: [0, -3, 0] }
+                                      ? { rotate: [-4, 4, -4], x: 0, y: [0, -3, 0] }
                                       : isInteracting
-                                        ? { y: [0, -2.5, 0], rotate: [0, -3, 0] }
+                                        ? { x: 0, y: [0, -2.5, 0], rotate: [0, -3, 0] }
                                         : isWalking
-                                          ? { rotate: [-5, 5, -5], y: [0, -3, 0] }
+                                          ? { rotate: [-5, 5, -5], x: 0, y: [0, -3, 0] }
                                           : isSitting
-                                            ? { rotate: 0, y: [0, -1, 0] }
-                                            : { rotate: 0, y: [0, -1.5, 0] }
+                                            ? { rotate: 0, x: 0, y: [0, -1, 0] }
+                                            : { rotate: 0, x: 0, y: [0, -1.5, 0] }
                       }
                       transition={
                         isDead
@@ -2863,6 +2992,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         hat={player.hat}
                         seed={player.id}
                         facing={facing}
+                        lookDir={seatedLookDir}
                         sitting={isSitting}
                         compact={compactBody}
                         dancing={isDancing}
@@ -2910,21 +3040,28 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
         {/* Among Us Style Kick Animation Overlay: Host pulls blaster -> fires beam -> target turns into drumstick corpse (3s) -> vanishes */}
         <AnimatePresence>
-          {isWaiting && activeKick && (() => {
+          {isWaiting &&
+            activeKick &&
+            !sortedPlayers.some((p) => p.id === activeKick.event.targetId) &&
+            (() => {
             const ev = activeKick.event;
             const hostVis = visuals[ev.byId];
             const hx = hostVis ? hostVis.x : ev.hostX;
             const hy = hostVis ? hostVis.y : ev.hostY;
             const tx = ev.targetX;
             const ty = ev.targetY;
-            const stageW = activeKick.aspectW;
-            const stageH = activeKick.aspectH;
+            const stageW = stageSize.w || activeKick.aspectW || 1;
+            const stageH = stageSize.h || activeKick.aspectH || 1;
             const angleRad = Math.atan2(
               (ty - hy) * stageH,
               (tx - hx) * stageW
             );
             const angleDeg = (angleRad * 180) / Math.PI;
             const aimingLeft = Math.abs(angleDeg) > 90;
+            const muzzleDistPx = 31;
+            const muzzleX = hx + (Math.cos(angleRad) * muzzleDistPx * 100) / stageW;
+            const muzzleY =
+              hy - 1 + (Math.sin(angleRad) * muzzleDistPx * 100) / stageH;
             const showGun = kickElapsed < 760;
             const showBeam = kickElapsed >= 240 && kickElapsed < 520;
             const showImpact = kickElapsed >= 420 && kickElapsed < 900;
@@ -2943,18 +3080,18 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     className="pointer-events-none absolute inset-0 h-full w-full"
                   >
                     <line
-                      x1={hx}
-                      y1={hy - 1}
+                      x1={muzzleX}
+                      y1={muzzleY}
                       x2={tx}
                       y2={ty - 1}
                       stroke="#facc15"
                       strokeWidth="1.6"
                       strokeLinecap="round"
-                      opacity="0.7"
+                      opacity="0.72"
                     />
                     <line
-                      x1={hx}
-                      y1={hy - 1}
+                      x1={muzzleX}
+                      y1={muzzleY}
                       x2={tx}
                       y2={ty - 1}
                       stroke="#ffffff"
@@ -2964,29 +3101,30 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                   </svg>
                 )}
 
-                {/* Host Cartoon Blaster / Pistol aimed at Target */}
+                {/* Host Cartoon Blaster / Pistol aimed straight at Target */}
                 {showGun && (
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.4 }}
-                    animate={{
-                      opacity: kickElapsed > 620 ? 0 : 1,
-                      scale: recoil ? 1.18 : 1,
-                      x: recoil ? -Math.cos(angleRad) * 6 : 0,
-                      y: recoil ? -Math.sin(angleRad) * 6 : 0,
-                    }}
-                    exit={{ opacity: 0, scale: 0.5 }}
-                    transition={{ duration: 0.14 }}
+                  <div
                     style={{
                       left: `${hx}%`,
                       top: `${hy - 1}%`,
                       zIndex: 140,
-                      transform: `translate(-50%, -50%) rotate(${angleDeg}deg) ${
-                        aimingLeft ? 'scaleY(-1)' : ''
+                      transform: `translate(-50%, -50%) rotate(${angleDeg}deg)${
+                        aimingLeft ? ' scaleY(-1)' : ''
                       }`,
                     }}
                     className="pointer-events-none absolute origin-center"
                   >
-                    <div className="relative translate-x-5">
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.4, x: 0 }}
+                      animate={{
+                        opacity: kickElapsed > 620 ? 0 : 1,
+                        scale: recoil ? 1.18 : 1,
+                        x: recoil ? -7 : 0,
+                      }}
+                      exit={{ opacity: 0, scale: 0.5 }}
+                      transition={{ duration: 0.14 }}
+                      className="relative translate-x-5"
+                    >
                       <svg
                         width="34"
                         height="22"
@@ -3037,8 +3175,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                           </g>
                         )}
                       </svg>
-                    </div>
-                  </motion.div>
+                    </motion.div>
+                  </div>
                 )}
 
                 {/* Target Ghost -> Impact Flash -> Drumstick Corpse (lingers 3s then vanishes) */}
