@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Database, Laptop } from 'lucide-react';
+import { Database, Laptop, RefreshCw } from 'lucide-react';
 import { LobbyView } from './components/LobbyView';
 import { RoomStageShell } from './components/RoomStageShell';
 import {
@@ -14,6 +14,7 @@ import {
   getBankById,
 } from './games/quick-quiz/questionBanks';
 import type { QuizQuestion, QuizSettings } from './games/quick-quiz/types';
+import { registerServiceWorker } from './platform/pwa';
 import { getRoomAdapter } from './platform/roomService';
 import type { RoomAdapter, RoomData } from './platform/types';
 import { loadSavedProfile, saveProfile } from './platform/utils';
@@ -62,6 +63,16 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [headerLeaveOpen, setHeaderLeaveOpen] = useState(false);
+  const [applyPwaUpdate, setApplyPwaUpdate] = useState<(() => void) | null>(
+    null
+  );
+
+  // Register PWA Service Worker (production only) and listen for updates
+  useEffect(() => {
+    return registerServiceWorker((apply) => {
+      setApplyPwaUpdate(() => apply);
+    });
+  }, []);
 
   // Persist nickname locally
   useEffect(() => {
@@ -360,6 +371,30 @@ export function App() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {/* PWA Update Available Banner */}
+      {applyPwaUpdate && (
+        <div
+          className="fixed bottom-4 left-1/2 z-[140] flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-rose-200 bg-white/95 px-4 py-2.5 text-xs font-extrabold text-stone-800 shadow-lg backdrop-blur"
+          style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          <span>發現新版本</span>
+          <button
+            type="button"
+            onClick={() => applyPwaUpdate()}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-rose-500 px-3 py-1 text-[11px] font-black text-white shadow-xs transition hover:bg-rose-600 active:scale-95"
+          >
+            <RefreshCw className="h-3 w-3" />
+            立即更新
+          </button>
+          <button
+            type="button"
+            onClick={() => setApplyPwaUpdate(null)}
+            className="cursor-pointer rounded-lg px-1.5 py-0.5 text-[11px] text-stone-400 transition hover:bg-stone-100 hover:text-stone-600"
+          >
+            稍後
+          </button>
         </div>
       )}
     </div>
