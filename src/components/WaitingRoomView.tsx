@@ -383,15 +383,34 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     return () => window.clearInterval(interval);
   }, [isHost, room.meta.status, room.meta.hostId, room.meta.code, adapter]);
 
-  // If a reconnecting player finds their old chair occupied by another online player, move them safely to floor
+  // Resolve chair conflicts by seat-claim timestamp (pos.t first, then joinedAt/id tiebreaker),
+  // and yield immediately if this client just reconnected into an already-occupied chair.
+  const wasMeOfflineRef = useRef(false);
   useEffect(() => {
-    if (room.meta.status !== 'waiting' || !me || me.online === false) return;
+    if (!me) {
+      wasMeOfflineRef.current = false;
+      return;
+    }
+    if (me.online === false) {
+      wasMeOfflineRef.current = true;
+      return;
+    }
+    const justReconnected = wasMeOfflineRef.current;
+    wasMeOfflineRef.current = false;
+
+    if (room.meta.status !== 'waiting') return;
     const myChair = me.pos?.c;
     if (typeof myChair !== 'number' || myChair < 0) return;
 
+    const mySeatTs = typeof me.pos?.t === 'number' ? me.pos.t : Infinity;
     const higherPriorityConflict = players.some((p) => {
       if (p.id === currentUserId || p.online === false) return false;
       if (p.pos?.c !== myChair) return false;
+      if (justReconnected) return true;
+      const otherSeatTs = typeof p.pos?.t === 'number' ? p.pos.t : Infinity;
+      if (otherSeatTs !== mySeatTs) {
+        return otherSeatTs < mySeatTs;
+      }
       if ((p.joinedAt || 0) !== (me.joinedAt || 0)) {
         return (p.joinedAt || 0) < (me.joinedAt || 0);
       }
@@ -401,6 +420,18 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     const spot = randomFloorSpot();
     const now = adapter.getServerNow();
+    sfx.wrong();
+    setWardrobeNotice(
+      justReconnected
+        ? '🪑 離線期間座位已被其他人坐走，請改選其他椅子！'
+        : '🪑 這個位子剛被搶走囉，請選其他椅子！'
+    );
+    if (wardrobeNoticeTimerRef.current) {
+      window.clearTimeout(wardrobeNoticeTimerRef.current);
+    }
+    wardrobeNoticeTimerRef.current = window.setTimeout(() => {
+      setWardrobeNotice('');
+    }, 2800);
     void adapter.updatePlayer(room.meta.code, currentUserId, {
       ...(!isHost ? { ready: false } : {}),
       pos: { x: spot.x, y: spot.y, c: null, pr: null, em: null, t: now },

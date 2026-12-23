@@ -190,6 +190,17 @@ export class FirebaseRoomAdapter implements RoomAdapter {
         ? existing.color
         : pickRandomUnusedColor(otherColors);
 
+    const existingChairTaken =
+      room.meta.status === 'waiting' &&
+      typeof existing?.pos?.c === 'number' &&
+      existing.pos.c >= 0 &&
+      validPlayers.some(
+        (p) =>
+          p.id !== user.id &&
+          p.online !== false &&
+          p.pos?.c === existing.pos?.c
+      );
+
     const playerState: PlayerState = existing
       ? {
           ...existing,
@@ -197,6 +208,12 @@ export class FirebaseRoomAdapter implements RoomAdapter {
           color: assignedColor,
           hat: existing.hat ?? null,
           online: true,
+          ...(existingChairTaken
+            ? {
+                ...(room.meta.hostId !== user.id ? { ready: false } : {}),
+                pos: { x: spawn.x, y: spawn.y, c: null, pr: null, em: null, t: now },
+              }
+            : {}),
         }
       : {
           id: user.id,
