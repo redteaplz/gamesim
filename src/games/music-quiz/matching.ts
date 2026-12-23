@@ -185,9 +185,10 @@ export function buildMaskedTitle(title: string, revealLevel: 0 | 1 | 2): {
   return { masked, charCount: letterIndices.length };
 }
 
-export const MUSIC_BASE_POINTS = 500;
-export const MUSIC_MAX_SPEED_BONUS = 500;
-const RANK_BONUSES = [100, 50, 25];
+export const MUSIC_BASE_POINTS = 200;
+export const MUSIC_MAX_SPEED_BONUS = 600;
+export const MUSIC_SPEED_CURVE_EXPONENT = 1.8;
+const RANK_BONUSES = [200, 120, 60, 25];
 
 export function calculateMusicScore(
   elapsedMs: number,
@@ -196,8 +197,10 @@ export function calculateMusicScore(
 ): number {
   const limitMs = Math.max(1000, timeLimitSec * 1000);
   const ratio = Math.min(1, Math.max(0, 1 - elapsedMs / limitMs));
+  const speedBonus =
+    MUSIC_MAX_SPEED_BONUS * Math.pow(ratio, MUSIC_SPEED_CURVE_EXPONENT);
   const rankBonus = RANK_BONUSES[solveRank - 1] ?? 0;
-  return Math.round(MUSIC_BASE_POINTS + MUSIC_MAX_SPEED_BONUS * ratio + rankBonus);
+  return Math.round(MUSIC_BASE_POINTS + speedBonus + rankBonus);
 }
 
 export const DJ_BASE_REWARD = 300;
@@ -238,11 +241,19 @@ export function evaluateMusicRound(
 
   solvedList.sort((a, b) => a.elapsedMs - b.elapsedMs);
   const rankByPlayer = new Map<string, { rank: number; elapsedMs: number }>();
+  let prevElapsed: number | null = null;
+  let prevRank = 0;
   solvedList.forEach((item, idx) => {
+    const rank =
+      prevElapsed !== null && item.elapsedMs === prevElapsed
+        ? prevRank
+        : idx + 1;
     rankByPlayer.set(item.playerId, {
-      rank: idx + 1,
+      rank,
       elapsedMs: item.elapsedMs,
     });
+    prevElapsed = item.elapsedMs;
+    prevRank = rank;
   });
 
   const solverCount = solvedList.length;

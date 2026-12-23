@@ -45,6 +45,7 @@ export interface QuizRoundResultItem {
   isCorrect: boolean;
   elapsedMs: number | null;
   pointsEarned: number;
+  solveRank?: number | null;
 }
 
 export interface QuizGameState {

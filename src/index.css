@@ -16,6 +16,10 @@ body {
     radial-gradient(at 50% 95%, rgba(254, 215, 170, 0.32) 0px, transparent 55%);
   background-attachment: fixed;
   min-height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
 }
 
 .tabular-nums {

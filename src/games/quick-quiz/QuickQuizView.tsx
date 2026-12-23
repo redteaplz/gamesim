@@ -946,7 +946,9 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                   {myResult?.isCorrect ? (
                     <>
                       <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      答對了！+{formatScore(myResult.pointsEarned)} 分
+                      {myResult.solveRank
+                        ? `答對了！第 ${myResult.solveRank} 名，+${formatScore(myResult.pointsEarned)} 分`
+                        : `答對了！+${formatScore(myResult.pointsEarned)} 分`}
                     </>
                   ) : myResult?.optionIndex === null ? (
                     <>

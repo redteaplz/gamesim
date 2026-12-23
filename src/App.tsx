@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Database, Laptop } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Database, Laptop, RefreshCw } from 'lucide-react';
 import { LobbyView } from './components/LobbyView';
 import { RoomStageShell } from './components/RoomStageShell';
 import {
@@ -14,6 +14,7 @@ import {
   getBankById,
 } from './games/quick-quiz/questionBanks';
 import type { QuizQuestion, QuizSettings } from './games/quick-quiz/types';
+import { registerServiceWorker } from './platform/pwa';
 import { getRoomAdapter } from './platform/roomService';
 import type { RoomAdapter, RoomData } from './platform/types';
 import { loadSavedProfile, saveProfile } from './platform/utils';
@@ -62,6 +63,18 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [headerLeaveOpen, setHeaderLeaveOpen] = useState(false);
+  const [applyPwaUpdate, setApplyPwaUpdate] = useState<(() => void) | null>(
+    null
+  );
+  const prevRoomRef = useRef<RoomData | null>(null);
+  const voluntaryLeaveRef = useRef(false);
+
+  // Register PWA Service Worker (production only) and listen for updates
+  useEffect(() => {
+    return registerServiceWorker((apply) => {
+      setApplyPwaUpdate(() => apply);
+    });
+  }, []);
 
   // Persist nickname locally
   useEffect(() => {
@@ -71,6 +84,7 @@ export function App() {
   // Subscribe to active room
   useEffect(() => {
     if (!roomCode) {
+      prevRoomRef.current = null;
       setRoom(null);
       setCustomQuestions(null);
       setMusicTracks(null);
@@ -79,6 +93,7 @@ export function App() {
     }
     const unsub = adapter.subscribeRoom(roomCode, (nextRoom) => {
       if (!nextRoom) {
+        prevRoomRef.current = null;
         setRoom(null);
         setRoomCode(null);
         setCustomQuestions(null);
@@ -88,10 +103,43 @@ export function App() {
         setError('房間已關閉');
         return;
       }
+
+      const prevRoom = prevRoomRef.current;
+      const wasInRoom =
+        Boolean(currentUserId) &&
+        Boolean(prevRoom && prevRoom.meta?.code === nextRoom.meta?.code) &&
+        Boolean(prevRoom?.players?.[currentUserId]);
+      const stillInRoom =
+        !currentUserId || Boolean(nextRoom.players?.[currentUserId]);
+
+      if (wasInRoom && !stillInRoom && !voluntaryLeaveRef.current) {
+        adapter.clearLocalPresence?.();
+        prevRoomRef.current = null;
+        setRoom(null);
+        setRoomCode(null);
+        setCustomQuestions(null);
+        setMusicTracks(null);
+        setHeaderLeaveOpen(false);
+        syncRoomCodeToUrl(null);
+        setError('你已被房主剔除房間');
+        return;
+      }
+
+      prevRoomRef.current = nextRoom;
       setRoom(nextRoom);
     });
     return () => unsub();
-  }, [adapter, roomCode]);
+  }, [adapter, roomCode, currentUserId]);
+
+  // In local BroadcastChannel mode (no Firebase onDisconnect), clean up when closing a tab
+  useEffect(() => {
+    if (adapter.mode !== 'local' || !roomCode || !currentUserId) return;
+    const handlePageHide = () => {
+      void adapter.leaveRoom(roomCode, currentUserId);
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
+  }, [adapter, roomCode, currentUserId]);
 
   // Fetch out-of-band playlist data via one-time get() from roomQuizzes/{code}
   const gameId = room?.meta?.gameId;
@@ -225,19 +273,27 @@ export function App() {
   };
 
   const handleLeaveRoom = async () => {
-    if (roomCode && currentUserId) {
-      try {
-        await adapter.leaveRoom(roomCode, currentUserId);
-      } catch {
-        // ignore
+    voluntaryLeaveRef.current = true;
+    try {
+      if (roomCode && currentUserId) {
+        try {
+          await adapter.leaveRoom(roomCode, currentUserId);
+        } catch {
+          // ignore
+        }
       }
+      prevRoomRef.current = null;
+      setRoomCode(null);
+      setRoom(null);
+      setCustomQuestions(null);
+      setMusicTracks(null);
+      setInviteCode('');
+      syncRoomCodeToUrl(null);
+    } finally {
+      window.setTimeout(() => {
+        voluntaryLeaveRef.current = false;
+      }, 300);
     }
-    setRoomCode(null);
-    setRoom(null);
-    setCustomQuestions(null);
-    setMusicTracks(null);
-    setInviteCode('');
-    syncRoomCodeToUrl(null);
   };
 
   return (
@@ -360,6 +416,30 @@ export function App() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {/* PWA Update Available Banner */}
+      {applyPwaUpdate && (
+        <div
+          className="fixed bottom-4 left-1/2 z-[140] flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-rose-200 bg-white/95 px-4 py-2.5 text-xs font-extrabold text-stone-800 shadow-lg backdrop-blur"
+          style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+        >
+          <span>發現新版本</span>
+          <button
+            type="button"
+            onClick={() => applyPwaUpdate()}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-rose-500 px-3 py-1 text-[11px] font-black text-white shadow-xs transition hover:bg-rose-600 active:scale-95"
+          >
+            <RefreshCw className="h-3 w-3" />
+            立即更新
+          </button>
+          <button
+            type="button"
+            onClick={() => setApplyPwaUpdate(null)}
+            className="cursor-pointer rounded-lg px-1.5 py-0.5 text-[11px] text-stone-400 transition hover:bg-stone-100 hover:text-stone-600"
+          >
+            稍後
+          </button>
         </div>
       )}
     </div>
