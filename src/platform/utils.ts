@@ -49,6 +49,11 @@ export const HAT_OPTIONS: HatOption[] = [
   { id: 'flower', name: '櫻花頭飾', icon: '🌸' },
   { id: 'beret', name: '藝術貝雷帽', icon: '🎨' },
   { id: 'pirate', name: '海盜船長帽', icon: '🏴‍☠️' },
+  { id: 'santa_hat', name: '聖誕帽', icon: '🎅' },
+  { id: 'reindeer_antlers', name: '麋鹿角', icon: '🦌' },
+  { id: 'elf_hat', name: '精靈尖帽', icon: '🧝' },
+  { id: 'xmas_tree_hat', name: '聖誕樹帽', icon: '🎄' },
+  { id: 'snowman_hat', name: '雪人禮帽', icon: '⛄' },
 ];
 
 export function getHatOption(hatId: string | null | undefined): HatOption | null {

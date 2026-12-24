@@ -188,7 +188,7 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                 </div>
               </div>
 
-              {/* Section 2: Headwear / Hat Picker (No Hat + 18 Hats, no duplicates) */}
+              {/* Section 2: Headwear / Hat Picker (No Hat + 23 Hats, no duplicates) */}
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <h3 className="flex items-center gap-1.5 text-xs font-black text-stone-900 sm:text-sm">

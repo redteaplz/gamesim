@@ -77,6 +77,25 @@ export function App() {
   const reconnectTimerRef = useRef<number | null>(null);
   const prevRoomRef = useRef<RoomData | null>(null);
   const voluntaryLeaveRef = useRef(false);
+  const versionTapRef = useRef(0);
+  const versionTapTimerRef = useRef<number | null>(null);
+
+  const handleVersionTap = () => {
+    versionTapRef.current += 1;
+    if (versionTapTimerRef.current !== null) {
+      window.clearTimeout(versionTapTimerRef.current);
+    }
+    if (versionTapRef.current >= 7) {
+      versionTapRef.current = 0;
+      versionTapTimerRef.current = null;
+      window.location.hash = '#/admin';
+      return;
+    }
+    versionTapTimerRef.current = window.setTimeout(() => {
+      versionTapRef.current = 0;
+      versionTapTimerRef.current = null;
+    }, 1500);
+  };
 
   // Subscribe to globally configured theme (RTDB appConfig/theme + local fallback)
   useEffect(() => {
@@ -390,7 +409,10 @@ export function App() {
                 : 'Firebase 已連線'
               : '本機模式'}
           </span>
-          <span className="ml-0.5 rounded-md bg-black/5 px-1.5 py-0.5 font-mono text-[10px] font-bold opacity-80">
+          <span
+            onClick={handleVersionTap}
+            className="ml-0.5 select-none rounded-md bg-black/5 px-1.5 py-0.5 font-mono text-[10px] font-bold opacity-80"
+          >
             {APP_VERSION}
           </span>
         </div>
