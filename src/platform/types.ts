@@ -6,13 +6,17 @@ export type RoomPropId = 'wardrobe' | 'arcade' | 'coffee' | 'jukebox';
 
 export type CoffeeEffect = 'glow' | 'giant' | 'dead';
 
+export type GiftEffect = 'gift_snow' | 'gift_candy' | 'gift_star' | 'gift_coal';
+
+export type PlayerPoseEffect = CoffeeEffect | GiftEffect;
+
 export interface PlayerLobbyPose {
   x: number;
   y: number;
   c?: number | null; // synced chair index
   pr?: RoomPropId | null; // synced interactive prop id
   em?: string | null; // synced interaction emote
-  ef?: CoffeeEffect | null; // synced coffee bar easter egg effect
+  ef?: PlayerPoseEffect | null; // synced coffee bar or christmas gift effect
   t: number; // timestamp
 }
 
@@ -81,6 +85,8 @@ export interface RoomMeta {
   status: RoomStatus;
   createdAt: number;
   historyId?: string;
+  /** When true, host disconnect closes the room for everyone instead of transferring host */
+  strictHost?: boolean;
   wardrobeLock?: WardrobeLock | null;
   kickEvent?: KickEvent | null;
   settings: Record<string, unknown>;
@@ -155,10 +161,12 @@ export interface RoomAdapter {
     gameId: string,
     profile: PlayerProfile,
     settings: Record<string, unknown>,
-    maxPlayers?: number
+    maxPlayers?: number,
+    options?: { strictHost?: boolean }
   ): Promise<RoomData>;
   joinRoom(code: string, profile: PlayerProfile): Promise<RoomData>;
   leaveRoom(code: string, playerId: string): Promise<void>;
+  deleteRoom?(code: string): Promise<void>;
   clearLocalPresence?(): void;
   subscribeRoom(
     code: string,

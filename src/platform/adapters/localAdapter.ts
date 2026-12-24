@@ -182,7 +182,8 @@ export class LocalRoomAdapter implements RoomAdapter {
     gameId: string,
     profile: PlayerProfile,
     settings: Record<string, unknown>,
-    maxPlayers = 8
+    maxPlayers = 8,
+    options?: { strictHost?: boolean }
   ): Promise<RoomData> {
     const user = await this.ensureUser(profile);
     let code = generateRoomCode(4);
@@ -220,6 +221,7 @@ export class LocalRoomAdapter implements RoomAdapter {
         status: 'waiting',
         createdAt: now,
         historyId,
+        ...(options?.strictHost ? { strictHost: true } : {}),
         wardrobeLock: null,
         settings,
       },

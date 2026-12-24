@@ -227,6 +227,35 @@ export const sfx = {
     playTone(210, 0.11, 'sawtooth', 0.08, 0.03);
     playTone(95, 0.14, 'triangle', 0.095, 0.04);
   },
+  giftUnwrap: () => {
+    playTone(620, 0.045, 'triangle', 0.045, 0);
+    playTone(760, 0.045, 'triangle', 0.045, 0.12);
+    playTone(920, 0.055, 'sine', 0.05, 0.24);
+  },
+  giftSnow: () => {
+    playTone(1046.5, 0.14, 'sine', 0.05, 0);
+    playTone(1318.5, 0.14, 'sine', 0.045, 0.08);
+    playTone(1567.98, 0.18, 'sine', 0.045, 0.16);
+    playTone(2093, 0.28, 'sine', 0.04, 0.25);
+  },
+  giftCandy: () => {
+    playTone(523.25, 0.08, 'triangle', 0.06, 0);
+    playTone(659.25, 0.08, 'triangle', 0.06, 0.07);
+    playTone(783.99, 0.08, 'triangle', 0.06, 0.14);
+    playTone(1046.5, 0.12, 'triangle', 0.065, 0.21);
+    playTone(1318.5, 0.18, 'sine', 0.06, 0.29);
+  },
+  giftStar: () => {
+    const notes = [659.25, 783.99, 987.77, 1318.5, 1567.98, 2093];
+    notes.forEach((freq, i) => {
+      playTone(freq, 0.18, 'sine', 0.055, i * 0.065);
+    });
+  },
+  giftCoal: () => {
+    playTone(293.66, 0.14, 'triangle', 0.055, 0);
+    playTone(261.63, 0.16, 'triangle', 0.05, 0.12);
+    playTone(220, 0.26, 'sawtooth', 0.032, 0.24);
+  },
 };
 
 const PROFILE_KEY = 'partyhub_profile_v1';

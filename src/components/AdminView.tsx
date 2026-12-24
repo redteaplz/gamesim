@@ -7,7 +7,9 @@ import {
   Copy,
   Download,
   Loader2,
+  Lock,
   LogOut,
+  Palette,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -15,21 +17,46 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { CrewmateBadge } from './CrewmateAvatar';
 import {
+  buildMultiBankQuestionIds,
+  DEFAULT_BANK_ID,
+  formatSelectedBankNames,
+} from '../games/quick-quiz/questionBanks';
+import type { QuizQuestion, QuizSettings } from '../games/quick-quiz/types';
+import { AdminThemePanel } from './AdminThemePanel';
+import { CrewmateBadge } from './CrewmateAvatar';
+import { RoomStageShell } from './RoomStageShell';
+import { SecretBankPanel } from './SecretBankPanel';
+import {
+  createAdminRoomAdapter,
   deleteAdminGameHistory,
   fetchAdminGameHistory,
+  fetchAdminTheme,
+  fetchSecretBank,
   isAdminFirebaseConfigured,
+  saveAdminTheme,
+  saveSecretBank,
   signInAdminWithGoogle,
   signOutAdmin,
   subscribeAdminAuth,
+  type SecretBankData,
 } from '../platform/adminService';
 import {
   deleteLocalGameHistory,
   loadLocalGameHistory,
 } from '../platform/adapters/localAdapter';
 import { getGameMeta } from '../platform/gameRegistry';
-import type { GameHistoryEntry, RoomStatus } from '../platform/types';
+import {
+  DEFAULT_THEME_ID,
+  subscribeGlobalTheme,
+  type AppThemeId,
+} from '../platform/theme';
+import type {
+  GameHistoryEntry,
+  RoomAdapter,
+  RoomData,
+  RoomStatus,
+} from '../platform/types';
 import { formatScore } from '../platform/utils';
 import { APP_VERSION } from '../platform/version';
 
@@ -112,6 +139,26 @@ export const AdminView: React.FC = () => {
   const [fetchError, setFetchError] = useState('');
   const [entries, setEntries] = useState<GameHistoryEntry[]>([]);
 
+  const [activeTab, setActiveTab] = useState<'history' | 'secret' | 'theme'>('history');
+  const [appTheme, setAppTheme] = useState<AppThemeId>(DEFAULT_THEME_ID);
+  const [themeSaving, setThemeSaving] = useState(false);
+  const [themeSavedNotice, setThemeSavedNotice] = useState(false);
+  const [themeError, setThemeError] = useState('');
+  const [secretBank, setSecretBank] = useState<SecretBankData>({
+    name: '秘密題庫',
+    updatedAt: 0,
+    questions: [],
+  });
+  const [secretLoaded, setSecretLoaded] = useState(false);
+  const [secretLoading, setSecretLoading] = useState(false);
+  const [secretSaving, setSecretSaving] = useState(false);
+  const [secretError, setSecretError] = useState('');
+  const [openingRoom, setOpeningRoom] = useState(false);
+  const [hostedAdapter, setHostedAdapter] = useState<RoomAdapter | null>(null);
+  const [hostedRoom, setHostedRoom] = useState<RoomData | null>(null);
+  const [hostedUserId, setHostedUserId] = useState<string>('');
+  const [secretBankEnabled, setSecretBankEnabled] = useState(true);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [gameFilter, setGameFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -143,6 +190,23 @@ export const AdminView: React.FC = () => {
     }
   }, [firebaseConfigured]);
 
+  const loadSecretBankData = useCallback(async () => {
+    if (!firebaseConfigured) return;
+    setSecretLoading(true);
+    setSecretError('');
+    const res = await fetchSecretBank();
+    setSecretLoading(false);
+    if (res.ok) {
+      setSecretBank(res.bank);
+      setSecretLoaded(true);
+    } else if (res.reason === 'denied') {
+      setAccessDenied(true);
+      setSecretError(res.message);
+    } else {
+      setSecretError(res.message);
+    }
+  }, [firebaseConfigured]);
+
   useEffect(() => {
     if (!firebaseConfigured) {
       setEntries(loadLocalGameHistory());
@@ -155,11 +219,156 @@ export const AdminView: React.FC = () => {
         void loadHistory();
       } else {
         setEntries([]);
+        setSecretLoaded(false);
+        setHostedRoom(null);
+        setHostedAdapter(null);
+        setHostedUserId('');
         setAccessDenied(false);
         setFetchError('');
+        setSecretError('');
       }
     });
   }, [firebaseConfigured, loadHistory]);
+
+  useEffect(() => {
+    if (activeTab === 'secret' && firebaseConfigured && user && !accessDenied && !secretLoaded && !secretLoading) {
+      void loadSecretBankData();
+    }
+  }, [activeTab, firebaseConfigured, user, accessDenied, secretLoaded, secretLoading, loadSecretBankData]);
+
+  useEffect(() => {
+    return subscribeGlobalTheme(setAppTheme);
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'theme' && firebaseConfigured && user && !accessDenied) {
+      void fetchAdminTheme()
+        .then((next) => setAppTheme(next))
+        .catch(() => {});
+    }
+  }, [activeTab, firebaseConfigured, user, accessDenied]);
+
+  const handleSelectTheme = async (nextTheme: AppThemeId) => {
+    setThemeSaving(true);
+    setThemeError('');
+    setThemeSavedNotice(false);
+    try {
+      const saved = await saveAdminTheme(nextTheme);
+      setAppTheme(saved);
+      setThemeSavedNotice(true);
+      window.setTimeout(() => setThemeSavedNotice(false), 2200);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (msg.toLowerCase().includes('permission_denied')) {
+        setThemeError('無權限寫入 appConfig/theme，請確認 Firebase 安全規則已更新且登入帳號正確。');
+      } else {
+        setThemeError(msg || '儲存佈景主題失敗');
+      }
+    } finally {
+      setThemeSaving(false);
+    }
+  };
+
+  // Subscribe to active admin-hosted secret room
+  const hostedRoomCode = hostedRoom?.meta?.code || null;
+  useEffect(() => {
+    if (!hostedAdapter || !hostedRoomCode) return;
+    const unsub = hostedAdapter.subscribeRoom(hostedRoomCode, (nextRoom) => {
+      if (!nextRoom) {
+        hostedAdapter.clearLocalPresence?.();
+        setHostedRoom(null);
+        setHostedAdapter(null);
+        setHostedUserId('');
+        return;
+      }
+      setHostedRoom(nextRoom);
+    });
+    return () => unsub();
+  }, [hostedAdapter, hostedRoomCode]);
+
+  const handleSaveSecretBank = async (name: string, questions: QuizQuestion[]) => {
+    setSecretSaving(true);
+    setSecretError('');
+    try {
+      const saved = await saveSecretBank(name, questions);
+      setSecretBank(saved);
+      setSecretLoaded(true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '儲存秘密題庫失敗';
+      setSecretError(msg);
+      throw err;
+    } finally {
+      setSecretSaving(false);
+    }
+  };
+
+  const handleOpenSecretRoom = async (opts: {
+    hostName: string;
+    maxPlayers: number;
+    includeSecret: boolean;
+    questions: QuizQuestion[];
+  }) => {
+    const adminAdapter = createAdminRoomAdapter();
+    if (!adminAdapter || !user) {
+      setSecretError('尚未完成管理員 Google 驗證');
+      return;
+    }
+    setOpeningRoom(true);
+    setSecretError('');
+    try {
+      const profile = await adminAdapter.ensureUser({ name: opts.hostName });
+      const defaultBankIds = [DEFAULT_BANK_ID];
+      const questionIds = buildMultiBankQuestionIds(
+        defaultBankIds,
+        opts.includeSecret ? opts.questions : null
+      );
+      const totalAvailable = opts.includeSecret
+        ? questionIds.length
+        : questionIds.length;
+      const initialSettings: QuizSettings = {
+        bankId: DEFAULT_BANK_ID,
+        bankIds: defaultBankIds,
+        bankName: formatSelectedBankNames(defaultBankIds),
+        questionCount: Math.min(10, Math.max(1, totalAvailable)),
+        totalAvailable,
+        timeLimitSec: 30,
+        questionIds: [], // populated freshly on game start
+        autoRevealWhenAllAnswered: true,
+        autoNextRound: true,
+      };
+      const created = await adminAdapter.createRoom(
+        'quick-quiz',
+        profile,
+        initialSettings as unknown as Record<string, unknown>,
+        opts.maxPlayers,
+        { strictHost: true }
+      );
+      setSecretBankEnabled(opts.includeSecret && opts.questions.length > 0);
+      setHostedUserId(profile.id);
+      setHostedAdapter(adminAdapter);
+      setHostedRoom(created);
+    } catch (err) {
+      setSecretError(err instanceof Error ? err.message : '建立秘密房間失敗');
+    } finally {
+      setOpeningRoom(false);
+    }
+  };
+
+  const handleLeaveHostedRoom = async () => {
+    if (hostedAdapter && hostedRoom && hostedUserId) {
+      try {
+        await hostedAdapter.leaveRoom(hostedRoom.meta.code, hostedUserId);
+      } catch {
+        // ignore
+      }
+    }
+    setHostedRoom(null);
+    setHostedAdapter(null);
+    setHostedUserId('');
+    if (firebaseConfigured && user && !accessDenied) {
+      void loadHistory();
+    }
+  };
 
   const handleGoogleLogin = async () => {
     setAuthBusy(true);
@@ -419,23 +628,124 @@ export const AdminView: React.FC = () => {
           </div>
         )}
 
-        {/* Dashboard */}
-        {canShowDashboard && (
-          <>
-            {/* Summary Cards */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-sm">
-                <div className="text-[11px] font-bold text-stone-500">總開房紀錄</div>
-                <div className="mt-1 text-2xl font-black text-stone-900 tabular-nums">
-                  {stats.total}
-                </div>
+        {/* Active Admin-Hosted Secret Room */}
+        {hostedRoom && hostedAdapter && hostedUserId ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-extrabold text-amber-900 shadow-sm">
+              <span className="inline-flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5" />
+                秘密題庫房主持中（房號 {hostedRoom.meta.code}）・離開或斷線將立即關閉房間並讓全員離線
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleLeaveHostedRoom()}
+                className="cursor-pointer rounded-xl bg-rose-600 px-3 py-1 text-[11px] font-black text-white transition hover:bg-rose-700"
+              >
+                關閉房間並回後台
+              </button>
+            </div>
+            <RoomStageShell
+              key={hostedRoom.meta.code}
+              room={hostedRoom}
+              currentUserId={hostedUserId}
+              customQuestions={null}
+              musicTracks={null}
+              adapter={hostedAdapter}
+              onCustomQuestionsLoaded={() => {}}
+              onMusicTracksLoaded={() => {}}
+              onLeave={handleLeaveHostedRoom}
+              secretBankQuestions={secretBank.questions}
+              secretBankEnabled={secretBankEnabled}
+              onSecretBankEnabledChange={setSecretBankEnabled}
+              theme={appTheme}
+            />
+          </div>
+        ) : (
+          /* Dashboard */
+          canShowDashboard && (
+            <>
+              {/* Admin Tabs */}
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('history')}
+                  className={`flex-1 cursor-pointer whitespace-nowrap rounded-xl px-3 py-2 text-xs font-black transition ${
+                    activeTab === 'history'
+                      ? 'bg-stone-900 text-white shadow-xs'
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  遊戲歷史紀錄（{entries.length}）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('secret')}
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-black transition ${
+                    activeTab === 'secret'
+                      ? 'bg-stone-900 text-white shadow-xs'
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  秘密題庫管理與開房
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('theme')}
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-black transition ${
+                    activeTab === 'theme'
+                      ? 'bg-stone-900 text-white shadow-xs'
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  <Palette className="h-3.5 w-3.5" />
+                  佈景主題（{appTheme === 'christmas' ? '🎄 聖誕' : '🎉 預設'}）
+                </button>
               </div>
-              <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-sm">
-                <div className="text-[11px] font-bold text-stone-500">已結算場次</div>
-                <div className="mt-1 text-2xl font-black text-emerald-700 tabular-nums">
-                  {stats.finished}
-                </div>
-              </div>
+
+              {activeTab === 'theme' ? (
+                <AdminThemePanel
+                  activeTheme={appTheme}
+                  firebaseConfigured={firebaseConfigured}
+                  saving={themeSaving}
+                  savedNotice={themeSavedNotice}
+                  error={themeError}
+                  onSelectTheme={(t) => void handleSelectTheme(t)}
+                />
+              ) : activeTab === 'secret' ? (
+                firebaseConfigured ? (
+                  <SecretBankPanel
+                    key={secretBank.updatedAt}
+                    bank={secretBank}
+                    loading={secretLoading}
+                    saving={secretSaving}
+                    openingRoom={openingRoom}
+                    defaultHostName={user?.displayName || '房主'}
+                    error={secretError}
+                    onSave={handleSaveSecretBank}
+                    onOpenRoom={handleOpenSecretRoom}
+                  />
+                ) : (
+                  <div className="rounded-3xl border border-dashed border-amber-300 bg-amber-50 p-8 text-center text-xs font-bold text-amber-900">
+                    秘密題庫需要連接 Firebase 並通過 Google 管理員帳號驗證後才能使用與儲存，本機測試模式不儲存秘密題目。
+                  </div>
+                )
+              ) : (
+                <>
+                  {/* Summary Cards */}
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-sm">
+                      <div className="text-[11px] font-bold text-stone-500">總開房紀錄</div>
+                      <div className="mt-1 text-2xl font-black text-stone-900 tabular-nums">
+                        {stats.total}
+                      </div>
+                    </div>
+                    <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-sm">
+                      <div className="text-[11px] font-bold text-stone-500">已結算場次</div>
+                      <div className="mt-1 text-2xl font-black text-emerald-700 tabular-nums">
+                        {stats.finished}
+                      </div>
+                    </div>
               <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-sm">
                 <div className="text-[11px] font-bold text-stone-500">累積玩家人次</div>
                 <div className="mt-1 text-2xl font-black text-indigo-700 tabular-nums">
@@ -754,7 +1064,10 @@ export const AdminView: React.FC = () => {
                 })}
               </div>
             )}
-          </>
+                </>
+              )}
+            </>
+          )
         )}
       </div>
     </div>

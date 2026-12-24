@@ -10,11 +10,26 @@ import {
   type Auth,
   type User,
 } from 'firebase/auth';
-import { get, getDatabase, ref, remove, type Database } from 'firebase/database';
+import { get, getDatabase, ref, remove, set, type Database } from 'firebase/database';
+import type { QuizQuestion } from '../games/quick-quiz/types';
+import { FirebaseRoomAdapter } from './adapters/firebaseAdapter';
 import { getActiveFirebaseConfig } from './firebaseConfig';
+import {
+  normalizeThemeId,
+  saveLocalTheme,
+  THEME_RTDB_PATH,
+  type AppThemeId,
+} from './theme';
 import type { GameHistoryEntry } from './types';
 
 const ADMIN_APP_NAME = 'gamesim-admin';
+const SECRET_BANK_PATH = 'secretBanks/default';
+
+export interface SecretBankData {
+  name: string;
+  updatedAt: number;
+  questions: QuizQuestion[];
+}
 
 interface AdminRuntime {
   app: FirebaseApp;
@@ -36,6 +51,13 @@ function getAdminRuntime(): AdminRuntime | null {
 
 export function isAdminFirebaseConfigured(): boolean {
   return Boolean(getActiveFirebaseConfig());
+}
+
+export function createAdminRoomAdapter(): FirebaseRoomAdapter | null {
+  const config = getActiveFirebaseConfig();
+  const runtime = getAdminRuntime();
+  if (!config || !runtime) return null;
+  return new FirebaseRoomAdapter(config, runtime.app);
 }
 
 export function subscribeAdminAuth(
@@ -132,4 +154,122 @@ export async function deleteAdminGameHistory(historyId: string): Promise<void> {
     throw new Error('尚未設定 Firebase');
   }
   await remove(ref(runtime.db, `gameHistory/${historyId}`));
+}
+
+export type FetchSecretBankResult =
+  | { ok: true; bank: SecretBankData }
+  | { ok: false; reason: 'unconfigured' | 'denied' | 'error'; message: string };
+
+export async function fetchSecretBank(): Promise<FetchSecretBankResult> {
+  const runtime = getAdminRuntime();
+  if (!runtime) {
+    return {
+      ok: false,
+      reason: 'unconfigured',
+      message: '尚未設定 Firebase 連線資訊。',
+    };
+  }
+  try {
+    const snap = await get(ref(runtime.db, SECRET_BANK_PATH));
+    if (!snap.exists()) {
+      return {
+        ok: true,
+        bank: { name: '秘密題庫', updatedAt: 0, questions: [] },
+      };
+    }
+    const raw = snap.val() as Partial<SecretBankData> | null;
+    const questions = Array.isArray(raw?.questions)
+      ? raw.questions.filter(
+          (q): q is QuizQuestion =>
+            Boolean(
+              q &&
+                typeof q.id === 'string' &&
+                typeof q.prompt === 'string' &&
+                Array.isArray(q.options) &&
+                q.options.length === 4
+            )
+        )
+      : [];
+    return {
+      ok: true,
+      bank: {
+        name: typeof raw?.name === 'string' && raw.name.trim() ? raw.name.trim() : '秘密題庫',
+        updatedAt: typeof raw?.updatedAt === 'number' ? raw.updatedAt : 0,
+        questions,
+      },
+    };
+  } catch (err: unknown) {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    const msg = err instanceof Error ? err.message : String(err || '');
+    if (
+      code.toLowerCase().includes('permission') ||
+      msg.toLowerCase().includes('permission_denied')
+    ) {
+      return {
+        ok: false,
+        reason: 'denied',
+        message: '此 Google 帳號沒有管理員權限，無法存取秘密題庫。',
+      };
+    }
+    return {
+      ok: false,
+      reason: 'error',
+      message: msg || '讀取秘密題庫失敗',
+    };
+  }
+}
+
+export async function saveSecretBank(
+  name: string,
+  questions: QuizQuestion[]
+): Promise<SecretBankData> {
+  const runtime = getAdminRuntime();
+  if (!runtime) {
+    throw new Error('尚未設定 Firebase');
+  }
+  const cleanQuestions: QuizQuestion[] = questions.map((q) => ({
+    id: q.id,
+    prompt: q.prompt.trim(),
+    options: [
+      q.options[0].trim(),
+      q.options[1].trim(),
+      q.options[2].trim(),
+      q.options[3].trim(),
+    ],
+    correctIndex: q.correctIndex,
+    ...(q.explanation?.trim() ? { explanation: q.explanation.trim() } : {}),
+  }));
+  const payload: SecretBankData = {
+    name: name.trim() || '秘密題庫',
+    updatedAt: Date.now(),
+    questions: cleanQuestions,
+  };
+  await set(ref(runtime.db, SECRET_BANK_PATH), payload);
+  return payload;
+}
+
+export async function fetchAdminTheme(): Promise<AppThemeId> {
+  const runtime = getAdminRuntime();
+  if (!runtime) {
+    throw new Error('尚未設定 Firebase');
+  }
+  const snap = await get(ref(runtime.db, THEME_RTDB_PATH));
+  const next = normalizeThemeId(snap.val());
+  saveLocalTheme(next);
+  return next;
+}
+
+export async function saveAdminTheme(theme: AppThemeId): Promise<AppThemeId> {
+  const clean = normalizeThemeId(theme);
+  const runtime = getAdminRuntime();
+  if (!runtime) {
+    saveLocalTheme(clean);
+    return clean;
+  }
+  await set(ref(runtime.db, THEME_RTDB_PATH), clean);
+  saveLocalTheme(clean);
+  return clean;
 }

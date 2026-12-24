@@ -1577,6 +1577,97 @@ export function shuffleIds(ids: string[]): string[] {
   return unique;
 }
 
+export const SECRET_BANK_ID = 'secret';
+
+export function getSelectableBuiltinBanks(): QuestionBank[] {
+  return BUILTIN_QUESTION_BANKS;
+}
+
+export function resolveSelectedBankIds(settings: {
+  bankId?: string;
+  bankIds?: string[];
+}): string[] {
+  const validIds = new Set(BUILTIN_QUESTION_BANKS.map((b) => b.id));
+  if (Array.isArray(settings.bankIds) && settings.bankIds.length > 0) {
+    const filtered = Array.from(
+      new Set(settings.bankIds.filter((id) => validIds.has(id)))
+    );
+    if (filtered.length > 0) return filtered;
+  }
+  if (settings.bankId === MIXED_BANK_ID) {
+    return BUILTIN_QUESTION_BANKS.map((b) => b.id);
+  }
+  if (settings.bankId && validIds.has(settings.bankId)) {
+    return [settings.bankId];
+  }
+  return [DEFAULT_BANK_ID];
+}
+
+export function formatSelectedBankNames(bankIds: string[]): string {
+  const valid = BUILTIN_QUESTION_BANKS.filter((b) => bankIds.includes(b.id));
+  if (valid.length === 0) return BUILTIN_QUESTION_BANKS[0].name;
+  if (valid.length === BUILTIN_QUESTION_BANKS.length) {
+    return `全部題庫（${valid.length}）`;
+  }
+  return valid.map((b) => b.name).join(' + ');
+}
+
+export function countAvailableQuestions(
+  bankIds: string[],
+  includeSecretCount = 0
+): number {
+  const set = new Set(bankIds);
+  let count = 0;
+  for (const b of BUILTIN_QUESTION_BANKS) {
+    if (set.has(b.id)) count += b.questions.length;
+  }
+  return count + Math.max(0, includeSecretCount);
+}
+
+/**
+ * Draw question IDs across multiple selected built-in banks.
+ * When secretQuestions are provided, ALL of them are prioritized into the draw first
+ * (shuffled; capped at totalLimit if secret count exceeds totalLimit),
+ * and any remaining slots are filled randomly from the other selected built-in banks.
+ * The final list is shuffled so secret questions blend naturally throughout the match.
+ */
+export function buildMultiBankQuestionIds(
+  bankIds: string[],
+  secretQuestions?: QuizQuestion[] | null,
+  totalLimit?: number
+): string[] {
+  const validBuiltinIds = new Set(bankIds);
+  const builtinPoolIds = shuffleIds(
+    BUILTIN_QUESTION_BANKS.filter((b) => validBuiltinIds.has(b.id)).flatMap((b) =>
+      b.questions.map((q) => q.id)
+    )
+  );
+  const secretList =
+    secretQuestions && secretQuestions.length > 0
+      ? shuffleIds(secretQuestions.map((q) => q.id))
+      : [];
+
+  if (secretList.length === 0) {
+    return typeof totalLimit === 'number' && totalLimit > 0
+      ? builtinPoolIds.slice(0, totalLimit)
+      : builtinPoolIds;
+  }
+
+  const limit =
+    typeof totalLimit === 'number' && totalLimit > 0
+      ? totalLimit
+      : secretList.length + builtinPoolIds.length;
+
+  const chosenSecret = secretList.slice(0, limit);
+  const remain = Math.max(0, limit - chosenSecret.length);
+  const secretSet = new Set(chosenSecret);
+  const fillFromBuiltin = builtinPoolIds
+    .filter((id) => !secretSet.has(id))
+    .slice(0, remain);
+
+  return shuffleIds([...chosenSecret, ...fillFromBuiltin]);
+}
+
 export function buildBankQuestionIds(bankId: string, shuffle = false): string[] {
   if (bankId === MIXED_BANK_ID) {
     const all = BUILTIN_QUESTION_BANKS.flatMap((b) => b.questions);
@@ -1593,18 +1684,19 @@ export function resolveQuestionById(
   customQuestions?: QuizQuestion[] | null
 ): QuizQuestion | null {
   if (!questionId) return null;
-  const builtin = BUILTIN_QUESTION_MAP.get(questionId);
-  if (builtin) return builtin;
   if (customQuestions) {
     const custom = customQuestions.find((q) => q.id === questionId);
     if (custom) return custom;
   }
+  const builtin = BUILTIN_QUESTION_MAP.get(questionId);
+  if (builtin) return builtin;
   return null;
 }
 
 export function resolveQuestionsFromSettings(
   settings: {
     bankId?: string;
+    bankIds?: string[];
     questionIds?: string[];
     questions?: QuizQuestion[];
   },
@@ -1634,5 +1726,8 @@ export function resolveQuestionsFromSettings(
     return settings.questions;
   }
 
-  return buildBankQuestions(settings.bankId || DEFAULT_BANK_ID);
+  const selectedIds = resolveSelectedBankIds(settings);
+  return BUILTIN_QUESTION_BANKS.filter((b) => selectedIds.includes(b.id)).flatMap(
+    (b) => cloneQuestions(b.questions)
+  );
 }

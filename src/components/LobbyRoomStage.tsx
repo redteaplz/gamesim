@@ -24,14 +24,30 @@ import {
   type ChairDef,
   type RoomPropDef,
 } from '../platform/roomGeometry';
+import type { AppThemeId } from '../platform/theme';
 import type {
   CoffeeEffect,
+  GiftEffect,
   KickEvent,
   PlayerLobbyPose,
+  PlayerPoseEffect,
   PlayerState,
   RoomPropId,
 } from '../platform/types';
 import { formatScore, sfx } from '../platform/utils';
+import {
+  ChristmasSnowOverlay,
+  ChristmasTreeProp,
+  ChristmasWallLights,
+  ChristmasWreath,
+  getGiftEmote,
+  GIFT_EFFECT_MS,
+  GIFT_UNWRAP_MS,
+  GiftBoxUnwrapOverlay,
+  GiftEffectAura,
+  isGiftEffect,
+  pickRandomGift,
+} from './ChristmasDecor';
 import { CrewmateBody } from './CrewmateAvatar';
 import { SpaceViewport } from './SpaceViewport';
 
@@ -98,6 +114,8 @@ interface LobbyRoomStageProps {
   nextActionHighlight?: boolean;
   nextWaitingText?: string | null;
   onNextAction?: () => void;
+  /** Active visual theme ('default' | 'christmas') */
+  theme?: AppThemeId;
 }
 
 interface LocalVisualState {
@@ -113,7 +131,9 @@ interface LocalVisualState {
   glowUntil?: number;
   drinkStartAt?: number;
   drinkUntil?: number;
-  effectType?: CoffeeEffect | null;
+  unwrapStartAt?: number;
+  unwrapUntil?: number;
+  effectType?: PlayerPoseEffect | null;
   effectStartAt?: number;
   effectUntil?: number;
   effectPoseTs?: number;
@@ -202,7 +222,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   nextActionHighlight = false,
   nextWaitingText = null,
   onNextAction,
+  theme = 'default',
 }) => {
+  const isXmas = theme === 'christmas';
   const isWaiting = stageMode === 'waiting';
   const isPlayingStage = !isWaiting;
   const stageRef = useRef<HTMLDivElement>(null);
@@ -223,6 +245,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     onMovePose,
   });
   const playedDrinkPoseRef = useRef<Map<string, number>>(new Map());
+  const playedUnwrapPoseRef = useRef<Map<string, number>>(new Map());
   const playedEffectPoseRef = useRef<Map<string, number>>(new Map());
   const seenKickIdsRef = useRef<Set<string>>(
     new Set(kickEvent?.id ? [kickEvent.id] : [])
@@ -445,8 +468,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           const nextArrivesAt = now + dur * 1000;
           const triggeredCoffee =
             p.pos?.pr === 'coffee' && poseTs !== existing.lastPoseTs;
-          const coffeeEffect: CoffeeEffect = p.pos?.ef || 'glow';
-          const hasActiveCoffeeEffect =
+          const coffeeEffect: CoffeeEffect =
+            p.pos?.ef === 'giant' || p.pos?.ef === 'dead' ? p.pos.ef : 'glow';
+          const triggeredGift =
+            p.pos?.pr === 'jukebox' &&
+            poseTs !== existing.lastPoseTs &&
+            isGiftEffect(p.pos?.ef);
+          const giftEffect = isGiftEffect(p.pos?.ef) ? p.pos.ef : null;
+          const hasActiveTimedEffect =
             existing.effectType !== null &&
             existing.effectType !== undefined &&
             existing.effectStartAt !== undefined &&
@@ -475,6 +504,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             ...chatPatch,
             ...(triggeredCoffee
               ? {
+                  unwrapStartAt: undefined,
+                  unwrapUntil: undefined,
                   drinkStartAt: nextArrivesAt - 60,
                   drinkUntil: nextArrivesAt + COFFEE_DRINK_MS,
                   glowStartAt:
@@ -499,27 +530,47 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         : '☕ 提神一下！'),
                   respawnForTs: coffeeEffect === 'dead' ? poseTs : undefined,
                 }
-              : p.pos?.pr !== 'coffee'
-                ? hasActiveCoffeeEffect
-                  ? {
-                      // Player finished drinking and moved elsewhere: keep active glow/giant for full 5s!
-                      drinkStartAt: undefined,
-                      drinkUntil: undefined,
-                    }
-                  : {
-                      // Player left before finishing the sip (or effect already ended): cancel pending coffee state
-                      drinkStartAt: undefined,
-                      drinkUntil: undefined,
-                      glowStartAt: undefined,
-                      glowUntil: undefined,
-                      effectType: null,
-                      effectStartAt: undefined,
-                      effectUntil: undefined,
-                      effectPoseTs: undefined,
-                      effectEmote: undefined,
-                      respawnForTs: undefined,
-                    }
-                : {}),
+              : triggeredGift && giftEffect
+                ? {
+                    drinkStartAt: undefined,
+                    drinkUntil: undefined,
+                    glowStartAt: undefined,
+                    glowUntil: undefined,
+                    unwrapStartAt: nextArrivesAt - 60,
+                    unwrapUntil: nextArrivesAt + GIFT_UNWRAP_MS,
+                    effectType: giftEffect,
+                    effectStartAt: nextArrivesAt + GIFT_UNWRAP_MS,
+                    effectUntil:
+                      nextArrivesAt + GIFT_UNWRAP_MS + GIFT_EFFECT_MS,
+                    effectPoseTs: poseTs,
+                    effectEmote: p.pos?.em || getGiftEmote(giftEffect),
+                    respawnForTs: undefined,
+                  }
+                : p.pos?.pr !== 'coffee' && p.pos?.pr !== 'jukebox'
+                  ? hasActiveTimedEffect
+                    ? {
+                        // Player finished sipping/unwrapping and moved elsewhere: keep active 5s effect!
+                        drinkStartAt: undefined,
+                        drinkUntil: undefined,
+                        unwrapStartAt: undefined,
+                        unwrapUntil: undefined,
+                      }
+                    : {
+                        // Player left before finishing (or effect already ended): cancel pending state
+                        drinkStartAt: undefined,
+                        drinkUntil: undefined,
+                        unwrapStartAt: undefined,
+                        unwrapUntil: undefined,
+                        glowStartAt: undefined,
+                        glowUntil: undefined,
+                        effectType: null,
+                        effectStartAt: undefined,
+                        effectUntil: undefined,
+                        effectPoseTs: undefined,
+                        effectEmote: undefined,
+                        respawnForTs: undefined,
+                      }
+                  : {}),
           };
         } else if (hasNewChat) {
           next[p.id] = {
@@ -548,7 +599,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     currentUserId,
   ]);
 
-  // Trigger coffee sip & post-sip twist SFX once per player+pose timestamp when each phase starts
+  // Trigger coffee sip, gift unwrap & post-reveal SFX once per player+pose timestamp
   useEffect(() => {
     if (!isWaiting) return;
     for (const [id, v] of Object.entries(visuals)) {
@@ -567,6 +618,17 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       }
 
       if (
+        v.unwrapStartAt !== undefined &&
+        v.unwrapUntil !== undefined &&
+        clockNow >= v.unwrapStartAt &&
+        clockNow < v.unwrapUntil &&
+        playedUnwrapPoseRef.current.get(id) !== ts
+      ) {
+        playedUnwrapPoseRef.current.set(id, ts);
+        sfx.giftUnwrap();
+      }
+
+      if (
         v.effectType &&
         v.effectStartAt !== undefined &&
         v.effectUntil !== undefined &&
@@ -577,12 +639,16 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         playedEffectPoseRef.current.set(id, ts);
         if (v.effectType === 'giant') sfx.marioGrow();
         else if (v.effectType === 'dead') sfx.amongUsDeath();
+        else if (v.effectType === 'gift_snow') sfx.giftSnow();
+        else if (v.effectType === 'gift_candy') sfx.giftCandy();
+        else if (v.effectType === 'gift_star') sfx.giftStar();
+        else if (v.effectType === 'gift_coal') sfx.giftCoal();
         else sfx.powerup();
       }
     }
   }, [isWaiting, visuals, clockNow]);
 
-  // Lightweight local animation clock (updates while walking, dropping, drinking, chatting, or under timed effects, and triggers 5s death respawn)
+  // Lightweight local animation clock (updates while walking, dropping, drinking, unwrapping, chatting, or under timed effects, and triggers 5s death respawn)
   useEffect(() => {
     if (!isWaiting) return;
     const hasActiveTransition = Object.values(visuals).some(
@@ -592,6 +658,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         (v.chatShownAt !== undefined &&
           clockNow - v.chatShownAt < CHAT_BUBBLE_MS + 150) ||
         (v.drinkUntil !== undefined && clockNow < v.drinkUntil + 120) ||
+        (v.unwrapUntil !== undefined && clockNow < v.unwrapUntil + 120) ||
         (v.glowUntil !== undefined && clockNow < v.glowUntil + 120) ||
         (v.effectUntil !== undefined && clockNow < v.effectUntil + 220)
     );
@@ -618,6 +685,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               greeting: '🔄 復活歸隊！',
               drinkStartAt: undefined,
               drinkUntil: undefined,
+              unwrapStartAt: undefined,
+              unwrapUntil: undefined,
               effectType: null,
               effectStartAt: undefined,
               effectUntil: undefined,
@@ -635,6 +704,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               ...v,
               drinkStartAt: undefined,
               drinkUntil: undefined,
+              unwrapStartAt: undefined,
+              unwrapUntil: undefined,
               glowStartAt: undefined,
               glowUntil: undefined,
               effectType: null,
@@ -887,10 +958,17 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     }
     if (!onMovePose) return;
 
-    let ef: CoffeeEffect | null = null;
+    let ef: PlayerPoseEffect | null = null;
     let em = pickEmote(prop);
     if (prop.id === 'jukebox') {
-      sfx.dance();
+      if (isXmas) {
+        const gift = pickRandomGift();
+        ef = gift.id;
+        em = gift.emote;
+        sfx.click();
+      } else {
+        sfx.dance();
+      }
     } else if (prop.id === 'coffee') {
       const roll = Math.random();
       if (roll < 0.05) {
@@ -920,7 +998,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       ef,
       t: getNowRef.current(),
     };
-    if (isCurrentSeated || isCurrentReadyNonHost || prop.id === 'coffee') {
+    if (
+      isCurrentSeated ||
+      isCurrentReadyNonHost ||
+      prop.id === 'coffee' ||
+      (isXmas && prop.id === 'jukebox')
+    ) {
       lastMoveSentAtRef.current = localNow;
       onMovePose(pose);
       return;
@@ -957,8 +1040,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           >
             <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-0.5">
               <div className="flex items-center gap-2 text-xs font-extrabold text-stone-700">
-                <span>🛋️ 休息室大廳</span>
-                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-black text-rose-700 tabular-nums">
+                <span>{isXmas ? '🎄 聖誕休息室大廳' : '🛋️ 休息室大廳'}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-black tabular-nums ${
+                    isXmas
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-rose-100 text-rose-700'
+                  }`}
+                >
                   {players.length} / {maxPlayers} 人
                 </span>
               </div>
@@ -986,27 +1075,41 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       <div
         ref={stageRef}
         onClick={moveSelfToFloor}
-        className={`relative isolate z-0 w-full overflow-hidden rounded-3xl border-2 border-stone-800/15 bg-[#f7efe6] shadow-lg shadow-stone-900/5 select-none transition-[height,min-height,max-height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`relative isolate z-0 w-full overflow-hidden rounded-3xl border-2 shadow-lg select-none transition-[height,min-height,max-height,background-color,border-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isXmas
+            ? 'border-emerald-900/25 bg-[#f4efe7] shadow-emerald-950/10'
+            : 'border-stone-800/15 bg-[#f7efe6] shadow-stone-900/5'
+        } ${
           isPlayingStage
             ? 'h-[46dvh] min-h-[300px] max-h-[420px] sm:h-[400px] sm:max-h-none'
             : 'h-[54dvh] min-h-[370px] max-h-[560px] cursor-pointer sm:h-[540px] sm:max-h-none'
         }`}
         style={{
-          backgroundImage:
-            'linear-gradient(to right, rgba(168, 139, 108, 0.11) 1px, transparent 1px), linear-gradient(to bottom, rgba(168, 139, 108, 0.11) 1px, transparent 1px)',
+          backgroundImage: isXmas
+            ? 'linear-gradient(to right, rgba(22, 101, 52, 0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(190, 18, 60, 0.06) 1px, transparent 1px)'
+            : 'linear-gradient(to right, rgba(168, 139, 108, 0.11) 1px, transparent 1px), linear-gradient(to bottom, rgba(168, 139, 108, 0.11) 1px, transparent 1px)',
           backgroundSize: '34px 34px',
         }}
       >
+        {/* Subtle indoor snowfall overlay (GPU-composited CSS, never blocks clicks) */}
+        {isXmas && <ChristmasSnowOverlay />}
+
         {/* Top Back Wall with Left Space Viewport, Integrated Room Console, and Right Exit Door */}
         <div
-          className={`pointer-events-none absolute inset-x-0 top-0 border-b-4 border-[#d6c2ae] bg-gradient-to-b from-[#3b3348] via-[#4a405a] to-[#584c6b] transition-[height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            isPlayingStage ? 'h-[13.5%]' : 'h-[16.5%]'
-          }`}
+          className={`pointer-events-none absolute inset-x-0 top-0 border-b-4 transition-[height,background-color,border-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            isXmas
+              ? 'border-[#d6b170] bg-gradient-to-b from-[#1a332b] via-[#244439] to-[#2e5548]'
+              : 'border-[#d6c2ae] bg-gradient-to-b from-[#3b3348] via-[#4a405a] to-[#584c6b]'
+          } ${isPlayingStage ? 'h-[13.5%]' : 'h-[16.5%]'}`}
           style={{ zIndex: 2 }}
         >
+          {isXmas && <ChristmasWallLights />}
           <div className="flex h-full items-center justify-between gap-2 px-2.5 sm:px-7">
-            <div className="shrink-0">
-              <SpaceViewport side="left" />
+            <div className="flex shrink-0 items-center gap-1.5">
+              <SpaceViewport side="left" theme={theme} />
+              {isXmas && (
+                <ChristmasWreath className="hidden h-7 w-7 drop-shadow-sm md:block" />
+              )}
             </div>
 
             <AnimatePresence mode="wait" initial={false}>
@@ -1106,7 +1209,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             </AnimatePresence>
 
             {/* Right Wall Exit Door (persistent element smoothly transitions EXIT <-> LOCK) */}
-            <div className="flex h-full shrink-0 items-end justify-end">
+            <div className="flex h-full shrink-0 items-end justify-end gap-1.5">
+              {isXmas && (
+                <ChristmasWreath className="mb-1 hidden h-7 w-7 drop-shadow-sm md:block" />
+              )}
               <button
                 type="button"
                 disabled={!isWaiting || hostStarting}
@@ -1187,12 +1293,20 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               </button>
             </div>
           </div>
-          <div className="absolute inset-x-0 bottom-0 h-1 bg-[#ead9c8]" />
+          <div
+            className={`absolute inset-x-0 bottom-0 h-1 ${
+              isXmas ? 'bg-[#ebd49f]' : 'bg-[#ead9c8]'
+            }`}
+          />
         </div>
 
         {/* Cozy Rug */}
         <div
-          className="pointer-events-none absolute left-1/2 top-[54.5%] h-[68%] w-[70%] -translate-x-1/2 -translate-y-1/2 rounded-[999px] border-2 border-dashed border-rose-300/55 bg-rose-100/35"
+          className={`pointer-events-none absolute left-1/2 top-[54.5%] h-[68%] w-[70%] -translate-x-1/2 -translate-y-1/2 rounded-[999px] border-2 border-dashed transition-colors duration-500 ${
+            isXmas
+              ? 'border-amber-400/65 bg-gradient-to-br from-rose-200/45 via-amber-100/25 to-emerald-200/40'
+              : 'border-rose-300/55 bg-rose-100/35'
+          }`}
           style={{ zIndex: 3 }}
         />
 
@@ -1227,7 +1341,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                           ? '點擊開啟遊戲設定（房主可調整）'
                           : '點擊觀看遊戲設定'
                         : prop.id === 'jukebox'
-                          ? '點擊前往點唱機跟著音樂熱舞！'
+                          ? isXmas
+                            ? '點擊前往聖誕樹拆禮物！（4 種隨機驚喜🎁）'
+                            : '點擊前往點唱機跟著音樂熱舞！'
                           : prop.id === 'coffee'
                             ? '點擊前往咖啡吧碰運氣（發光／神秘彩蛋！）'
                             : `點擊前往「${prop.label}」互動`
@@ -1533,83 +1649,86 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                   </div>
                 )}
 
-                {prop.id === 'jukebox' && (
-                  <div className="relative flex flex-col items-center">
-                    {isActive && (
+                {prop.id === 'jukebox' &&
+                  (isXmas ? (
+                    <ChristmasTreeProp isActive={isActive} />
+                  ) : (
+                    <div className="relative flex flex-col items-center">
+                      {isActive && (
+                        <motion.div
+                          animate={{
+                            scale: [0.95, 1.25, 0.95],
+                            opacity: [0.35, 0.75, 0.35],
+                          }}
+                          transition={{ repeat: Infinity, duration: 0.72 }}
+                          className="pointer-events-none absolute -inset-2 rounded-full bg-gradient-to-r from-fuchsia-400/50 via-amber-300/50 to-cyan-400/50 blur-sm"
+                        />
+                      )}
                       <motion.div
-                        animate={{
-                          scale: [0.95, 1.25, 0.95],
-                          opacity: [0.35, 0.75, 0.35],
-                        }}
-                        transition={{ repeat: Infinity, duration: 0.72 }}
-                        className="pointer-events-none absolute -inset-2 rounded-full bg-gradient-to-r from-fuchsia-400/50 via-amber-300/50 to-cyan-400/50 blur-sm"
-                      />
-                    )}
-                    <motion.div
-                      animate={
-                        isActive
-                          ? { scale: [1, 1.08, 0.96, 1.06, 1] }
-                          : { scale: 1 }
-                      }
-                      transition={
-                        isActive
-                          ? { repeat: Infinity, duration: 0.72, ease: 'easeInOut' }
-                          : { duration: 0.2 }
-                      }
-                      className="relative flex h-11 w-9 flex-col items-center justify-between rounded-t-full rounded-b-md border-2 border-rose-900/70 bg-gradient-to-b from-rose-500 via-amber-400 to-rose-600 p-1 shadow-md sm:h-13 sm:w-10"
-                    >
-                      <div className="h-4 w-6 rounded-t-full border border-amber-100/70 bg-amber-100/90 text-center text-[10px] leading-4">
-                        🎵
-                      </div>
-                      <div className="flex gap-0.5">
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            isActive ? 'animate-ping bg-fuchsia-200' : 'bg-white'
-                          }`}
-                        />
-                        <span className="h-1.5 w-1.5 rounded-full bg-cyan-200" />
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            isActive ? 'animate-ping bg-amber-200' : 'bg-white'
-                          }`}
-                        />
-                      </div>
-                    </motion.div>
-                    {isActive && (
-                      <>
-                        <motion.span
-                          animate={{
-                            y: [0, -12, -18],
-                            x: [0, 5, -3],
-                            opacity: [1, 1, 0],
-                          }}
-                          transition={{ repeat: Infinity, duration: 1.05 }}
-                          className="absolute -top-3 text-xs"
-                        >
-                          🎶
-                        </motion.span>
-                        <motion.span
-                          animate={{
-                            y: [0, -10, -16],
-                            x: [0, -6, 2],
-                            opacity: [0, 1, 0],
-                          }}
-                          transition={{
-                            repeat: Infinity,
-                            duration: 1.15,
-                            delay: 0.45,
-                          }}
-                          className="absolute -left-2 -top-2 text-[11px]"
-                        >
+                        animate={
+                          isActive
+                            ? { scale: [1, 1.08, 0.96, 1.06, 1] }
+                            : { scale: 1 }
+                        }
+                        transition={
+                          isActive
+                            ? { repeat: Infinity, duration: 0.72, ease: 'easeInOut' }
+                            : { duration: 0.2 }
+                        }
+                        className="relative flex h-11 w-9 flex-col items-center justify-between rounded-t-full rounded-b-md border-2 border-rose-900/70 bg-gradient-to-b from-rose-500 via-amber-400 to-rose-600 p-1 shadow-md sm:h-13 sm:w-10"
+                      >
+                        <div className="h-4 w-6 rounded-t-full border border-amber-100/70 bg-amber-100/90 text-center text-[10px] leading-4">
                           🎵
-                        </motion.span>
-                      </>
-                    )}
-                    <span className="mt-0.5 rounded bg-white/85 px-1 text-[8px] font-extrabold text-stone-600 shadow-2xs sm:text-[9px]">
-                      點唱機
-                    </span>
-                  </div>
-                )}
+                        </div>
+                        <div className="flex gap-0.5">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              isActive ? 'animate-ping bg-fuchsia-200' : 'bg-white'
+                            }`}
+                          />
+                          <span className="h-1.5 w-1.5 rounded-full bg-cyan-200" />
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              isActive ? 'animate-ping bg-amber-200' : 'bg-white'
+                            }`}
+                          />
+                        </div>
+                      </motion.div>
+                      {isActive && (
+                        <>
+                          <motion.span
+                            animate={{
+                              y: [0, -12, -18],
+                              x: [0, 5, -3],
+                              opacity: [1, 1, 0],
+                            }}
+                            transition={{ repeat: Infinity, duration: 1.05 }}
+                            className="absolute -top-3 text-xs"
+                          >
+                            🎶
+                          </motion.span>
+                          <motion.span
+                            animate={{
+                              y: [0, -10, -16],
+                              x: [0, -6, 2],
+                              opacity: [0, 1, 0],
+                            }}
+                            transition={{
+                              repeat: Infinity,
+                              duration: 1.15,
+                              delay: 0.45,
+                            }}
+                            className="absolute -left-2 -top-2 text-[11px]"
+                          >
+                            🎵
+                          </motion.span>
+                        </>
+                      )}
+                      <span className="mt-0.5 rounded bg-white/85 px-1 text-[8px] font-extrabold text-stone-600 shadow-2xs sm:text-[9px]">
+                        點唱機
+                      </span>
+                    </div>
+                  ))}
                 </motion.button>
               );
             })}
@@ -1672,15 +1791,25 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 glow: 'drop-shadow-[0_0_9px_rgba(16,185,129,0.6)]',
               }
             : isOccupied
-              ? {
-                  wood: '#78350F',
-                  rim: '#92400E',
-                  backPad: '#FBBF24',
-                  cushion: '#FCD34D',
-                  cushionShade: '#D97706',
-                  stitch: '#FEF3C7',
-                  glow: 'drop-shadow-sm',
-                }
+              ? isXmas
+                ? {
+                    wood: '#7F1D1D',
+                    rim: '#991B1B',
+                    backPad: '#F87171',
+                    cushion: '#FCA5A5',
+                    cushionShade: '#DC2626',
+                    stitch: '#FEF2F2',
+                    glow: 'drop-shadow-sm',
+                  }
+                : {
+                    wood: '#78350F',
+                    rim: '#92400E',
+                    backPad: '#FBBF24',
+                    cushion: '#FCD34D',
+                    cushionShade: '#D97706',
+                    stitch: '#FEF3C7',
+                    glow: 'drop-shadow-sm',
+                  }
               : isInviteToSit
                 ? {
                     wood: '#065F46',
@@ -1691,15 +1820,25 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     stitch: '#ECFDF5',
                     glow: 'drop-shadow-[0_0_6px_rgba(52,211,153,0.45)] group-hover:drop-shadow-[0_0_10px_rgba(16,185,129,0.75)]',
                   }
-                : {
-                    wood: '#78350F',
-                    rim: '#A16207',
-                    backPad: '#FCD34D',
-                    cushion: '#FDE68A',
-                    cushionShade: '#EAB308',
-                    stitch: '#FFFBEB',
-                    glow: 'drop-shadow-sm group-hover:drop-shadow-[0_2px_7px_rgba(244,63,94,0.45)]',
-                  };
+                : isXmas
+                  ? {
+                      wood: '#7F1D1D',
+                      rim: '#B91C1C',
+                      backPad: '#FCA5A5',
+                      cushion: '#FECACA',
+                      cushionShade: '#EF4444',
+                      stitch: '#FEF2F2',
+                      glow: 'drop-shadow-sm group-hover:drop-shadow-[0_2px_7px_rgba(22,163,74,0.45)]',
+                    }
+                  : {
+                      wood: '#78350F',
+                      rim: '#A16207',
+                      backPad: '#FCD34D',
+                      cushion: '#FDE68A',
+                      cushionShade: '#EAB308',
+                      stitch: '#FFFBEB',
+                      glow: 'drop-shadow-sm group-hover:drop-shadow-[0_2px_7px_rgba(244,63,94,0.45)]',
+                    };
 
           return (
             <button
@@ -2290,7 +2429,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 transition={{ duration: 0.25 }}
                 className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs sm:left-5 sm:text-sm"
               >
-                🥤
+                {isXmas ? '🥛' : '🥤'}
               </motion.span>
             )}
             {!isPlayingStage && (
@@ -2302,7 +2441,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 transition={{ duration: 0.25 }}
                 className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs sm:right-5 sm:text-sm"
               >
-                🍿
+                {isXmas ? '🍪' : '🍿'}
               </motion.span>
             )}
           </AnimatePresence>
@@ -2325,6 +2464,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             let isGiant = false;
             let isDead = false;
             let isDrinking = false;
+            let isUnwrapping = false;
+            let activeGiftEffect: GiftEffect | null = null;
             let deadRemainSec = 0;
             let droppedAtKey = 0;
             let activeProp: RoomPropId | null = null;
@@ -2380,6 +2521,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 clockNow < vis.effectUntil;
               isGiant = effectActive && vis.effectType === 'giant';
               isDead = effectActive && vis.effectType === 'dead';
+              activeGiftEffect =
+                effectActive && isGiftEffect(vis.effectType)
+                  ? vis.effectType
+                  : null;
               isDrinking =
                 arrived &&
                 activeProp === 'coffee' &&
@@ -2388,6 +2533,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 vis.drinkUntil !== undefined &&
                 clockNow >= vis.drinkStartAt &&
                 clockNow < vis.drinkUntil;
+              isUnwrapping =
+                arrived &&
+                activeProp === 'jukebox' &&
+                !isDead &&
+                vis.unwrapStartAt !== undefined &&
+                vis.unwrapUntil !== undefined &&
+                clockNow >= vis.unwrapStartAt &&
+                clockNow < vis.unwrapUntil;
 
               if (isDead && vis.effectUntil !== undefined) {
                 deadRemainSec = Math.max(
@@ -2401,13 +2554,20 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 clockNow >= vis.glowStartAt &&
                 clockNow < vis.glowUntil &&
                 !isGiant &&
-                !isDead;
+                !isDead &&
+                !activeGiftEffect;
 
               const expiredCoffeeEasterEgg =
                 (player.pos?.ef === 'dead' && !isDead) ||
                 (player.pos?.ef === 'giant' &&
                   vis.effectUntil !== undefined &&
                   clockNow >= vis.effectUntil);
+              const expiredGiftEffect =
+                isGiftEffect(player.pos?.ef) &&
+                !isUnwrapping &&
+                !activeGiftEffect &&
+                vis.effectUntil !== undefined &&
+                clockNow >= vis.effectUntil;
 
               const chatActive = Boolean(
                 vis.chatText &&
@@ -2423,20 +2583,35 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 chatBubbleKey = `${vis.lastChatTs ?? vis.chatShownAt}`;
               } else if (isDrinking) {
                 bubbleText = '☕ 咕嚕咕嚕～';
+              } else if (isUnwrapping) {
+                bubbleText = '🎁 拆禮物中...';
               } else if (vis.greeting === '🔄 復活歸隊！' && sinceDrop < 2600) {
                 bubbleText = vis.greeting;
-              } else if (player.pos?.em && arrived && !expiredCoffeeEasterEgg) {
+              } else if (
+                player.pos?.em &&
+                arrived &&
+                !expiredCoffeeEasterEgg &&
+                !expiredGiftEffect
+              ) {
                 bubbleText = player.pos.em;
               } else if (vis.greeting && sinceDrop < 2600) {
                 bubbleText = vis.greeting;
               }
             }
 
+            const isGiftCandy = activeGiftEffect === 'gift_candy';
+            const isGiftStar = activeGiftEffect === 'gift_star';
+            const isGiftSnow = activeGiftEffect === 'gift_snow';
+            const isGiftCoal = activeGiftEffect === 'gift_coal';
+
             const isDancing =
               isWaiting &&
-              isInteracting &&
-              activeProp === 'jukebox' &&
-              !isDead;
+              !isDead &&
+              (isGiftCandy ||
+                (isInteracting &&
+                  activeProp === 'jukebox' &&
+                  !isXmas &&
+                  !isGiftEffect(player.pos?.ef)));
 
             const isPicker = Boolean(pickerId && player.id === pickerId);
             const hasAnswered = answeredSet.has(player.id);
@@ -2784,6 +2959,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     </>
                   )}
 
+                  {/* Christmas Tree Gift Unwrap Box & 4 Random Gift Effects */}
+                  {isUnwrapping && <GiftBoxUnwrapOverlay />}
+                  {activeGiftEffect && (
+                    <GiftEffectAura gift={activeGiftEffect} />
+                  )}
+
                   {/* 5-Second Coffee Bar Effects: Glow (90%), Mario Giant (5%), Among Us Death (5%) */}
                   {isGlowing && (
                     <>
@@ -3029,40 +3210,68 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                                       scaleX: [1, 0.97, 0.96, 1, 0.97, 0.96, 1],
                                       scaleY: [1, 1.04, 1.05, 1, 1.04, 1.05, 1],
                                     }
-                                  : isDancing
+                                  : isUnwrapping
                                     ? {
+                                        rotate: [-9, 9, -10, 10, 0],
                                         x: 0,
-                                        y: [0, -9, -1, -7, 0],
-                                        rotate: [-14, 14, -12, 12, -14],
-                                        scaleX: [1, 1.09, 0.93, 1.07, 1],
-                                        scaleY: [1, 0.92, 1.08, 0.94, 1],
+                                        y: [0, -4, -1, -5, 0],
+                                        scaleX: [1, 1.05, 0.96, 1.05, 1],
+                                        scaleY: [1, 0.95, 1.04, 0.95, 1],
                                       }
-                                    : isInteracting && activeProp === 'arcade'
-                                      ? { rotate: [-4, 4, -4], x: 0, y: [0, -3, 0] }
-                                      : isInteracting
-                                        ? { x: 0, y: [0, -2.5, 0], rotate: [0, -3, 0] }
-                                        : isWalking
-                                          ? { rotate: [-5, 5, -5], x: 0, y: [0, -3, 0] }
-                                          : isSitting
+                                    : isGiftStar
+                                      ? {
+                                          x: 0,
+                                          y: [-4, -11, -4],
+                                          rotate: [-4, 4, -4],
+                                          scale: [1.02, 1.09, 1.02],
+                                        }
+                                      : isGiftSnow
+                                        ? {
+                                            x: [-2, 2, -2, 2, 0],
+                                            y: [0, -2, 0],
+                                            rotate: [-3, 3, -3],
+                                          }
+                                        : isGiftCoal
+                                          ? {
+                                              x: [0, -3, 3, -2, 0],
+                                              y: [0, 2, 1, 2, 0],
+                                              rotate: [-6, 6, -5, 4, -4],
+                                              scaleY: [0.96, 0.94, 0.96],
+                                            }
+                                          : isDancing
                                             ? {
-                                                rotate: seatedLookDir
-                                                  ? -seatedLookDir.x * 7.5
-                                                  : 0,
-                                                x: seatedLookDir
-                                                  ? -seatedLookDir.x * 2.2
-                                                  : 0,
-                                                y: seatedLookDir
-                                                  ? [
-                                                      -seatedLookDir.y * 2.0,
-                                                      -seatedLookDir.y * 2.0 - 0.8,
-                                                      -seatedLookDir.y * 2.0,
-                                                    ]
-                                                  : [0, -1, 0],
-                                                scaleY: seatedLookDir
-                                                  ? 1 - seatedLookDir.y * 0.035
-                                                  : 1,
+                                                x: 0,
+                                                y: [0, -9, -1, -7, 0],
+                                                rotate: [-14, 14, -12, 12, -14],
+                                                scaleX: [1, 1.09, 0.93, 1.07, 1],
+                                                scaleY: [1, 0.92, 1.08, 0.94, 1],
                                               }
-                                            : { rotate: 0, x: 0, y: [0, -1.5, 0], scaleY: 1 }
+                                            : isInteracting && activeProp === 'arcade'
+                                              ? { rotate: [-4, 4, -4], x: 0, y: [0, -3, 0] }
+                                              : isInteracting
+                                                ? { x: 0, y: [0, -2.5, 0], rotate: [0, -3, 0] }
+                                                : isWalking
+                                                  ? { rotate: [-5, 5, -5], x: 0, y: [0, -3, 0] }
+                                                  : isSitting
+                                                    ? {
+                                                        rotate: seatedLookDir
+                                                          ? -seatedLookDir.x * 7.5
+                                                          : 0,
+                                                        x: seatedLookDir
+                                                          ? -seatedLookDir.x * 2.2
+                                                          : 0,
+                                                        y: seatedLookDir
+                                                          ? [
+                                                              -seatedLookDir.y * 2.0,
+                                                              -seatedLookDir.y * 2.0 - 0.8,
+                                                              -seatedLookDir.y * 2.0,
+                                                            ]
+                                                          : [0, -1, 0],
+                                                        scaleY: seatedLookDir
+                                                          ? 1 - seatedLookDir.y * 0.035
+                                                          : 1,
+                                                      }
+                                                    : { rotate: 0, x: 0, y: [0, -1.5, 0], scaleY: 1 }
                       }
                       transition={
                         isDead
@@ -3083,25 +3292,48 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                                       times: [0, 0.22, 0.36, 0.52, 0.72, 0.86, 1],
                                       ease: 'easeInOut',
                                     }
-                                  : isDancing
+                                  : isUnwrapping
                                     ? {
-                                        repeat: Infinity,
-                                        duration: 0.72,
+                                        duration: 0.95,
                                         ease: 'easeInOut',
                                       }
-                                    : isInteracting
+                                    : isGiftStar
                                       ? {
                                           repeat: Infinity,
-                                          duration: activeProp === 'arcade' ? 0.35 : 0.65,
+                                          duration: 1.4,
                                           ease: 'easeInOut',
                                         }
-                                      : isWalking
+                                      : isGiftSnow
                                         ? {
                                             repeat: Infinity,
-                                            duration: 0.34,
+                                            duration: 0.9,
                                             ease: 'easeInOut',
                                           }
-                                        : {
+                                        : isGiftCoal
+                                          ? {
+                                              repeat: Infinity,
+                                              duration: 1.1,
+                                              ease: 'easeInOut',
+                                            }
+                                          : isDancing
+                                            ? {
+                                                repeat: Infinity,
+                                                duration: isGiftCandy ? 0.55 : 0.72,
+                                                ease: 'easeInOut',
+                                              }
+                                            : isInteracting
+                                              ? {
+                                                  repeat: Infinity,
+                                                  duration: activeProp === 'arcade' ? 0.35 : 0.65,
+                                                  ease: 'easeInOut',
+                                                }
+                                              : isWalking
+                                                ? {
+                                                    repeat: Infinity,
+                                                    duration: 0.34,
+                                                    ease: 'easeInOut',
+                                                  }
+                                                : {
                                             repeat: Infinity,
                                             duration: 2.2,
                                             ease: 'easeInOut',
