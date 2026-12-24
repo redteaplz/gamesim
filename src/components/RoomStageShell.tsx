@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getGameMeta } from '../platform/gameRegistry';
 import type { ChairDef, RoomPropDef } from '../platform/roomGeometry';
+import type { AppThemeId } from '../platform/theme';
 import type {
   PlayerLobbyPose,
   PlayerState,
@@ -57,6 +58,7 @@ interface RoomStageShellProps {
   secretBankQuestions?: QuizQuestion[] | null;
   secretBankEnabled?: boolean;
   onSecretBankEnabledChange?: (enabled: boolean) => void;
+  theme?: AppThemeId;
 }
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D'];
@@ -74,6 +76,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   secretBankQuestions = null,
   secretBankEnabled = false,
   onSecretBankEnabledChange,
+  theme = 'default',
 }) => {
   const isMusicQuiz = room.meta.gameId === 'music-quiz';
   const status = room.meta.status;
@@ -522,6 +525,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           nextActionHighlight={playingStageProps?.nextActionHighlight ?? false}
           nextWaitingText={playingStageProps?.nextWaitingText ?? null}
           onNextAction={stageCallbacks.onNextAction}
+          theme={theme}
         />
       )}
 

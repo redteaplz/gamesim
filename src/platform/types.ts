@@ -6,13 +6,17 @@ export type RoomPropId = 'wardrobe' | 'arcade' | 'coffee' | 'jukebox';
 
 export type CoffeeEffect = 'glow' | 'giant' | 'dead';
 
+export type GiftEffect = 'gift_snow' | 'gift_candy' | 'gift_star' | 'gift_coal';
+
+export type PlayerPoseEffect = CoffeeEffect | GiftEffect;
+
 export interface PlayerLobbyPose {
   x: number;
   y: number;
   c?: number | null; // synced chair index
   pr?: RoomPropId | null; // synced interactive prop id
   em?: string | null; // synced interaction emote
-  ef?: CoffeeEffect | null; // synced coffee bar easter egg effect
+  ef?: PlayerPoseEffect | null; // synced coffee bar or christmas gift effect
   t: number; // timestamp
 }
 

@@ -1,8 +1,10 @@
 import React from 'react';
 import { motion } from 'framer-motion';
+import type { AppThemeId } from '../platform/theme';
 
 interface SpaceViewportProps {
   side: 'left' | 'right';
+  theme?: AppThemeId;
 }
 
 const LEFT_STARS = [
@@ -25,13 +27,106 @@ const RIGHT_STARS = [
   { x: 35, y: 46, s: 1.1, d: 1.8, delay: 1.9 },
 ];
 
+const WINDOW_SNOW = [
+  { x: 10, s: 2.5, d: 3.4, delay: 0.2 },
+  { x: 24, s: 2, d: 4.1, delay: 1.2 },
+  { x: 38, s: 3, d: 3.8, delay: 0.6 },
+  { x: 54, s: 2, d: 4.5, delay: 2.1 },
+  { x: 68, s: 2.5, d: 3.2, delay: 1.5 },
+  { x: 82, s: 2, d: 4.0, delay: 0.9 },
+  { x: 92, s: 2.5, d: 3.6, delay: 2.4 },
+];
+
 /**
- * Scenic spaceship viewport window with twinkling stars, distant celestial bodies,
- * occasional shooting stars, and a tiny drifting astronaut passing by.
+ * Scenic viewport window:
+ * - default: spaceship window with twinkling stars, meteors, and mini drifting astronaut
+ * - christmas: snowy winter night window with falling snow, glowing moon, and Santa's sleigh
  */
-export const SpaceViewport: React.FC<SpaceViewportProps> = ({ side }) => {
+export const SpaceViewport: React.FC<SpaceViewportProps> = ({
+  side,
+  theme = 'default',
+}) => {
   const isLeft = side === 'left';
   const stars = isLeft ? LEFT_STARS : RIGHT_STARS;
+
+  if (theme === 'christmas') {
+    return (
+      <div
+        className="relative h-8 w-20 overflow-hidden rounded-lg border-2 border-[#a87541] bg-gradient-to-b from-[#0a1d36] via-[#123057] to-[#234d7a] shadow-[inset_0_2px_8px_rgba(0,0,0,0.65),0_1px_0_rgba(255,244,214,0.28)] sm:h-11 sm:w-28 sm:rounded-xl md:w-36"
+        aria-hidden="true"
+      >
+        <div className="pointer-events-none absolute -top-2 right-2 h-6 w-12 rounded-full bg-emerald-300/20 blur-md" />
+        <div className="pointer-events-none absolute right-2 top-1.5 h-3.5 w-3.5 rounded-full bg-amber-100 shadow-[0_0_10px_rgba(254,243,199,0.95)] sm:right-3 sm:h-4.5 sm:w-4.5" />
+
+        {stars.slice(0, 5).map((star, idx) => (
+          <motion.span
+            key={idx}
+            animate={{ opacity: [0.3, 1, 0.3] }}
+            transition={{
+              repeat: Infinity,
+              duration: star.d,
+              delay: star.delay,
+              ease: 'easeInOut',
+            }}
+            style={{
+              left: `${star.x}%`,
+              top: `${star.y * 0.65}%`,
+              width: `${star.s}px`,
+              height: `${star.s}px`,
+            }}
+            className="absolute rounded-full bg-amber-50"
+          />
+        ))}
+
+        {WINDOW_SNOW.map((f, idx) => (
+          <motion.span
+            key={idx}
+            animate={{ y: [-6, 52], x: [0, idx % 2 === 0 ? 5 : -4], opacity: [0, 0.95, 0.9, 0] }}
+            transition={{
+              repeat: Infinity,
+              duration: f.d,
+              delay: f.delay,
+              ease: 'linear',
+            }}
+            style={{ left: `${f.x}%`, top: 0, width: `${f.s}px`, height: `${f.s}px` }}
+            className="pointer-events-none absolute rounded-full bg-white/95 shadow-[0_0_3px_rgba(255,255,255,0.9)]"
+          />
+        ))}
+
+        {/* Occasional Flying Santa Sleigh */}
+        <motion.div
+          initial={{ x: -34, y: 10, opacity: 0 }}
+          animate={{
+            x: [-34, 165],
+            y: [11, 7, 13, 8],
+            opacity: [0, 1, 1, 0],
+          }}
+          transition={{
+            repeat: Infinity,
+            duration: 5.5,
+            delay: 2.5,
+            repeatDelay: 11,
+            ease: 'linear',
+            times: [0, 0.08, 0.9, 1],
+          }}
+          className="pointer-events-none absolute left-0 top-0 flex items-center gap-0.5 text-[9px] drop-shadow-[0_0_5px_rgba(254,243,199,0.9)] sm:text-[11px]"
+        >
+          <span>🛷</span>
+          <span>🦌</span>
+        </motion.div>
+
+        {/* Snowy Pine Hills Silhouette */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2.5 rounded-t-[100%] bg-gradient-to-t from-slate-100 via-sky-50 to-white/95" />
+        <div className="pointer-events-none absolute -bottom-0.5 left-1.5 h-3.5 w-3 bg-[#173c32] [clip-path:polygon(50%_0%,0%_100%,100%_100%)]" />
+        <div className="pointer-events-none absolute -bottom-0.5 left-4 h-2.5 w-2.5 bg-[#1e4d40] [clip-path:polygon(50%_0%,0%_100%,100%_100%)]" />
+        <div className="pointer-events-none absolute -bottom-0.5 right-3 h-3 w-2.5 bg-[#173c32] [clip-path:polygon(50%_0%,0%_100%,100%_100%)]" />
+
+        {/* Cross Window Mullion + Frost Rim */}
+        <div className="pointer-events-none absolute inset-y-0 left-1/2 w-[1.5px] -translate-x-1/2 bg-[#b57c45]/75" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-white/85 blur-[0.5px]" />
+      </div>
+    );
+  }
 
   return (
     <div

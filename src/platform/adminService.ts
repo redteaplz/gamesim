@@ -14,6 +14,12 @@ import { get, getDatabase, ref, remove, set, type Database } from 'firebase/data
 import type { QuizQuestion } from '../games/quick-quiz/types';
 import { FirebaseRoomAdapter } from './adapters/firebaseAdapter';
 import { getActiveFirebaseConfig } from './firebaseConfig';
+import {
+  normalizeThemeId,
+  saveLocalTheme,
+  THEME_RTDB_PATH,
+  type AppThemeId,
+} from './theme';
 import type { GameHistoryEntry } from './types';
 
 const ADMIN_APP_NAME = 'gamesim-admin';
@@ -243,4 +249,27 @@ export async function saveSecretBank(
   };
   await set(ref(runtime.db, SECRET_BANK_PATH), payload);
   return payload;
+}
+
+export async function fetchAdminTheme(): Promise<AppThemeId> {
+  const runtime = getAdminRuntime();
+  if (!runtime) {
+    throw new Error('尚未設定 Firebase');
+  }
+  const snap = await get(ref(runtime.db, THEME_RTDB_PATH));
+  const next = normalizeThemeId(snap.val());
+  saveLocalTheme(next);
+  return next;
+}
+
+export async function saveAdminTheme(theme: AppThemeId): Promise<AppThemeId> {
+  const clean = normalizeThemeId(theme);
+  const runtime = getAdminRuntime();
+  if (!runtime) {
+    saveLocalTheme(clean);
+    return clean;
+  }
+  await set(ref(runtime.db, THEME_RTDB_PATH), clean);
+  saveLocalTheme(clean);
+  return clean;
 }

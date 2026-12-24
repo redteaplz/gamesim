@@ -9,6 +9,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Palette,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -22,6 +23,7 @@ import {
   formatSelectedBankNames,
 } from '../games/quick-quiz/questionBanks';
 import type { QuizQuestion, QuizSettings } from '../games/quick-quiz/types';
+import { AdminThemePanel } from './AdminThemePanel';
 import { CrewmateBadge } from './CrewmateAvatar';
 import { RoomStageShell } from './RoomStageShell';
 import { SecretBankPanel } from './SecretBankPanel';
@@ -29,8 +31,10 @@ import {
   createAdminRoomAdapter,
   deleteAdminGameHistory,
   fetchAdminGameHistory,
+  fetchAdminTheme,
   fetchSecretBank,
   isAdminFirebaseConfigured,
+  saveAdminTheme,
   saveSecretBank,
   signInAdminWithGoogle,
   signOutAdmin,
@@ -42,6 +46,11 @@ import {
   loadLocalGameHistory,
 } from '../platform/adapters/localAdapter';
 import { getGameMeta } from '../platform/gameRegistry';
+import {
+  DEFAULT_THEME_ID,
+  subscribeGlobalTheme,
+  type AppThemeId,
+} from '../platform/theme';
 import type {
   GameHistoryEntry,
   RoomAdapter,
@@ -130,7 +139,11 @@ export const AdminView: React.FC = () => {
   const [fetchError, setFetchError] = useState('');
   const [entries, setEntries] = useState<GameHistoryEntry[]>([]);
 
-  const [activeTab, setActiveTab] = useState<'history' | 'secret'>('history');
+  const [activeTab, setActiveTab] = useState<'history' | 'secret' | 'theme'>('history');
+  const [appTheme, setAppTheme] = useState<AppThemeId>(DEFAULT_THEME_ID);
+  const [themeSaving, setThemeSaving] = useState(false);
+  const [themeSavedNotice, setThemeSavedNotice] = useState(false);
+  const [themeError, setThemeError] = useState('');
   const [secretBank, setSecretBank] = useState<SecretBankData>({
     name: '秘密題庫',
     updatedAt: 0,
@@ -222,6 +235,39 @@ export const AdminView: React.FC = () => {
       void loadSecretBankData();
     }
   }, [activeTab, firebaseConfigured, user, accessDenied, secretLoaded, secretLoading, loadSecretBankData]);
+
+  useEffect(() => {
+    return subscribeGlobalTheme(setAppTheme);
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'theme' && firebaseConfigured && user && !accessDenied) {
+      void fetchAdminTheme()
+        .then((next) => setAppTheme(next))
+        .catch(() => {});
+    }
+  }, [activeTab, firebaseConfigured, user, accessDenied]);
+
+  const handleSelectTheme = async (nextTheme: AppThemeId) => {
+    setThemeSaving(true);
+    setThemeError('');
+    setThemeSavedNotice(false);
+    try {
+      const saved = await saveAdminTheme(nextTheme);
+      setAppTheme(saved);
+      setThemeSavedNotice(true);
+      window.setTimeout(() => setThemeSavedNotice(false), 2200);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (msg.toLowerCase().includes('permission_denied')) {
+        setThemeError('無權限寫入 appConfig/theme，請確認 Firebase 安全規則已更新且登入帳號正確。');
+      } else {
+        setThemeError(msg || '儲存佈景主題失敗');
+      }
+    } finally {
+      setThemeSaving(false);
+    }
+  };
 
   // Subscribe to active admin-hosted secret room
   const hostedRoomCode = hostedRoom?.meta?.code || null;
@@ -611,6 +657,7 @@ export const AdminView: React.FC = () => {
               secretBankQuestions={secretBank.questions}
               secretBankEnabled={secretBankEnabled}
               onSecretBankEnabledChange={setSecretBankEnabled}
+              theme={appTheme}
             />
           </div>
         ) : (
@@ -618,11 +665,11 @@ export const AdminView: React.FC = () => {
           canShowDashboard && (
             <>
               {/* Admin Tabs */}
-              <div className="flex items-center gap-2 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-sm">
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-sm">
                 <button
                   type="button"
                   onClick={() => setActiveTab('history')}
-                  className={`flex-1 cursor-pointer rounded-xl px-4 py-2 text-xs font-black transition ${
+                  className={`flex-1 cursor-pointer whitespace-nowrap rounded-xl px-3 py-2 text-xs font-black transition ${
                     activeTab === 'history'
                       ? 'bg-stone-900 text-white shadow-xs'
                       : 'text-stone-600 hover:bg-stone-100'
@@ -633,7 +680,7 @@ export const AdminView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setActiveTab('secret')}
-                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black transition ${
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-black transition ${
                     activeTab === 'secret'
                       ? 'bg-stone-900 text-white shadow-xs'
                       : 'text-stone-600 hover:bg-stone-100'
@@ -642,9 +689,30 @@ export const AdminView: React.FC = () => {
                   <Lock className="h-3.5 w-3.5" />
                   秘密題庫管理與開房
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('theme')}
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-black transition ${
+                    activeTab === 'theme'
+                      ? 'bg-stone-900 text-white shadow-xs'
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  <Palette className="h-3.5 w-3.5" />
+                  佈景主題（{appTheme === 'christmas' ? '🎄 聖誕' : '🎉 預設'}）
+                </button>
               </div>
 
-              {activeTab === 'secret' ? (
+              {activeTab === 'theme' ? (
+                <AdminThemePanel
+                  activeTheme={appTheme}
+                  firebaseConfigured={firebaseConfigured}
+                  saving={themeSaving}
+                  savedNotice={themeSavedNotice}
+                  error={themeError}
+                  onSelectTheme={(t) => void handleSelectTheme(t)}
+                />
+              ) : activeTab === 'secret' ? (
                 firebaseConfigured ? (
                   <SecretBankPanel
                     key={secretBank.updatedAt}

@@ -16,6 +16,11 @@ import {
 import type { QuizQuestion, QuizSettings } from './games/quick-quiz/types';
 import { registerServiceWorker } from './platform/pwa';
 import { getRoomAdapter } from './platform/roomService';
+import {
+  DEFAULT_THEME_ID,
+  subscribeGlobalTheme,
+  type AppThemeId,
+} from './platform/theme';
 import type { RoomAdapter, RoomData } from './platform/types';
 import { loadSavedProfile, saveProfile } from './platform/utils';
 import { APP_VERSION } from './platform/version';
@@ -67,10 +72,16 @@ export function App() {
     null
   );
   const [showReconnecting, setShowReconnecting] = useState(false);
+  const [theme, setTheme] = useState<AppThemeId>(DEFAULT_THEME_ID);
   const hasConnectedOnceRef = useRef(false);
   const reconnectTimerRef = useRef<number | null>(null);
   const prevRoomRef = useRef<RoomData | null>(null);
   const voluntaryLeaveRef = useRef(false);
+
+  // Subscribe to globally configured theme (RTDB appConfig/theme + local fallback)
+  useEffect(() => {
+    return subscribeGlobalTheme(setTheme);
+  }, []);
 
   // Monitor real Firebase connection status (ignore initial connect; debounce brief drops by 1s)
   useEffect(() => {
@@ -340,7 +351,7 @@ export function App() {
           }}
           className="flex items-center gap-2 rounded-2xl bg-white/80 px-3 py-1.5 text-sm font-black text-stone-900 shadow-sm ring-1 ring-stone-200/70 backdrop-blur transition hover:bg-white"
         >
-          <span className="text-lg">🎉</span>
+          <span className="text-lg">{theme === 'christmas' ? '🎄' : '🎉'}</span>
           <span>遊戲大廳</span>
         </button>
 
@@ -418,6 +429,7 @@ export function App() {
             customQuestions={customQuestions}
             musicTracks={musicTracks}
             adapter={adapter}
+            theme={theme}
             onCustomQuestionsLoaded={setCustomQuestions}
             onMusicTracksLoaded={setMusicTracks}
             onLeave={handleLeaveRoom}
