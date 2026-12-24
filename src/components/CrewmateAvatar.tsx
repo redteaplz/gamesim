@@ -414,6 +414,160 @@ export const CrewmateHat: React.FC<CrewmateHatProps> = ({ hat, scale = 1 }) => {
           </svg>
         </div>
       );
+    case 'santa_hat':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-4.5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="32" height="22" viewBox="0 0 32 22" fill="none">
+            <path
+              d="M5 17C5 10.5 10 3.5 17.5 3.5C22.5 3.5 25.5 7 27 11.5L23.5 13C22 9.5 19.5 8 17 8.5C15 9 18 12.5 20.5 17H5Z"
+              fill="#DC2626"
+              stroke="#7F1D1D"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            <rect
+              x="3.5"
+              y="14.5"
+              width="20"
+              height="5.2"
+              rx="2.6"
+              fill="#FFFFFF"
+              stroke="#94A3B8"
+              strokeWidth="1.3"
+            />
+            <circle cx="26.5" cy="12" r="3" fill="#FFFFFF" stroke="#94A3B8" strokeWidth="1.3" />
+          </svg>
+        </div>
+      );
+    case 'reindeer_antlers':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-4.5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="36" height="20" viewBox="0 0 36 20" fill="none">
+            {/* Left antler */}
+            <path
+              d="M11 18L7.5 11L4 7.5M7.5 11L10.5 6.5M6.2 9.5L4.5 11.5"
+              stroke="#78350F"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Right antler */}
+            <path
+              d="M25 18L28.5 11L32 7.5M28.5 11L25.5 6.5M29.8 9.5L31.5 11.5"
+              stroke="#78350F"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {/* Holly leaves & berries in center */}
+            <ellipse cx="14.5" cy="16.5" rx="3.2" ry="1.8" transform="rotate(-18 14.5 16.5)" fill="#16A34A" stroke="#14532D" strokeWidth="1" />
+            <ellipse cx="21.5" cy="16.5" rx="3.2" ry="1.8" transform="rotate(18 21.5 16.5)" fill="#16A34A" stroke="#14532D" strokeWidth="1" />
+            <circle cx="18" cy="16.2" r="1.7" fill="#DC2626" stroke="#7F1D1D" strokeWidth="0.8" />
+          </svg>
+        </div>
+      );
+    case 'elf_hat':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-4.5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="32" height="22" viewBox="0 0 32 22" fill="none">
+            <path
+              d="M5 17C6 10.5 10.5 4.5 18 3C21.5 2.5 24 4.5 25.5 8C23 7 20.5 8 19.5 10.5L22 17H5Z"
+              fill="#16A34A"
+              stroke="#14532D"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            {/* Red zigzag trim */}
+            <path
+              d="M4 17L7.5 12.5L10.5 17L13.5 12.5L16.5 17L19.5 12.5L23 17H4Z"
+              fill="#DC2626"
+              stroke="#7F1D1D"
+              strokeWidth="1.1"
+              strokeLinejoin="round"
+            />
+            {/* Gold bell */}
+            <circle cx="26" cy="8.5" r="2.6" fill="#FACC15" stroke="#92400E" strokeWidth="1.2" />
+            <circle cx="25.3" cy="7.8" r="0.7" fill="#FEF08A" />
+          </svg>
+        </div>
+      );
+    case 'xmas_tree_hat':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-5.5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="28" height="26" viewBox="0 0 28 26" fill="none">
+            {/* Star on top */}
+            <path
+              d="M14 1.2L15.1 3.7L17.8 4L15.7 5.7L16.3 8.3L14 6.9L11.7 8.3L12.3 5.7L10.2 4L12.9 3.7L14 1.2Z"
+              fill="#FACC15"
+              stroke="#B45309"
+              strokeWidth="0.9"
+              strokeLinejoin="round"
+            />
+            {/* Tree tiers */}
+            <path d="M5 23L14 12L23 23H5Z" fill="#15803D" stroke="#14532D" strokeWidth="1.3" strokeLinejoin="round" />
+            <path d="M7.5 16.5L14 8.5L20.5 16.5H7.5Z" fill="#16A34A" stroke="#14532D" strokeWidth="1.3" strokeLinejoin="round" />
+            {/* Ornaments */}
+            <circle cx="11.5" cy="14.5" r="1.3" fill="#EF4444" />
+            <circle cx="16.2" cy="13.5" r="1.2" fill="#FACC15" />
+            <circle cx="9.8" cy="20.5" r="1.4" fill="#38BDF8" />
+            <circle cx="14.5" cy="19.5" r="1.3" fill="#F43F5E" />
+            <circle cx="18.8" cy="20.5" r="1.3" fill="#FDE047" />
+          </svg>
+        </div>
+      );
+    case 'snowman_hat':
+      return (
+        <div
+          style={baseStyle}
+          className="pointer-events-none absolute -top-4.5 left-1/2 z-20 -translate-x-1/2"
+        >
+          <svg width="30" height="22" viewBox="0 0 30 22" fill="none">
+            <rect
+              x="7"
+              y="3"
+              width="16"
+              height="13.5"
+              rx="2"
+              fill="#1E293B"
+              stroke="#0F172A"
+              strokeWidth="1.4"
+            />
+            {/* Snow frosting on top */}
+            <path
+              d="M7 5.5C7 3.8 8.3 2.5 10 2.5H20C21.7 2.5 23 3.8 23 5.5C21.5 6.8 19.8 5.2 18 6.4C16 7.5 14 5.2 12 6.5C10.2 7.5 8.4 6.3 7 5.5Z"
+              fill="#FFFFFF"
+              stroke="#CBD5E1"
+              strokeWidth="1"
+            />
+            {/* Red ribbon band */}
+            <rect x="7" y="12" width="16" height="3.2" fill="#DC2626" />
+            {/* Brim */}
+            <ellipse
+              cx="15"
+              cy="17"
+              rx="12.5"
+              ry="2.8"
+              fill="#1E293B"
+              stroke="#0F172A"
+              strokeWidth="1.4"
+            />
+            {/* Tiny holly */}
+            <circle cx="19.5" cy="13.6" r="1.3" fill="#FACC15" stroke="#92400E" strokeWidth="0.7" />
+          </svg>
+        </div>
+      );
     default: {
       // Crisp emoji headwear fallback (grad_cap, cowboy, pirate)
       const opt = getHatOption(hat);
