@@ -5,7 +5,7 @@
         ".read": "auth != null",
         ".write": "auth != null && ((!data.exists() && newData.child('meta/hostId').val() === auth.uid) || (!newData.exists() && data.child('meta/hostId').val() === auth.uid))",
         "meta": {
-          ".write": "auth != null && (auth.uid === data.child('hostId').val() || ((!root.child('rooms/' + $roomCode + '/players/' + data.child('hostId').val()).exists() || root.child('rooms/' + $roomCode + '/players/' + data.child('hostId').val() + '/online').val() === false) && newData.child('hostId').val() === auth.uid))",
+          ".write": "auth != null && (auth.uid === data.child('hostId').val() || (data.child('strictHost').val() !== true && (!root.child('rooms/' + $roomCode + '/players/' + data.child('hostId').val()).exists() || root.child('rooms/' + $roomCode + '/players/' + data.child('hostId').val() + '/online').val() === false) && newData.child('hostId').val() === auth.uid))",
           "wardrobeLock": {
             ".write": "auth != null && (newData.child('playerId').val() === auth.uid || (!newData.exists() && data.child('playerId').val() === auth.uid) || auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || !root.child('rooms/' + $roomCode + '/players/' + data.child('playerId').val()).exists() || root.child('rooms/' + $roomCode + '/players/' + data.child('playerId').val() + '/online').val() === false || (data.child('lockedAt').isNumber() && data.child('lockedAt').val() + 45000 < now))"
           }
@@ -88,6 +88,10 @@
         ".read": "auth != null",
         ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()"
       }
+    },
+    "secretBanks": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'YOUR_ADMIN_EMAIL@gmail.com'",
+      ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'YOUR_ADMIN_EMAIL@gmail.com'"
     },
     "gameHistory": {
       ".indexOn": ["createdAt", "status", "gameId", "roomCode"],

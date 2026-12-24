@@ -49,8 +49,9 @@ export class FirebaseRoomAdapter implements RoomAdapter {
   private presenceUnsub: (() => void) | null = null;
   private presenceOnlineRef: ReturnType<typeof ref> | null = null;
 
-  constructor(config: FirebaseClientConfig) {
-    this.app = getApps().length ? getApp() : initializeApp(config);
+  constructor(config: FirebaseClientConfig, existingApp?: FirebaseApp) {
+    this.app =
+      existingApp || (getApps().length ? getApp() : initializeApp(config));
     this.auth = getAuth(this.app);
     this.db = getDatabase(this.app);
 
@@ -131,7 +132,8 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     gameId: string,
     profile: PlayerProfile,
     settings: Record<string, unknown>,
-    maxPlayers = 8
+    maxPlayers = 8,
+    options?: { strictHost?: boolean }
   ): Promise<RoomData> {
     const user = await this.ensureUser(profile);
     const clampedMax = Math.min(16, Math.max(2, Math.round(maxPlayers)));
@@ -167,6 +169,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
           status: 'waiting',
           createdAt: now,
           historyId,
+          ...(options?.strictHost ? { strictHost: true } : {}),
           wardrobeLock: null,
           settings,
         },
@@ -364,6 +367,16 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     });
   }
 
+  async deleteRoom(code: string): Promise<void> {
+    const upper = code.trim().toUpperCase();
+    this.clearPresence();
+    await Promise.all([
+      remove(ref(this.db, this.submissionsPath(upper))).catch(() => {}),
+      remove(ref(this.db, this.quizPath(upper))).catch(() => {}),
+      remove(ref(this.db, this.roomPath(upper))).catch(() => {}),
+    ]);
+  }
+
   async leaveRoom(code: string, playerId: string): Promise<void> {
     const upper = code.trim().toUpperCase();
     const onlineRef = ref(
@@ -379,6 +392,11 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     const otherRealPlayers = Object.values(room.players || {}).filter(
       (p) => Boolean(p && p.id && !p.isBot && p.id !== playerId)
     );
+    // Strict-host (secret bank) rooms close immediately for everyone when host leaves
+    if (room.meta?.strictHost && room.meta?.hostId === playerId) {
+      await this.deleteRoom(upper);
+      return;
+    }
     if (otherRealPlayers.length === 0) {
       // Ensure caller is host before deleting entire room (matches hardened RTDB rules)
       if (room.meta?.hostId !== playerId) {
@@ -386,11 +404,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
           () => {}
         );
       }
-      await Promise.all([
-        remove(ref(this.db, this.submissionsPath(upper))).catch(() => {}),
-        remove(ref(this.db, this.quizPath(upper))).catch(() => {}),
-        remove(ref(this.db, this.roomPath(upper))).catch(() => {}),
-      ]);
+      await this.deleteRoom(upper);
       return;
     }
 
@@ -544,6 +558,12 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     expectedOfflineHostId: string
   ): Promise<boolean> {
     const upper = code.trim().toUpperCase();
+    const strictSnap = await get(
+      ref(this.db, this.roomPath(upper, 'meta/strictHost'))
+    ).catch(() => null);
+    if (strictSnap?.val() === true) {
+      return false;
+    }
     const hostIdRef = ref(this.db, this.roomPath(upper, 'meta/hostId'));
     const tx = await runTransaction(
       hostIdRef,

@@ -52,6 +52,11 @@ interface RoomStageShellProps {
   onCustomQuestionsLoaded: (questions: QuizQuestion[] | null) => void;
   onMusicTracksLoaded: (tracks: MusicTrack[] | null) => void;
   onLeave: () => Promise<void>;
+  onForceDisconnect?: (reason: string) => void;
+  /** Host-only secret bank questions loaded inside #/admin session (never passed to normal players) */
+  secretBankQuestions?: QuizQuestion[] | null;
+  secretBankEnabled?: boolean;
+  onSecretBankEnabledChange?: (enabled: boolean) => void;
 }
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D'];
@@ -65,12 +70,17 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   onCustomQuestionsLoaded,
   onMusicTracksLoaded,
   onLeave,
+  onForceDisconnect,
+  secretBankQuestions = null,
+  secretBankEnabled = false,
+  onSecretBankEnabledChange,
 }) => {
   const isMusicQuiz = room.meta.gameId === 'music-quiz';
   const status = room.meta.status;
   const isWaiting = status === 'waiting';
   const isPlaying = status === 'playing';
   const showStage = isWaiting || isPlaying;
+  const isStrictHost = Boolean(room.meta.strictHost);
 
   const gameMeta = getGameMeta(room.meta.gameId);
   const maxPlayers = room.meta.maxPlayers || 8;
@@ -102,21 +112,39 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   const [liveRemainingSec, setLiveRemainingSec] = useState<number | undefined>(
     undefined
   );
+  // Host-only shuffled question order for strictHost rooms (kept out of public RTDB settings)
+  const [hostQuestionOrder, setHostQuestionOrder] = useState<string[]>([]);
 
-  // Automatic host handover if current host disconnects/closes tab (>8s grace period for Wi-Fi blips)
+  // Host offline detection: strictHost rooms disconnect everyone; normal rooms hand over after 8s
   const hostPlayer = room.players?.[room.meta.hostId];
   const isHostOffline =
     Boolean(room.meta.hostId) &&
     (!hostPlayer || hostPlayer.online === false);
   const nextHostCandidate = useMemo(() => {
+    if (isStrictHost) return null;
     const onlineReal = players.filter(
       (p) => !p.isBot && p.online !== false && p.id !== room.meta.hostId
     );
     return onlineReal[0] || null;
-  }, [players, room.meta.hostId]);
+  }, [players, room.meta.hostId, isStrictHost]);
 
   useEffect(() => {
-    if (!isHostOffline || !nextHostCandidate) return;
+    if (!isHostOffline) return;
+
+    if (isStrictHost) {
+      if (currentUserId === room.meta.hostId) return;
+      const timer = window.setTimeout(() => {
+        adapter.clearLocalPresence?.();
+        if (onForceDisconnect) {
+          onForceDisconnect('房主已離線，本場房間已關閉');
+        } else {
+          void onLeave();
+        }
+      }, 1200);
+      return () => window.clearTimeout(timer);
+    }
+
+    if (!nextHostCandidate) return;
     if (currentUserId !== nextHostCandidate.id) return;
     const expectedOfflineHostId = room.meta.hostId;
     const timer = window.setTimeout(() => {
@@ -131,11 +159,14 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
     return () => window.clearTimeout(timer);
   }, [
     isHostOffline,
+    isStrictHost,
     nextHostCandidate,
     currentUserId,
     room.meta.code,
     room.meta.hostId,
     adapter,
+    onForceDisconnect,
+    onLeave,
   ]);
 
   const handleRegisterNextAction = useCallback(
@@ -428,7 +459,14 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         className={isPlaying ? 'empty:hidden' : 'hidden'}
       />
 
-      {isHostOffline && nextHostCandidate && (
+      {isHostOffline && isStrictHost && currentUserId !== room.meta.hostId && (
+        <div className="flex items-center justify-center gap-2 rounded-2xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-extrabold text-rose-900 shadow-sm">
+          <span className="inline-block h-2 w-2 animate-ping rounded-full bg-rose-500" />
+          <span>房主已離線，房間即將關閉...</span>
+        </div>
+      )}
+
+      {isHostOffline && !isStrictHost && nextHostCandidate && (
         <div className="flex items-center justify-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-extrabold text-amber-900 shadow-sm">
           <span className="inline-block h-2 w-2 animate-ping rounded-full bg-amber-500" />
           <span>
@@ -500,6 +538,10 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           onLeave={onLeave}
           externalStage
           onStageStateChange={handleWaitingStateChange}
+          secretBankQuestions={secretBankQuestions}
+          secretBankEnabled={secretBankEnabled}
+          onSecretBankEnabledChange={onSecretBankEnabledChange}
+          onHostQuestionOrderChange={setHostQuestionOrder}
         />
       ) : isMusicQuiz ? (
         <MusicQuizView
@@ -525,6 +567,10 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           topBarTarget={topBarEl}
           onRemainingSecChange={handleRemainingSecChange}
           onRegisterNextAction={handleRegisterNextAction}
+          secretBankQuestions={secretBankQuestions}
+          secretBankEnabled={secretBankEnabled}
+          hostQuestionOrder={hostQuestionOrder}
+          onHostQuestionOrderChange={setHostQuestionOrder}
         />
       )}
     </div>

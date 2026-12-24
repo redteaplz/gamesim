@@ -26,11 +26,12 @@ import { randomFloorSpot } from '../../platform/roomGeometry';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import { formatScore, formatSeconds, sfx } from '../../platform/utils';
 import {
-  buildBankQuestionIds,
-  CUSTOM_BANK_ID,
-  DEFAULT_BANK_ID,
+  buildMultiBankQuestionIds,
+  formatSelectedBankNames,
+  MIXED_BANK_ID,
   resolveQuestionById,
   resolveQuestionsFromSettings,
+  resolveSelectedBankIds,
 } from './questionBanks';
 import { evaluateRound } from './scoring';
 import type {
@@ -38,6 +39,7 @@ import type {
   QuizGameState,
   QuizQuestion,
   QuizSettings,
+  SanitizedQuizQuestion,
 } from './types';
 
 interface QuickQuizViewProps {
@@ -50,6 +52,10 @@ interface QuickQuizViewProps {
   topBarTarget?: HTMLElement | null;
   onRemainingSecChange?: (sec: number | undefined) => void;
   onRegisterNextAction?: (fn: (() => void) | null) => void;
+  secretBankQuestions?: QuizQuestion[] | null;
+  secretBankEnabled?: boolean;
+  hostQuestionOrder?: string[];
+  onHostQuestionOrderChange?: (ids: string[]) => void;
 }
 
 const OPTION_STYLES = [
@@ -89,8 +95,19 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   topBarTarget = null,
   onRemainingSecChange,
   onRegisterNextAction,
+  secretBankQuestions = null,
+  secretBankEnabled = false,
+  hostQuestionOrder,
+  onHostQuestionOrderChange,
 }) => {
   const isHost = room.meta.hostId === currentUserId;
+  const isStrictHost = Boolean(room.meta.strictHost);
+  const useSecret = Boolean(
+    isHost &&
+      secretBankEnabled &&
+      secretBankQuestions &&
+      secretBankQuestions.length > 0
+  );
   const gameState = room.state as unknown as QuizGameState | null;
   const settings = room.meta.settings as unknown as QuizSettings;
   const players = useMemo(
@@ -106,16 +123,50 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     [settings, customQuestions]
   );
 
-  // Resolve current question locally from compact questionId (falls back to inline currentQuestion if present)
-  const currentQuestion = useMemo<QuizQuestion | null>(() => {
+  // Authoritative copy with correctIndex & explanation (used by host for scoring/reveal)
+  const fullQuestion = useMemo<QuizQuestion | null>(() => {
     if (!gameState) return null;
+    const hostQId =
+      isHost && isStrictHost && hostQuestionOrder?.[gameState.roundIndex]
+        ? hostQuestionOrder[gameState.roundIndex]
+        : gameState.questionId;
+    if (hostQId) {
+      const byId = resolveQuestionById(
+        hostQId,
+        isHost ? secretBankQuestions || customQuestions : customQuestions
+      );
+      if (byId) return byId;
+    }
+    if (
+      gameState.currentQuestion &&
+      'correctIndex' in gameState.currentQuestion &&
+      typeof gameState.currentQuestion.correctIndex === 'number'
+    ) {
+      return gameState.currentQuestion;
+    }
+    if (isStrictHost) return null;
+    return resolvedAllQuestions[gameState.roundIndex] || null;
+  }, [
+    gameState,
+    isHost,
+    isStrictHost,
+    hostQuestionOrder,
+    secretBankQuestions,
+    customQuestions,
+    resolvedAllQuestions,
+  ]);
+
+  // Display question (prefers sanitized currentQuestion so guests never receive answers early)
+  const currentQuestion = useMemo<SanitizedQuizQuestion | QuizQuestion | null>(() => {
+    if (!gameState) return null;
+    if (gameState.currentQuestion) return gameState.currentQuestion;
+    if (fullQuestion) return fullQuestion;
     if (gameState.questionId) {
       const byId = resolveQuestionById(gameState.questionId, customQuestions);
       if (byId) return byId;
     }
-    if (gameState.currentQuestion) return gameState.currentQuestion;
-    return resolvedAllQuestions[gameState.roundIndex] || null;
-  }, [gameState, customQuestions, resolvedAllQuestions]);
+    return isStrictHost ? null : resolvedAllQuestions[gameState.roundIndex] || null;
+  }, [gameState, fullQuestion, customQuestions, isStrictHost, resolvedAllQuestions]);
 
   const [now, setNow] = useState(() => adapter.getServerNow());
   const [autoNextRemainSec, setAutoNextRemainSec] = useState<number>(3);
@@ -230,7 +281,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
 
   // Single atomic multi-path write for reveal reading secret submissions & server timestamps
   const handleReveal = async () => {
-    if (!isHost || !gameState || !currentQuestion || gameState.phase !== 'question')
+    if (!isHost || !gameState || !fullQuestion || gameState.phase !== 'question')
       return;
     if (revealingRef.current) return;
     revealingRef.current = true;
@@ -247,7 +298,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       const { results, playerPatches } = evaluateRound(
         room.players,
         mergedActions,
-        currentQuestion,
+        fullQuestion,
         gameState.timeLimitSec,
         gameState.roundStartedAt
       );
@@ -256,7 +307,8 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
         ...gameState,
         phase: 'reveal',
         lastRoundResults: results,
-        lastCorrectIndex: currentQuestion.correctIndex,
+        lastCorrectIndex: fullQuestion.correctIndex,
+        lastExplanation: fullQuestion.explanation || null,
       };
 
       const updates: Record<string, unknown> = {
@@ -305,7 +357,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
 
   // Simulate bot answers in local mode (run by host)
   useEffect(() => {
-    if (!isHost || !gameState || !currentQuestion || gameState.phase !== 'question')
+    if (!isHost || !gameState || !fullQuestion || gameState.phase !== 'question')
       return;
     const bots = players.filter((p) => p.isBot && !roundActions?.[p.id]);
     if (bots.length === 0) return;
@@ -316,7 +368,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       return window.setTimeout(() => {
         const isSmart = Math.random() < 0.72;
         const optIdx = isSmart
-          ? currentQuestion.correctIndex
+          ? fullQuestion.correctIndex
           : Math.floor(Math.random() * 4);
         void adapter.submitQuizAnswer(
           room.meta.code,
@@ -373,9 +425,11 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     const prevBucket = `r${gameState.roundIndex}`;
     const nextIdx = gameState.roundIndex + 1;
     const orderedIds =
-      settings.questionIds && settings.questionIds.length > 0
-        ? settings.questionIds
-        : resolvedAllQuestions.map((q) => q.id);
+      isStrictHost && hostQuestionOrder && hostQuestionOrder.length > 0
+        ? hostQuestionOrder
+        : settings.questionIds && settings.questionIds.length > 0
+          ? settings.questionIds
+          : resolvedAllQuestions.map((q) => q.id);
 
     await adapter.clearQuizSubmissions(room.meta.code, prevBucket);
 
@@ -406,15 +460,30 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       return;
     }
 
+    const nextQId = orderedIds[nextIdx];
+    const nextFull = isStrictHost
+      ? resolveQuestionById(nextQId, isHost ? secretBankQuestions : null)
+      : null;
+
     const nextState: QuizGameState = {
       phase: 'question',
       roundIndex: nextIdx,
       totalRounds: gameState.totalRounds,
       timeLimitSec: gameState.timeLimitSec,
       roundStartedAt: adapter.getServerTimestamp() as number,
-      questionId: orderedIds[nextIdx],
+      questionId: nextQId,
+      ...(isStrictHost && nextFull
+        ? {
+            currentQuestion: {
+              id: nextFull.id,
+              prompt: nextFull.prompt,
+              options: nextFull.options,
+            },
+          }
+        : {}),
       lastRoundResults: null,
       lastCorrectIndex: null,
+      lastExplanation: null,
     };
 
     await adapter.patchRoom(room.meta.code, {
@@ -463,15 +532,27 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   // Single atomic multi-path write for replay (always fresh random order & subset)
   const handleReplay = async () => {
     if (!isHost) return;
+    const selectedBankIds = resolveSelectedBankIds(settings);
     const bankId =
-      settings.bankId && settings.bankId !== CUSTOM_BANK_ID
-        ? settings.bankId
-        : DEFAULT_BANK_ID;
-    const orderedIds = buildBankQuestionIds(bankId, true);
+      selectedBankIds.length === 1 ? selectedBankIds[0] : MIXED_BANK_ID;
+    const bankName = formatSelectedBankNames(selectedBankIds);
+    const requestedCount = settings.questionCount || 10;
+    const orderedIds = buildMultiBankQuestionIds(
+      selectedBankIds,
+      useSecret ? secretBankQuestions : null,
+      requestedCount
+    );
 
     if (orderedIds.length === 0) return;
-    const totalRounds = Math.min(settings.questionCount || 10, orderedIds.length);
+    if (isStrictHost) {
+      onHostQuestionOrderChange?.(orderedIds);
+    }
+    const totalRounds = Math.min(requestedCount, orderedIds.length);
     await adapter.clearQuizSubmissions(room.meta.code);
+
+    const firstFull = isStrictHost
+      ? resolveQuestionById(orderedIds[0], useSecret ? secretBankQuestions : null)
+      : null;
 
     const startState: QuizGameState = {
       phase: 'question',
@@ -480,8 +561,18 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       timeLimitSec: settings.timeLimitSec || 30,
       roundStartedAt: adapter.getServerTimestamp() as number,
       questionId: orderedIds[0],
+      ...(isStrictHost && firstFull
+        ? {
+            currentQuestion: {
+              id: firstFull.id,
+              prompt: firstFull.prompt,
+              options: firstFull.options,
+            },
+          }
+        : {}),
       lastRoundResults: null,
       lastCorrectIndex: null,
+      lastExplanation: null,
     };
 
     const nowTs = adapter.getServerNow();
@@ -490,7 +581,9 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       'meta/status': 'playing',
       'meta/historyId': nextHistoryId,
       'meta/settings/bankId': bankId,
-      'meta/settings/questionIds': orderedIds,
+      'meta/settings/bankIds': selectedBankIds,
+      'meta/settings/bankName': bankName,
+      'meta/settings/questionIds': isStrictHost ? [] : orderedIds,
       actions: null,
       state: startState,
     };
@@ -523,7 +616,12 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
               meta: {
                 ...room.meta,
                 historyId: nextHistoryId,
-                settings: { ...settings, bankId },
+                settings: {
+                  ...settings,
+                  bankId,
+                  bankIds: selectedBankIds,
+                  bankName,
+                },
               },
               players: resetPlayers,
             },
@@ -819,9 +917,13 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   }
   const totalVoters = players.length || 1;
   const answeredPlayerIds = roundActions ? Object.keys(roundActions) : [];
-  const correctOptionLabel =
-    OPTION_STYLES[gameState.lastCorrectIndex ?? activeQuestion.correctIndex]
-      ?.label || '';
+  const revealCorrectIndex =
+    typeof gameState.lastCorrectIndex === 'number'
+      ? gameState.lastCorrectIndex
+      : -1;
+  const correctOptionLabel = OPTION_STYLES[revealCorrectIndex]?.label || '';
+  const revealExplanation =
+    gameState.lastExplanation ?? fullQuestion?.explanation ?? null;
 
   const topBarNode = (
     <motion.div
@@ -1061,9 +1163,9 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                     </span>
                   )}
               </div>
-              {activeQuestion.explanation && (
+              {revealExplanation && (
                 <p className="mt-1 text-[11px] leading-snug text-stone-700">
-                  💡 {activeQuestion.explanation}
+                  💡 {revealExplanation}
                 </p>
               )}
             </motion.div>

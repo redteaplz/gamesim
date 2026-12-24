@@ -15,8 +15,12 @@ export interface QuestionBank {
   isCustom?: boolean;
 }
 
+export type SanitizedQuizQuestion = Pick<QuizQuestion, 'id' | 'prompt' | 'options'>;
+
 export interface QuizSettings {
   bankId: string;
+  /** Selected built-in bank IDs for multi-bank random draw (e.g. ['general', 'music']) */
+  bankIds?: string[];
   bankName?: string;
   questionCount: number;
   timeLimitSec: number;
@@ -58,8 +62,9 @@ export interface QuizGameState {
   roundStartedAt: number;
   /** Compact ID reference for built-in or custom question */
   questionId?: string;
-  /** Legacy / fallback inline question if custom lookup misses */
-  currentQuestion?: QuizQuestion | null;
+  /** Active question payload sent without correctIndex during question phase */
+  currentQuestion?: SanitizedQuizQuestion | QuizQuestion | null;
   lastRoundResults: QuizRoundResultItem[] | null;
   lastCorrectIndex: number | null;
+  lastExplanation?: string | null;
 }

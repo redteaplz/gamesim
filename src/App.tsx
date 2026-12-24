@@ -255,6 +255,7 @@ export function App() {
       const questionIds = buildBankQuestionIds(DEFAULT_BANK_ID);
       const defaultSettings: QuizSettings = {
         bankId: bank.id,
+        bankIds: [bank.id],
         bankName: bank.name,
         questionCount: Math.min(10, questionIds.length),
         totalAvailable: questionIds.length,
@@ -420,6 +421,17 @@ export function App() {
             onCustomQuestionsLoaded={setCustomQuestions}
             onMusicTracksLoaded={setMusicTracks}
             onLeave={handleLeaveRoom}
+            onForceDisconnect={(reason) => {
+              adapter.clearLocalPresence?.();
+              prevRoomRef.current = null;
+              setRoom(null);
+              setRoomCode(null);
+              setCustomQuestions(null);
+              setMusicTracks(null);
+              setHeaderLeaveOpen(false);
+              syncRoomCodeToUrl(null);
+              setError(reason);
+            }}
           />
         )}
       </main>

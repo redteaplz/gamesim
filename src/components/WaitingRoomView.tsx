@@ -31,13 +31,15 @@ import type {
   MusicTrack,
 } from '../games/music-quiz/types';
 import {
-  buildBankQuestionIds,
+  buildMultiBankQuestionIds,
+  countAvailableQuestions,
   CUSTOM_BANK_ID,
-  DEFAULT_BANK_ID,
-  getAllQuestionBanks,
-  getBankById,
+  formatSelectedBankNames,
+  getSelectableBuiltinBanks,
   MIXED_BANK_ID,
+  resolveQuestionById,
   resolveQuestionsFromSettings,
+  resolveSelectedBankIds,
 } from '../games/quick-quiz/questionBanks';
 import type {
   QuizGameState,
@@ -93,6 +95,10 @@ interface WaitingRoomViewProps {
     state: WaitingStageState,
     handlers: WaitingStageHandlers
   ) => void;
+  secretBankQuestions?: QuizQuestion[] | null;
+  secretBankEnabled?: boolean;
+  onSecretBankEnabledChange?: (enabled: boolean) => void;
+  onHostQuestionOrderChange?: (ids: string[]) => void;
 }
 
 const BOT_NAMES = [
@@ -167,6 +173,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   onLeave,
   externalStage = false,
   onStageStateChange,
+  secretBankQuestions = null,
+  secretBankEnabled = false,
+  onSecretBankEnabledChange,
+  onHostQuestionOrderChange,
 }) => {
   const isHost = room.meta.hostId === currentUserId;
   const isMusicQuiz = room.meta.gameId === 'music-quiz';
@@ -201,6 +211,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [arcadeOpen, setArcadeOpen] = useState(false);
   const [draftQuizSettings, setDraftQuizSettings] =
     useState<QuizSettings | null>(null);
+  const [draftSecretEnabled, setDraftSecretEnabled] = useState<boolean | null>(
+    null
+  );
   const [draftMusicSettings, setDraftMusicSettings] =
     useState<MusicQuizSettings | null>(null);
   const [draftMusicTracks, setDraftMusicTracks] = useState<MusicTrack[] | null>(
@@ -569,9 +582,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   // Quick Quiz state helpers
   const banks = useMemo(() => {
     void customVersion;
-    return getAllQuestionBanks();
+    return getSelectableBuiltinBanks();
   }, [customVersion]);
-  const activeBankId = quizSettings.bankId || DEFAULT_BANK_ID;
+  const hasSecretBankAccess = Boolean(
+    isHost && secretBankQuestions && secretBankQuestions.length > 0
+  );
+  const secretCount = hasSecretBankAccess ? secretBankQuestions!.length : 0;
   const resolvedQuestions = useMemo(
     () =>
       isMusicQuiz
@@ -579,11 +595,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         : resolveQuestionsFromSettings(quizSettings, customQuestions),
     [isMusicQuiz, quizSettings, customQuestions]
   );
-  const maxQuestionCount =
-    quizSettings.totalAvailable ||
-    quizSettings.questionIds?.length ||
-    resolvedQuestions.length ||
-    10;
 
   // Music Quiz state helpers
   const musicMode: MusicGameMode = musicSettings?.mode || 'playlist';
@@ -604,13 +615,21 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
   // Modal display helpers: Host edits local drafts; guests always view live synced settings
   const modalQuizSettings = isHost && draftQuizSettings ? draftQuizSettings : quizSettings;
-  const modalBankId = modalQuizSettings.bankId || DEFAULT_BANK_ID;
-  const modalBank = getBankById(modalBankId);
-  const modalBankLabel = modalQuizSettings.bankName || modalBank.name;
-  const modalMaxQuestionCount =
-    modalQuizSettings.totalAvailable ||
-    modalQuizSettings.questionIds?.length ||
-    maxQuestionCount;
+  const modalBankIds = useMemo(
+    () => resolveSelectedBankIds(modalQuizSettings),
+    [modalQuizSettings]
+  );
+  const modalSecretEnabled =
+    isHost && hasSecretBankAccess
+      ? (draftSecretEnabled ?? secretBankEnabled)
+      : false;
+  const modalBankLabel = modalSecretEnabled
+    ? `${formatSelectedBankNames(modalBankIds)} + 秘密題庫`
+    : formatSelectedBankNames(modalBankIds);
+  const modalMaxQuestionCount = Math.max(
+    1,
+    countAvailableQuestions(modalBankIds, modalSecretEnabled ? secretCount : 0)
+  );
 
   const modalMusicSettings = isHost && draftMusicSettings ? draftMusicSettings : musicSettings;
   const modalMusicMode: MusicGameMode = modalMusicSettings?.mode || 'playlist';
@@ -838,7 +857,11 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       if (isMusicQuiz) {
         setDraftMusicSettings({ ...musicSettings });
       } else {
-        setDraftQuizSettings({ ...quizSettings });
+        setDraftQuizSettings({
+          ...quizSettings,
+          bankIds: resolveSelectedBankIds(quizSettings),
+        });
+        setDraftSecretEnabled(secretBankEnabled);
       }
       setDraftMusicTracks(null);
     }
@@ -847,6 +870,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
   const resetArcadeDrafts = () => {
     setDraftQuizSettings(null);
+    setDraftSecretEnabled(null);
     setDraftMusicSettings(null);
     setDraftMusicTracks(null);
   };
@@ -886,7 +910,17 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       );
     }
     if (!draftQuizSettings) return false;
+    const savedIds = [...resolveSelectedBankIds(quizSettings)].sort().join(',');
+    const draftIds = [...resolveSelectedBankIds(draftQuizSettings)]
+      .sort()
+      .join(',');
+    const secretChanged =
+      hasSecretBankAccess &&
+      draftSecretEnabled !== null &&
+      draftSecretEnabled !== secretBankEnabled;
     return (
+      savedIds !== draftIds ||
+      secretChanged ||
       draftQuizSettings.bankId !== quizSettings.bankId ||
       draftQuizSettings.bankName !== quizSettings.bankName ||
       draftQuizSettings.questionCount !== quizSettings.questionCount ||
@@ -930,12 +964,43 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             .catch(() => {});
         }
       } else if (!isMusicQuiz && draftQuizSettings) {
-        const next: QuizSettings = { ...draftQuizSettings };
+        const nextBankIds = resolveSelectedBankIds(draftQuizSettings);
+        const nextSecretEnabled =
+          hasSecretBankAccess && draftSecretEnabled !== null
+            ? draftSecretEnabled
+            : secretBankEnabled;
+        const publicTotal = countAvailableQuestions(
+          nextBankIds,
+          room.meta.strictHost && nextSecretEnabled ? 0 : 0
+        );
+        const effectiveMax = countAvailableQuestions(
+          nextBankIds,
+          nextSecretEnabled ? secretCount : 0
+        );
+        const nextQuestionCount = Math.min(
+          Math.max(1, draftQuizSettings.questionCount),
+          Math.max(1, effectiveMax)
+        );
+        const next: QuizSettings = {
+          ...draftQuizSettings,
+          bankIds: nextBankIds,
+          bankId: nextBankIds.length === 1 ? nextBankIds[0] : MIXED_BANK_ID,
+          bankName: formatSelectedBankNames(nextBankIds),
+          questionCount: nextQuestionCount,
+          // Keep secret bank count/IDs hidden from public RTDB settings in strictHost rooms
+          totalAvailable: room.meta.strictHost ? publicTotal : effectiveMax,
+          questionIds: room.meta.strictHost
+            ? []
+            : buildMultiBankQuestionIds(nextBankIds),
+        };
         delete next.questions;
         await adapter.updateSettings(
           room.meta.code,
           next as unknown as Record<string, unknown>
         );
+        if (hasSecretBankAccess && draftSecretEnabled !== null) {
+          onSecretBankEnabledChange?.(draftSecretEnabled);
+        }
         if (room.meta.historyId && adapter.updateHistory) {
           void adapter
             .updateHistory(room.meta.historyId, {
@@ -1003,18 +1068,68 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }));
   };
 
-  const handleSelectBank = (bankId: string) => {
+  const handleToggleBank = (bankId: string) => {
     if (!isHost) return;
     sfx.click();
-    const safeId = bankId === CUSTOM_BANK_ID ? DEFAULT_BANK_ID : bankId;
-    const bank = getBankById(safeId);
-    const nextIds = buildBankQuestionIds(safeId, safeId === MIXED_BANK_ID);
+    const curIds = resolveSelectedBankIds(draftQuizSettings ?? quizSettings);
+    const exists = curIds.includes(bankId);
+    const nextIds = exists
+      ? curIds.filter((id) => id !== bankId)
+      : [...curIds, bankId];
+    if (nextIds.length === 0) {
+      return;
+    }
+    const maxAvail = countAvailableQuestions(
+      nextIds,
+      modalSecretEnabled ? secretCount : 0
+    );
     handleUpdateQuizSettings({
-      bankId: safeId,
-      bankName: bank.name,
-      questionIds: nextIds,
-      totalAvailable: nextIds.length,
-      questionCount: Math.min(10, nextIds.length),
+      bankIds: nextIds,
+      bankId: nextIds.length === 1 ? nextIds[0] : MIXED_BANK_ID,
+      bankName: formatSelectedBankNames(nextIds),
+      totalAvailable: maxAvail,
+      questionCount: Math.min(
+        (draftQuizSettings ?? quizSettings).questionCount || 10,
+        Math.max(1, maxAvail)
+      ),
+    });
+  };
+
+  const handleSelectAllBanks = () => {
+    if (!isHost) return;
+    sfx.click();
+    const allIds = banks.map((b) => b.id);
+    const maxAvail = countAvailableQuestions(
+      allIds,
+      modalSecretEnabled ? secretCount : 0
+    );
+    handleUpdateQuizSettings({
+      bankIds: allIds,
+      bankId: MIXED_BANK_ID,
+      bankName: formatSelectedBankNames(allIds),
+      totalAvailable: maxAvail,
+      questionCount: Math.min(
+        (draftQuizSettings ?? quizSettings).questionCount || 10,
+        Math.max(1, maxAvail)
+      ),
+    });
+  };
+
+  const handleToggleSecretBank = () => {
+    if (!isHost || !hasSecretBankAccess) return;
+    sfx.click();
+    const nextEnabled = !modalSecretEnabled;
+    setDraftSecretEnabled(nextEnabled);
+    const curIds = resolveSelectedBankIds(draftQuizSettings ?? quizSettings);
+    const maxAvail = countAvailableQuestions(
+      curIds,
+      nextEnabled ? secretCount : 0
+    );
+    handleUpdateQuizSettings({
+      questionCount: Math.min(
+        (draftQuizSettings ?? quizSettings).questionCount || 10,
+        Math.max(1, maxAvail)
+      ),
     });
   };
 
@@ -1352,18 +1467,28 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       return;
     }
 
-    // Quick Quiz Start: built-in banks only (custom bank temporarily disabled)
-    const safeBankId =
-      activeBankId && activeBankId !== CUSTOM_BANK_ID
-        ? activeBankId
-        : DEFAULT_BANK_ID;
-    const orderedIds = buildBankQuestionIds(safeBankId, true);
+    // Quick Quiz Start: multi-bank random draw (prioritizes ALL secret questions when enabled in admin room)
+    const selectedBankIds = resolveSelectedBankIds(quizSettings);
+    const useSecret = Boolean(
+      hasSecretBankAccess && secretBankEnabled && secretBankQuestions
+    );
+    const requestedCount = Math.max(1, quizSettings.questionCount || 10);
+    const orderedIds = buildMultiBankQuestionIds(
+      selectedBankIds,
+      useSecret ? secretBankQuestions : null,
+      requestedCount
+    );
     await adapter.clearQuizSubmissions(room.meta.code);
 
-    const totalRounds = Math.min(
-      quizSettings.questionCount || 10,
-      orderedIds.length
-    );
+    const totalRounds = orderedIds.length;
+    const isStrict = Boolean(room.meta.strictHost);
+    const firstQuestion = isStrict
+      ? resolveQuestionById(orderedIds[0], useSecret ? secretBankQuestions : null)
+      : null;
+
+    if (isStrict) {
+      onHostQuestionOrderChange?.(orderedIds);
+    }
 
     const startState: QuizGameState = {
       phase: 'question',
@@ -1372,10 +1497,22 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       timeLimitSec: quizSettings.timeLimitSec || 30,
       roundStartedAt: adapter.getServerTimestamp() as number,
       questionId: orderedIds[0],
+      ...(isStrict && firstQuestion
+        ? {
+            currentQuestion: {
+              id: firstQuestion.id,
+              prompt: firstQuestion.prompt,
+              options: firstQuestion.options,
+            },
+          }
+        : {}),
       lastRoundResults: null,
       lastCorrectIndex: null,
+      lastExplanation: null,
     };
 
+    const safeBankId =
+      selectedBankIds.length === 1 ? selectedBankIds[0] : MIXED_BANK_ID;
     const startedAt = adapter.getServerNow();
     const activeHistoryId =
       room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
@@ -1384,7 +1521,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       'meta/wardrobeLock': null,
       'meta/kickEvent': null,
       'meta/settings/bankId': safeBankId,
-      'meta/settings/questionIds': orderedIds,
+      'meta/settings/bankIds': selectedBankIds,
+      'meta/settings/bankName': formatSelectedBankNames(selectedBankIds),
+      'meta/settings/questionIds': isStrict ? [] : orderedIds,
       ...(!room.meta.historyId ? { 'meta/historyId': activeHistoryId } : {}),
       actions: null,
       state: startState,
@@ -1410,6 +1549,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           settings: sanitizeHistorySettings({
             ...quizSettings,
             bankId: safeBankId,
+            bankName: formatSelectedBankNames(selectedBankIds),
           } as unknown as Record<string, unknown>),
         })
         .catch(() => {});
@@ -2277,23 +2417,36 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                     </h4>
 
                     <div>
-                      <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 text-xs font-bold text-stone-700">
                         <span className="inline-flex items-center gap-1">
-                          <BookOpen className="h-3.5 w-3.5 text-rose-500" /> 題庫分類
+                          <BookOpen className="h-3.5 w-3.5 text-rose-500" /> 題庫範圍（可複選）
                         </span>
-                        <span className="rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-extrabold text-stone-700">
-                          {modalBank.icon} {modalBankLabel}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {isHost && (
+                            <button
+                              type="button"
+                              onClick={handleSelectAllBanks}
+                              className="cursor-pointer rounded-md bg-stone-100 px-2 py-0.5 text-[10px] font-extrabold text-stone-600 transition hover:bg-stone-200"
+                            >
+                              全選
+                            </button>
+                          )}
+                          <span className="rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-extrabold text-stone-700">
+                            {modalBankLabel}
+                          </span>
+                        </div>
                       </div>
                       <div className="grid grid-cols-2 gap-1.5">
                         {banks.map((bank) => {
-                          const isSelected = modalBankId === bank.id;
+                          const isSelected = modalBankIds.includes(bank.id);
+                          const isOnlyOneLeft =
+                            isSelected && modalBankIds.length === 1;
                           return (
                             <button
                               key={bank.id}
                               type="button"
-                              disabled={!isHost}
-                              onClick={() => handleSelectBank(bank.id)}
+                              disabled={!isHost || isOnlyOneLeft}
+                              onClick={() => handleToggleBank(bank.id)}
                               className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
                                 isSelected
                                   ? 'border-stone-900 bg-stone-900 text-white'
@@ -2301,6 +2454,15 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                               }`}
                             >
                               <span className="inline-flex items-center gap-1.5">
+                                <span
+                                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-black ${
+                                    isSelected
+                                      ? 'border-rose-400 bg-rose-500 text-white'
+                                      : 'border-stone-300 bg-white text-transparent'
+                                  }`}
+                                >
+                                  ✓
+                                </span>
                                 <span>{bank.icon}</span>
                                 <span>{bank.name}</span>
                               </span>
@@ -2309,16 +2471,46 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                                   isSelected ? 'text-stone-300' : 'text-stone-400'
                                 }`}
                               >
-                                {bank.isCustom
-                                  ? bank.questions.length > 0
-                                    ? `${bank.questions.length}題`
-                                    : '編輯'
-                                  : `${bank.questions.length}題`}
+                                {bank.questions.length}題
                               </span>
                             </button>
                           );
                         })}
                       </div>
+
+                      {isHost && hasSecretBankAccess && (
+                        <button
+                          type="button"
+                          onClick={handleToggleSecretBank}
+                          className={`mt-2 flex w-full cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                            modalSecretEnabled
+                              ? 'border-amber-500 bg-amber-50 text-amber-900 ring-1 ring-amber-300'
+                              : 'border-dashed border-stone-300 bg-stone-50 text-stone-600 hover:border-amber-400'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-black ${
+                                modalSecretEnabled
+                                  ? 'border-amber-500 bg-amber-500 text-white'
+                                  : 'border-stone-300 bg-white text-transparent'
+                              }`}
+                            >
+                              ✓
+                            </span>
+                            <Lock className="h-3.5 w-3.5" />
+                            <span>秘密題庫（僅管理員可見・優先必出）</span>
+                          </span>
+                          <span className="text-[10px] font-black tabular-nums">
+                            {secretCount}題
+                          </span>
+                        </button>
+                      )}
+                      {isHost && modalSecretEnabled && (
+                        <p className="mt-1 text-[10px] font-bold text-amber-700">
+                          秘密題庫題目會優先全部納入（隨機穿插），不足的題數才從上方勾選的題庫隨機補足。
+                        </p>
+                      )}
                     </div>
 
                     <div>

@@ -81,6 +81,8 @@ export interface RoomMeta {
   status: RoomStatus;
   createdAt: number;
   historyId?: string;
+  /** When true, host disconnect closes the room for everyone instead of transferring host */
+  strictHost?: boolean;
   wardrobeLock?: WardrobeLock | null;
   kickEvent?: KickEvent | null;
   settings: Record<string, unknown>;
@@ -155,10 +157,12 @@ export interface RoomAdapter {
     gameId: string,
     profile: PlayerProfile,
     settings: Record<string, unknown>,
-    maxPlayers?: number
+    maxPlayers?: number,
+    options?: { strictHost?: boolean }
   ): Promise<RoomData>;
   joinRoom(code: string, profile: PlayerProfile): Promise<RoomData>;
   leaveRoom(code: string, playerId: string): Promise<void>;
+  deleteRoom?(code: string): Promise<void>;
   clearLocalPresence?(): void;
   subscribeRoom(
     code: string,
