@@ -1,16 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
-  Clock,
+  Check,
+  ChevronDown,
+  ChevronRight,
   Link2,
   Lock,
+  Music,
   Plus,
-  Sparkles,
-  User,
   Users,
+  X,
+  Zap,
 } from 'lucide-react';
+import { CrewmateBody } from './CrewmateAvatar';
 import { GAME_REGISTRY } from '../platform/gameRegistry';
+import type { AppThemeId } from '../platform/theme';
+import type { GameModuleMeta } from '../platform/types';
 import { sfx } from '../platform/utils';
 
 interface LobbyViewProps {
@@ -20,6 +26,46 @@ interface LobbyViewProps {
   onCreateRoom: (gameId: string, maxPlayers: number) => Promise<void>;
   onJoinRoom: (code: string) => Promise<void>;
   loading: boolean;
+  theme?: AppThemeId;
+  isLocalMode?: boolean;
+  versionFooter?: React.ReactNode;
+}
+
+interface GameVisualMeta {
+  gradient: string;
+  tagline: string;
+  playerRangeLabel: string;
+  renderIcon: () => React.ReactNode;
+}
+
+function getGameVisual(game: GameModuleMeta): GameVisualMeta {
+  switch (game.id) {
+    case 'quick-quiz':
+      return {
+        gradient: 'bg-gradient-to-br from-rose-500 via-orange-500 to-amber-400',
+        tagline: '越快答對分越高',
+        playerRangeLabel: '2–16 人',
+        renderIcon: () => (
+          <Zap className="h-6 w-6 fill-amber-200 text-amber-100 drop-shadow-xs" strokeWidth={2.2} />
+        ),
+      };
+    case 'music-quiz':
+      return {
+        gradient: 'bg-gradient-to-br from-violet-600 via-purple-500 to-fuchsia-500',
+        tagline: '聽片段搶猜歌名',
+        playerRangeLabel: '2–16 人',
+        renderIcon: () => (
+          <Music className="h-6 w-6 text-white drop-shadow-xs" strokeWidth={2.4} />
+        ),
+      };
+    default:
+      return {
+        gradient: `bg-gradient-to-br ${game.accent}`,
+        tagline: game.subtitle,
+        playerRangeLabel: `${game.minPlayers}–${game.maxPlayers} 人`,
+        renderIcon: () => <span className="text-2xl leading-none">{game.icon}</span>,
+      };
+  }
 }
 
 export const LobbyView: React.FC<LobbyViewProps> = ({
@@ -29,257 +75,401 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   onCreateRoom,
   onJoinRoom,
   loading,
+  theme = 'default',
+  isLocalMode = false,
+  versionFooter,
 }) => {
-  const [activeTab, setActiveTab] = useState<'create' | 'join'>(
-    initialRoomCode ? 'join' : 'create'
-  );
   const [joinCode, setJoinCode] = useState(initialRoomCode);
   const [selectedGameId, setSelectedGameId] = useState('quick-quiz');
   const [maxPlayers, setMaxPlayers] = useState(8);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [capacityOpen, setCapacityOpen] = useState(false);
+
+  const isXmas = theme === 'christmas';
 
   useEffect(() => {
     if (initialRoomCode) {
       setJoinCode(initialRoomCode);
-      setActiveTab('join');
     }
   }, [initialRoomCode]);
 
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPickerOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [pickerOpen]);
+
   const selectedGame =
     GAME_REGISTRY.find((g) => g.id === selectedGameId) || GAME_REGISTRY[0];
+  const selectedVisual = getGameVisual(selectedGame);
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!joinCode.trim()) return;
+    if (joinCode.trim().length < 2) return;
     sfx.click();
     void onJoinRoom(joinCode.trim().toUpperCase());
   };
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCreateClick = () => {
     sfx.click();
     void onCreateRoom(selectedGameId, maxPlayers);
   };
 
+  const joinReady = joinCode.trim().length >= 2 && !loading;
+
   return (
-    <div className="mx-auto w-full max-w-2xl pb-10">
+    <div className="mx-auto w-full max-w-[440px]">
       <motion.div
-        initial={{ opacity: 0, y: 14 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="overflow-hidden rounded-3xl border border-rose-200/70 bg-white/95 shadow-xl shadow-rose-100/60 backdrop-blur"
+        initial={{ opacity: 0, y: 16, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        className={`rounded-[32px] border bg-white/95 p-6 shadow-xl backdrop-blur sm:p-7 ${
+          isXmas
+            ? 'border-emerald-200/70 shadow-emerald-900/10'
+            : 'border-rose-100/90 shadow-rose-200/45'
+        }`}
       >
-        {/* Compact Header */}
-        <div className="border-b border-stone-100 bg-gradient-to-r from-rose-50/80 via-white to-amber-50/70 px-6 py-5 sm:px-8 sm:py-6">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-3 py-0.5 text-[11px] font-extrabold text-rose-700">
-            <Sparkles className="h-3 w-3" /> 即時連線派對與桌遊平台
+        {/* Hero Trio & Title */}
+        <div className="flex flex-col items-center text-center">
+          <div className="mb-3 flex h-18 items-end justify-center gap-4 pt-3">
+            <motion.div
+              animate={{ y: [0, -3.5, 0] }}
+              transition={{ repeat: Infinity, duration: 2.8, ease: 'easeInOut' }}
+              className="-rotate-4"
+            >
+              <CrewmateBody
+                color="teal"
+                hat={isXmas ? 'elf_hat' : 'cap'}
+                seed="hero-left"
+                facing="right"
+              />
+            </motion.div>
+            <motion.div
+              animate={{ y: [0, -5, 0] }}
+              transition={{
+                repeat: Infinity,
+                duration: 2.5,
+                delay: 0.35,
+                ease: 'easeInOut',
+              }}
+              className="scale-115 pb-1"
+            >
+              <CrewmateBody
+                color="amber"
+                hat={isXmas ? 'santa_hat' : 'crown'}
+                seed="hero-center"
+                facing="right"
+              />
+            </motion.div>
+            <motion.div
+              animate={{ y: [0, -3.5, 0] }}
+              transition={{
+                repeat: Infinity,
+                duration: 3,
+                delay: 0.65,
+                ease: 'easeInOut',
+              }}
+              className="rotate-4"
+            >
+              <CrewmateBody
+                color="violet"
+                hat={isXmas ? 'reindeer_antlers' : 'bow'}
+                seed="hero-right"
+                facing="left"
+              />
+            </motion.div>
           </div>
-          <h1 className="mt-2 text-2xl font-black tracking-tight text-stone-900 sm:text-3xl">
-            遊戲大廳
+
+          <h1 className="text-[28px] leading-tight font-black tracking-tight text-stone-900 sm:text-3xl">
+            揪朋友，開一局！
           </h1>
-          <p className="mt-1 text-xs leading-relaxed text-stone-500 sm:text-sm">
-            輸入遊戲 ID、選擇遊戲模式與人數上限即可開房；頭像、角色顏色與題庫皆於等待大廳中設定。
+          <p className="mt-1.5 text-xs font-medium text-stone-500">
+            免下載、免註冊，打開連結就能玩
           </p>
         </div>
 
-        <div className="space-y-6 p-6 sm:p-8">
-          {/* Invite Banner when opened via share link */}
-          {initialRoomCode && (
-            <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-xs font-bold text-emerald-900">
-              <Link2 className="h-4 w-4 shrink-0 text-emerald-600" />
-              <span>
-                已透過邀請連結帶入房號{' '}
-                <code className="rounded bg-emerald-200/80 px-1.5 py-0.5 font-mono text-sm font-black text-emerald-950">
-                  {initialRoomCode}
-                </code>
-                ，輸入你的遊戲 ID 即可立即加入！
-              </span>
+        {/* Invite Banner when opened via share link */}
+        {initialRoomCode && (
+          <div className="mt-4 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-3.5 py-2.5 text-xs font-bold text-emerald-900">
+            <Link2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>
+              已帶入邀請房號{' '}
+              <code className="rounded bg-emerald-200/80 px-1.5 py-0.5 font-mono text-xs font-black text-emerald-950">
+                {initialRoomCode}
+              </code>
+              ，輸入暱稱即可加入！
+            </span>
+          </div>
+        )}
+
+        {/* Nickname Input */}
+        <div className="mt-5">
+          <label
+            htmlFor="lobby-nickname"
+            className="mb-1.5 block text-xs font-black text-stone-900"
+          >
+            暱稱
+          </label>
+          <input
+            id="lobby-nickname"
+            type="text"
+            maxLength={14}
+            value={name}
+            onChange={(e) => onNameChange(e.target.value)}
+            placeholder="朋友怎麼叫你？"
+            className="w-full rounded-2xl border border-stone-200 bg-stone-50/40 px-4 py-3 text-sm font-bold text-stone-900 outline-none transition placeholder:font-medium placeholder:text-stone-400 focus:border-rose-400 focus:bg-white focus:ring-2 focus:ring-rose-100"
+          />
+        </div>
+
+        {/* Join Room Row */}
+        <form onSubmit={handleJoinSubmit} className="mt-3 flex items-stretch gap-2.5">
+          <input
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={4}
+            value={joinCode}
+            onChange={(e) =>
+              setJoinCode(e.target.value.replace(/\D/g, '').slice(0, 4))
+            }
+            placeholder="4 位房號"
+            className="min-w-0 flex-1 rounded-2xl border border-stone-200 bg-stone-50/40 px-4 py-3 text-center font-mono text-base font-black tracking-[0.22em] text-stone-900 outline-none transition placeholder:font-sans placeholder:text-sm placeholder:font-semibold placeholder:tracking-normal placeholder:text-stone-400 focus:border-stone-800 focus:bg-white focus:ring-2 focus:ring-stone-200/70"
+          />
+          <button
+            type="submit"
+            disabled={!joinReady}
+            className={`inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-5 py-3 text-sm font-black text-white shadow-xs transition active:scale-95 disabled:cursor-not-allowed ${
+              joinReady
+                ? 'bg-stone-900 hover:bg-stone-800'
+                : 'bg-stone-400/80'
+            }`}
+          >
+            <span>加入</span>
+            <ArrowRight className="h-4 w-4 stroke-[2.5]" />
+          </button>
+        </form>
+
+        {/* Divider */}
+        <div className="my-5 flex items-center gap-3">
+          <div className="h-px flex-1 bg-stone-200/80" />
+          <span className="text-xs font-extrabold text-stone-500">或自己開房</span>
+          <div className="h-px flex-1 bg-stone-200/80" />
+        </div>
+
+        {/* Selected Game Card (opens bottom sheet) */}
+        <button
+          type="button"
+          onClick={() => {
+            sfx.click();
+            setPickerOpen(true);
+          }}
+          className="group flex w-full cursor-pointer items-center gap-3.5 rounded-2xl border border-stone-200/90 bg-white p-3 text-left shadow-xs transition hover:border-rose-300 hover:shadow-sm active:scale-[0.99]"
+        >
+          <div
+            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-sm ${selectedVisual.gradient}`}
+          >
+            {selectedVisual.renderIcon()}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-black text-stone-900 sm:text-[15px]">
+              {selectedGame.title}
             </div>
-          )}
+            <div className="mt-0.5 text-[11px] font-medium leading-snug text-stone-500 sm:text-xs">
+              {selectedVisual.tagline}・{selectedGame.durationLabel}
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-0.5 pr-0.5 text-xs font-black text-rose-600 transition group-hover:translate-x-0.5">
+            換遊戲
+            <ChevronRight className="h-3.5 w-3.5 stroke-[2.8]" />
+          </span>
+        </button>
 
-          {/* Player Game ID */}
-          <div>
-            <label className="mb-2 flex items-center gap-1.5 text-xs font-extrabold text-stone-700">
-              <User className="h-3.5 w-3.5 text-rose-500" />
-              建立遊戲 ID
-            </label>
-            <input
-              type="text"
-              maxLength={14}
-              value={name}
-              onChange={(e) => onNameChange(e.target.value)}
-              placeholder="輸入你的遊戲 ID / 暱稱（例：小明）"
-              className="w-full rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-bold text-stone-900 outline-none transition focus:border-rose-400 focus:bg-white focus:ring-2 focus:ring-rose-100"
+        {/* Primary Create Room Button */}
+        <button
+          type="button"
+          onClick={handleCreateClick}
+          disabled={loading}
+          className={`mt-3.5 flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-sm font-black text-white shadow-lg transition hover:brightness-105 active:scale-[0.98] disabled:opacity-60 sm:text-[15px] ${
+            isXmas
+              ? 'bg-gradient-to-r from-rose-600 to-emerald-600 shadow-emerald-900/20'
+              : 'bg-rose-600 shadow-rose-500/25 hover:bg-rose-700'
+          }`}
+        >
+          <Plus className="h-4 w-4 stroke-[3]" />
+          <span>開一間「{selectedGame.title}」</span>
+        </button>
+
+        {/* Collapsible Max Players Accordion */}
+        <div className="mt-3 overflow-hidden rounded-2xl bg-stone-100/85 transition">
+          <button
+            type="button"
+            onClick={() => {
+              sfx.click();
+              setCapacityOpen((prev) => !prev);
+            }}
+            className="flex w-full cursor-pointer items-center justify-between px-4 py-2.5 text-left transition hover:bg-stone-100"
+          >
+            <span className="text-xs font-extrabold text-stone-800 tabular-nums">
+              人數上限：{maxPlayers} 人
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 text-stone-500 transition-transform duration-200 ${
+                capacityOpen ? 'rotate-180' : ''
+              }`}
             />
-          </div>
+          </button>
 
-          {/* Mode Tabs: Create vs Join */}
-          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-stone-100 p-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setActiveTab('create');
-              }}
-              className={`rounded-xl py-2.5 text-sm font-extrabold transition ${
-                activeTab === 'create'
-                  ? 'bg-white text-stone-900 shadow-sm'
-                  : 'text-stone-500 hover:text-stone-700'
-              }`}
-            >
-              建立房間
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setActiveTab('join');
-              }}
-              className={`rounded-xl py-2.5 text-sm font-extrabold transition ${
-                activeTab === 'join'
-                  ? 'bg-white text-stone-900 shadow-sm'
-                  : 'text-stone-500 hover:text-stone-700'
-              }`}
-            >
-              輸入房號加入
-            </button>
-          </div>
-
-          {/* Tab Content */}
-          {activeTab === 'create' ? (
-            <form onSubmit={handleCreateSubmit} className="space-y-5">
-              {/* Integrated Game Mode Selector */}
-              <div>
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-stone-700">
-                    選擇遊戲模式
-                  </span>
-                  <span className="text-[11px] font-medium text-stone-400">
-                    進入等待大廳後再選擇題庫與規則
-                  </span>
+          <AnimatePresence initial={false}>
+            {capacityOpen && (
+              <motion.div
+                key="capacity-slider"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="overflow-hidden"
+              >
+                <div className="border-t border-stone-200/70 px-4 pt-3 pb-3.5">
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-stone-500">
+                    <span className="inline-flex items-center gap-1">
+                      <Users className="h-3 w-3 text-rose-500" />
+                      同時決定大廳椅子數量
+                    </span>
+                    <span className="font-black text-rose-600 tabular-nums">
+                      {maxPlayers} 張椅子
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={2}
+                    max={16}
+                    value={maxPlayers}
+                    onChange={(e) => setMaxPlayers(Number(e.target.value))}
+                    className="w-full accent-rose-600"
+                  />
+                  <div className="mt-0.5 flex justify-between text-[10px] font-semibold text-stone-400">
+                    <span>2 人</span>
+                    <span>8 人</span>
+                    <span>16 人</span>
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  {GAME_REGISTRY.map((game) => {
-                    const isAvailable = game.status === 'available';
-                    const isSelected = selectedGameId === game.id;
-                    return (
-                      <button
-                        key={game.id}
-                        type="button"
-                        disabled={!isAvailable}
-                        onClick={() => {
-                          if (isAvailable) {
-                            sfx.click();
-                            setSelectedGameId(game.id);
-                          }
-                        }}
-                        className={`flex flex-col rounded-2xl border p-3.5 text-left transition ${
-                          isAvailable
-                            ? isSelected
-                              ? 'border-rose-400 bg-rose-50/50 shadow-sm ring-2 ring-rose-200'
-                              : 'border-stone-200 bg-white hover:border-rose-300'
-                            : 'cursor-not-allowed border-dashed border-stone-200 bg-stone-50/70 opacity-65'
-                        }`}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Local Mode Notice */}
+        {isLocalMode && (
+          <p className="mt-4 text-center text-[11px] font-bold text-amber-700">
+            目前是本機模式，只能在這個瀏覽器的分頁間連線
+          </p>
+        )}
+      </motion.div>
+
+      {/* Bottom Version Footer */}
+      {versionFooter}
+
+      {/* Game Selector Bottom Sheet / Modal */}
+      <AnimatePresence>
+        {pickerOpen && (
+          <div className="fixed inset-0 z-[120] flex items-end justify-center sm:items-center sm:p-4">
+            <motion.div
+              key="picker-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setPickerOpen(false)}
+              className="absolute inset-0 bg-stone-950/35 backdrop-blur-[1px]"
+            />
+
+            <motion.div
+              key="picker-sheet"
+              initial={{ y: '100%', opacity: 0.9 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: '100%', opacity: 0.9 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+              role="dialog"
+              aria-modal="true"
+              aria-label="選擇遊戲"
+              className="relative z-10 w-full max-w-[440px] rounded-t-[28px] bg-white px-5 pt-5 pb-6 shadow-2xl sm:rounded-[28px] sm:p-6"
+              style={{ paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom))' }}
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-base font-black text-stone-900 sm:text-lg">
+                  選擇遊戲
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setPickerOpen(false)}
+                  aria-label="關閉"
+                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-stone-500 transition hover:bg-stone-100 hover:text-stone-800"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {GAME_REGISTRY.map((game) => {
+                  const isAvailable = game.status === 'available';
+                  const isSelected = selectedGameId === game.id;
+                  const visual = getGameVisual(game);
+                  return (
+                    <button
+                      key={game.id}
+                      type="button"
+                      disabled={!isAvailable}
+                      onClick={() => {
+                        if (!isAvailable) return;
+                        sfx.click();
+                        setSelectedGameId(game.id);
+                        setPickerOpen(false);
+                      }}
+                      className={`flex w-full items-center gap-3.5 rounded-2xl border-2 p-3.5 text-left transition ${
+                        isAvailable
+                          ? isSelected
+                            ? 'cursor-pointer border-rose-500 bg-rose-50/25 shadow-xs'
+                            : 'cursor-pointer border-stone-200 bg-white hover:border-rose-300'
+                          : 'cursor-not-allowed border-dashed border-stone-200 bg-stone-50/70 opacity-60'
+                      }`}
+                    >
+                      <div
+                        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-sm ${visual.gradient}`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xl">{game.icon}</span>
-                          {isAvailable ? (
-                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-700">
-                              可遊玩
-                            </span>
-                          ) : (
+                        {visual.renderIcon()}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-sm font-black text-stone-900 sm:text-[15px]">
+                            {game.title}
+                          </span>
+                          {!isAvailable && (
                             <span className="inline-flex items-center gap-0.5 rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-600">
                               <Lock className="h-2.5 w-2.5" /> 規劃中
                             </span>
                           )}
                         </div>
-                        <div className="mt-2 text-sm font-black text-stone-900">
-                          {game.title}
+                        <div className="mt-0.5 text-xs font-medium text-stone-500">
+                          {visual.tagline}
                         </div>
-                        <p className="mt-1 flex-1 text-[11px] leading-snug text-stone-500">
-                          {game.subtitle}
-                        </p>
-                        <div className="mt-2.5 flex items-center gap-2 text-[10px] font-semibold text-stone-500">
-                          <span className="inline-flex items-center gap-0.5">
-                            <Users className="h-2.5 w-2.5" /> 2–16人
-                          </span>
-                          <span className="inline-flex items-center gap-0.5">
-                            <Clock className="h-2.5 w-2.5" /> {game.durationLabel}
-                          </span>
+                        <div className="mt-0.5 text-[11px] font-medium text-stone-400">
+                          {visual.playerRangeLabel}・{game.durationLabel}
                         </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                      </div>
+                      {isSelected && (
+                        <Check className="h-5 w-5 shrink-0 stroke-[2.6] text-rose-500" />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
-
-              {/* Room Max Players Selector (2 ~ 16) */}
-              <div className="rounded-2xl border border-stone-200/80 bg-stone-50/70 p-4">
-                <div className="mb-2.5 flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-stone-700">
-                    <Users className="h-3.5 w-3.5 text-rose-500" />
-                    房間人數上限（同時決定大廳椅子數）
-                  </span>
-                  <span className="rounded-lg bg-rose-100 px-2.5 py-0.5 text-xs font-black text-rose-700 tabular-nums">
-                    {maxPlayers} 人 / {maxPlayers} 張椅子
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={2}
-                  max={16}
-                  value={maxPlayers}
-                  onChange={(e) => setMaxPlayers(Number(e.target.value))}
-                  className="mt-1 w-full accent-rose-500"
-                />
-                <div className="mt-0.5 flex justify-between text-[10px] font-semibold text-stone-400">
-                  <span>2 人</span>
-                  <span>8 人</span>
-                  <span>16 人</span>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-4 text-base font-black text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-[0.98] disabled:opacity-60"
-              >
-                <Plus className="h-5 w-5" />
-                建立「{selectedGame.title}」房間（{maxPlayers} 人座）
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleJoinSubmit} className="space-y-4">
-              <div>
-                <label className="mb-2 block text-xs font-extrabold text-stone-700">
-                  房間代碼
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  maxLength={4}
-                  value={joinCode}
-                  onChange={(e) =>
-                    setJoinCode(e.target.value.replace(/\D/g, '').slice(0, 4))
-                  }
-                  placeholder="輸入 4 位數字房號（例：4829）"
-                  className="w-full rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3.5 text-center font-mono text-xl font-black tracking-[0.3em] text-stone-900 outline-none transition placeholder:font-sans placeholder:text-sm placeholder:font-medium placeholder:tracking-normal focus:border-stone-900 focus:bg-white"
-                />
-                <p className="mt-2 text-center text-xs text-stone-400">
-                  加入房間後將自動進入房主所選擇的遊戲模式與等待大廳
-                </p>
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading || joinCode.trim().length < 2}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-stone-900 px-6 py-4 text-base font-black text-white shadow-lg transition hover:bg-stone-800 active:scale-[0.98] disabled:opacity-40"
-              >
-                加入房間 <ArrowRight className="h-5 w-5" />
-              </button>
-            </form>
-          )}
-        </div>
-      </motion.div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

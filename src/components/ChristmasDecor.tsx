@@ -473,7 +473,7 @@ export const ChristmasTreeProp: React.FC<ChristmasTreePropProps> = ({
       )}
     </motion.div>
 
-    <span className="mt-0.5 rounded bg-white/90 px-1.5 text-[8px] font-extrabold text-emerald-900 shadow-2xs ring-1 ring-emerald-200/70 sm:text-[9px]">
+    <span className="mt-0.5 whitespace-nowrap rounded bg-white/90 px-1.5 text-[8px] font-extrabold text-emerald-900 shadow-2xs ring-1 ring-emerald-200/70 sm:text-[9px]">
       聖誕樹
     </span>
   </div>

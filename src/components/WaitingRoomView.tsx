@@ -354,7 +354,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     return () => {
       window.clearTimeout(showTimer);
     };
-  }, [settingsSignature, room.meta.settings, room.meta.status, isMusicQuiz]);
+  }, [settingsSignature, room.meta.status, isMusicQuiz]);
 
   useEffect(() => {
     return () => {
@@ -523,17 +523,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     return () => window.clearTimeout(t);
   }, [wardrobeLock?.playerId, wardrobeLock?.lockedAt, adapter]);
 
-  // Keep wardrobe lock alive while local user has the modal open
+  // Keep wardrobe lock alive while local user has the modal open (only if we still own the lock)
   useEffect(() => {
     if (!wardrobeOpen) return;
     const id = window.setInterval(() => {
       void adapter
-        .patchRoom(room.meta.code, {
-          'meta/wardrobeLock': {
-            playerId: currentUserId,
-            lockedAt: adapter.getServerNow(),
-          },
-        })
+        .acquireWardrobeLock(room.meta.code, currentUserId)
         .catch(() => {});
     }, 20_000);
     return () => window.clearInterval(id);
@@ -602,7 +597,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const pickTimeLimitSec = musicSettings?.pickTimeLimitSec || 45;
   const needsMorePlayers =
     isMusicQuiz && musicMode === 'versus' && activePlayers.length < 2;
-  const activeMusicTracks = musicTracks || [];
+  const activeMusicTracks = useMemo(() => musicTracks || [], [musicTracks]);
   const maxMusicCount =
     musicSettings.totalAvailable ||
     musicSettings.trackIds?.length ||
@@ -1300,6 +1295,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     sfx.submit();
     setHostStarting(true);
 
+    try {
     // Sync host sitting down on a free chair so ALL players see the host sit
     const hostSeat = pickSeatForPlayer(currentUserId, players, maxPlayers);
     await adapter.updatePlayer(room.meta.code, currentUserId, {
@@ -1371,10 +1367,25 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             })
             .catch(() => {});
         } else if (adapter.recordHistory) {
+          const resetPlayers: Record<string, PlayerState> = {};
+          players.forEach((p) => {
+            resetPlayers[p.id] = {
+              ...p,
+              score: 0,
+              correctCount: 0,
+              streak: 0,
+              maxStreak: 0,
+              totalResponseMs: 0,
+            };
+          });
           void adapter
             .recordHistory(
               buildHistoryEntryFromRoom(
-                { ...room, meta: { ...room.meta, historyId: activeHistoryId } },
+                {
+                  ...room,
+                  meta: { ...room.meta, historyId: activeHistoryId },
+                  players: resetPlayers,
+                },
                 {
                   id: activeHistoryId,
                   status: 'playing',
@@ -1396,6 +1407,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           ? uniqueTracks.map((t) => t.id)
           : Array.from(new Set(musicSettings.trackIds || []));
       const shuffledIds = shuffleTracks(baseIds);
+      if (shuffledIds.length === 0) {
+        return;
+      }
       const totalRounds = Math.min(
         musicSettings.roundCount || 10,
         shuffledIds.length
@@ -1554,6 +1568,17 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         })
         .catch(() => {});
     } else if (adapter.recordHistory) {
+      const resetPlayers: Record<string, PlayerState> = {};
+      players.forEach((p) => {
+        resetPlayers[p.id] = {
+          ...p,
+          score: 0,
+          correctCount: 0,
+          streak: 0,
+          maxStreak: 0,
+          totalResponseMs: 0,
+        };
+      });
       void adapter
         .recordHistory(
           buildHistoryEntryFromRoom(
@@ -1564,6 +1589,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                 historyId: activeHistoryId,
                 settings: { ...quizSettings, bankId: safeBankId },
               },
+              players: resetPlayers,
             },
             {
               id: activeHistoryId,
@@ -1576,7 +1602,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         )
         .catch(() => {});
     }
-    setHostStarting(false);
+    } finally {
+      setHostStarting(false);
+    }
   };
 
   const realPlayersCount = players.filter((p) => !p.isBot).length;

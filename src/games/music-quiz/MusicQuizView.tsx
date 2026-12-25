@@ -179,7 +179,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const playedRoundKeyRef = useRef<string>('');
   const hasAudioEndedRef = useRef(false);
-  const lastAudioRoundRef = useRef<number | null>(null);
+  const lastAudioRoundRef = useRef<string | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
   const mutedRef = useRef(false);
   const revealingRef = useRef(false);
@@ -341,7 +341,9 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     if (!audio) return;
     audio.loop = false;
 
-    const currentRound = gameState?.roundIndex ?? null;
+    const currentRound = gameState
+      ? `${gameState.roundIndex}_${gameState.roundStartedAt}`
+      : null;
     if (lastAudioRoundRef.current !== currentRound) {
       lastAudioRoundRef.current = currentRound;
       hasAudioEndedRef.current = false;
@@ -438,11 +440,9 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   }, [muted]);
 
   useEffect(() => {
-    const mainAudio = audioRef.current;
-    const pickAudio = pickAudioRef.current;
     return () => {
-      mainAudio?.pause();
-      pickAudio?.pause();
+      audioRef.current?.pause();
+      pickAudioRef.current?.pause();
     };
   }, []);
 
@@ -654,14 +654,22 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     }
   };
 
-  // Compute next online DJ in versus mode
+  // Compute next online DJ in versus mode relative to current pickerId's slot in turnOrder
   const getNextPickerId = (currentRoundIdx: number): string => {
     const activeIds = activePlayers.map((p) => p.id);
-    const baseOrder = (gameState?.turnOrder || activeIds).filter((id) =>
-      activeIds.includes(id)
-    );
-    const order = baseOrder.length > 0 ? baseOrder : activeIds;
-    return order[(currentRoundIdx + 1) % order.length] || activeIds[0];
+    const activeSet = new Set(activeIds);
+    const fullOrder = gameState?.turnOrder && gameState.turnOrder.length > 0
+      ? gameState.turnOrder
+      : activeIds;
+    const curId = gameState?.pickerId;
+    const curIdx = curId ? fullOrder.indexOf(curId) : -1;
+    if (curIdx >= 0) {
+      for (let step = 1; step <= fullOrder.length; step++) {
+        const cand = fullOrder[(curIdx + step) % fullOrder.length];
+        if (activeSet.has(cand)) return cand;
+      }
+    }
+    return activeIds[(currentRoundIdx + 1) % activeIds.length] || activeIds[0];
   };
 
   const handleSkipPicker = async () => {
@@ -707,19 +715,21 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     }
   }, [isHost, gameState?.phase, gameState?.roundIndex, remainingMs <= 0, isVersus, activePlayers.length]);
 
+  const djOffline = !pickerPlayer || pickerPlayer.online === false;
+  const pickerPlayerId = pickerPlayer?.id ?? null;
+
   // Host auto-skips departed or offline DJ after 3.5s so the match never stalls
   useEffect(() => {
     if (!isHost || !gameState || gameState.phase !== 'picking' || !isVersus) {
       return;
     }
     if (activePlayers.length < 2) return;
-    const djOffline = !pickerPlayer || pickerPlayer.online === false;
     if (!djOffline) return;
     const t = window.setTimeout(() => {
       void handleSkipPickerRef.current();
     }, 3500);
     return () => window.clearTimeout(t);
-  }, [isHost, gameState?.phase, gameState?.roundIndex, isVersus, pickerPlayer, activePlayers.length]);
+  }, [isHost, gameState?.phase, gameState?.roundIndex, isVersus, djOffline, pickerPlayerId, activePlayers.length]);
 
   // Bot DJ auto-picks a song in local testing
   useEffect(() => {
@@ -813,10 +823,16 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
     const timers: number[] = [];
     bots.forEach((bot) => {
+      let wrongTimer: number | null = null;
+      const willSolve = Math.random() < 0.72;
+      const solveDelay = willSolve
+        ? 5000 + Math.random() * Math.min(15000, timeLimitMs * 0.65)
+        : Infinity;
+
       if (Math.random() < 0.55) {
         const wrongDelay = 2400 + Math.random() * 5500;
-        timers.push(
-          window.setTimeout(() => {
+        if (wrongDelay < solveDelay - 300) {
+          wrongTimer = window.setTimeout(() => {
             const msgId = generateId('m');
             const guessMsg: MusicGuessFeedItem = {
               id: msgId,
@@ -836,15 +852,15 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
               msgId,
               guessMsg as unknown as Record<string, unknown>
             );
-          }, wrongDelay)
-        );
+          }, wrongDelay);
+          timers.push(wrongTimer);
+        }
       }
 
-      if (Math.random() < 0.72) {
-        const solveDelay =
-          5000 + Math.random() * Math.min(15000, timeLimitMs * 0.65);
+      if (willSolve) {
         timers.push(
           window.setTimeout(() => {
+            if (wrongTimer !== null) window.clearTimeout(wrongTimer);
             const ts = adapter.getServerTimestamp() as number;
             const msgId = generateId('m');
             const solveAction: MusicSolveAction = {
@@ -873,7 +889,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     return () => {
       timers.forEach((t) => window.clearTimeout(t));
     };
-  }, [isHost, gameState?.roundIndex, gameState?.phase, pickerId]);
+  }, [isHost, gameState?.roundIndex, gameState?.phase, pickerId, activeTrack?.id]);
 
   const handleSubmitGuess = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -966,9 +982,15 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       activePlayers.length < 2
     : false;
 
+  const nextingRef = useRef(false);
+
   // Single atomic multi-path write for next round / finish + prune previous round's actions & feed
   const handleNext = async () => {
-    if (!isHost || !gameState) return;
+    if (!isHost || !gameState || gameState.phase !== 'reveal') return;
+    if (nextingRef.current) return;
+    nextingRef.current = true;
+    autoNextFiredRoundRef.current = gameState.roundIndex;
+    try {
     const prevSolve = `r${gameState.roundIndex}`;
     const prevFeed = `g${gameState.roundIndex}`;
 
@@ -1076,6 +1098,9 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       [`feed/${prevFeed}`]: null,
       state: nextState,
     });
+    } finally {
+      nextingRef.current = false;
+    }
   };
 
   const handleNextRef = useRef(handleNext);
@@ -2278,7 +2303,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                     <span>
                       {pickerResult.pointsEarned > 0
                         ? `${pickerPlayer.name} 出題成功！獲得 +${formatScore(pickerResult.pointsEarned)} 分`
-                        : `${pickerPlayer.name} 扣 ${pickerResult.pointsEarned} 分！`}
+                        : `${pickerPlayer.name} 扣 ${formatScore(Math.abs(pickerResult.pointsEarned))} 分！`}
                     </span>
                   </span>
                 </div>
