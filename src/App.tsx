@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Database, Laptop, RefreshCw } from 'lucide-react';
+import { ArrowLeft, RefreshCw, WifiOff } from 'lucide-react';
 import { LobbyView } from './components/LobbyView';
 import { RoomStageShell } from './components/RoomStageShell';
 import {
@@ -359,73 +359,47 @@ export function App() {
     }
   };
 
-  return (
-    <div className="min-h-dvh px-3 py-2.5 sm:px-6 sm:py-5">
-      {/* Top Bar */}
-      <header className="mx-auto mb-2.5 flex w-full max-w-5xl items-center justify-between sm:mb-4">
-        <button
-          type="button"
-          onClick={() => {
-            if (roomCode) setHeaderLeaveOpen(true);
-          }}
-          className="flex items-center gap-2 rounded-2xl bg-white/80 px-3 py-1.5 text-sm font-black text-stone-900 shadow-sm ring-1 ring-stone-200/70 backdrop-blur transition hover:bg-white"
-        >
-          <span className="text-lg">{theme === 'christmas' ? '🎄' : '🎉'}</span>
-          <span>遊戲大廳</span>
-        </button>
+  const inRoom = Boolean(room && roomCode);
+  const showConnectionIssue = adapter.mode === 'firebase' && showReconnecting;
 
-        {/* Simple read-only connection status + version indicator */}
-        <div
-          className={`inline-flex items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-extrabold shadow-sm ring-1 backdrop-blur transition-colors ${
-            adapter.mode === 'firebase'
-              ? showReconnecting
-                ? 'bg-amber-50/95 text-amber-800 ring-amber-300'
-                : 'bg-emerald-50/90 text-emerald-800 ring-emerald-200'
-              : 'bg-amber-50/90 text-amber-800 ring-amber-200'
+  return (
+    <div className="flex min-h-dvh flex-col px-3 py-2.5 sm:px-6 sm:py-5">
+      {/* Top Bar: only show Leave Room when inside a room/game, and connection alert only when Firebase has issues */}
+      {(inRoom || showConnectionIssue) && (
+        <header
+          className={`mx-auto mb-2.5 flex w-full max-w-5xl items-center sm:mb-4 ${
+            inRoom ? 'justify-between' : 'justify-center'
           }`}
         >
-          <span
-            className={`h-2 w-2 rounded-full ${
-              adapter.mode === 'firebase'
-                ? showReconnecting
-                  ? 'animate-ping bg-amber-500'
-                  : 'bg-emerald-500'
-                : 'bg-amber-500'
-            }`}
-          />
-          {adapter.mode === 'firebase' ? (
-            showReconnecting ? (
-              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Database className="h-3.5 w-3.5" />
-            )
-          ) : (
-            <Laptop className="h-3.5 w-3.5" />
+          {inRoom && (
+            <button
+              type="button"
+              onClick={() => setHeaderLeaveOpen(true)}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/95 px-4 py-2 text-sm font-black text-stone-900 shadow-sm ring-1 ring-stone-200/80 backdrop-blur transition hover:bg-white active:scale-95"
+            >
+              <ArrowLeft className="h-4 w-4 stroke-[2.5]" />
+              <span>離開房間</span>
+            </button>
           )}
-          <span>
-            {adapter.mode === 'firebase'
-              ? showReconnecting
-                ? '重連中...'
-                : 'Firebase 已連線'
-              : '本機模式'}
-          </span>
-          <span
-            onClick={handleVersionTap}
-            className="ml-0.5 select-none rounded-md bg-black/5 px-1.5 py-0.5 font-mono text-[10px] font-bold opacity-80"
-          >
-            {APP_VERSION}
-          </span>
-        </div>
-      </header>
+
+          {showConnectionIssue && (
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50/95 px-3.5 py-1.5 text-xs font-extrabold text-amber-800 shadow-sm ring-1 ring-amber-300 backdrop-blur">
+              <span className="h-2 w-2 animate-ping rounded-full bg-amber-500" />
+              <WifiOff className="h-3.5 w-3.5" />
+              <span>連線中斷，重連中...</span>
+            </div>
+          )}
+        </header>
+      )}
 
       {/* Error Toast */}
       {error && (
-        <div className="mx-auto mb-4 flex max-w-3xl items-center justify-between rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700 shadow-sm">
+        <div className="mx-auto mb-4 flex w-full max-w-md items-center justify-between rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700 shadow-sm sm:max-w-3xl">
           <span>{error}</span>
           <button
             type="button"
             onClick={() => setError('')}
-            className="ml-3 rounded-lg px-2 py-0.5 hover:bg-rose-100"
+            className="ml-3 shrink-0 rounded-lg px-2 py-0.5 hover:bg-rose-100"
           >
             關閉
           </button>
@@ -433,7 +407,11 @@ export function App() {
       )}
 
       {/* Main Content */}
-      <main>
+      <main
+        className={`flex-1 ${
+          !inRoom ? 'flex flex-col items-center justify-center py-4 sm:py-8' : ''
+        }`}
+      >
         {!room || !roomCode ? (
           <LobbyView
             name={name}
@@ -442,6 +420,19 @@ export function App() {
             onCreateRoom={handleCreateRoom}
             onJoinRoom={handleJoinRoom}
             loading={loading}
+            theme={theme}
+            isLocalMode={adapter.mode === 'local'}
+            versionFooter={
+              <div className="mt-4 text-center text-xs font-semibold text-stone-500/80">
+                派對遊戲{' '}
+                <span
+                  onClick={handleVersionTap}
+                  className="select-none font-mono text-[11px] font-bold"
+                >
+                  {APP_VERSION}
+                </span>
+              </div>
+            }
           />
         ) : (
           <RoomStageShell
@@ -470,6 +461,19 @@ export function App() {
         )}
       </main>
 
+      {/* Bottom version indicator when inside a room/game (preserves 7-tap entry) */}
+      {inRoom && (
+        <footer className="mt-3 pb-1 text-center text-[11px] font-semibold text-stone-400/90">
+          派對遊戲{' '}
+          <span
+            onClick={handleVersionTap}
+            className="select-none font-mono font-bold"
+          >
+            {APP_VERSION}
+          </span>
+        </footer>
+      )}
+
       {/* Header Leave Room Confirmation Modal */}
       {headerLeaveOpen && roomCode && (
         <div
@@ -477,6 +481,8 @@ export function App() {
           className="fixed inset-0 z-[130] flex items-center justify-center bg-stone-950/55 p-4 backdrop-blur-sm"
         >
           <div
+            role="dialog"
+            aria-modal="true"
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-sm rounded-3xl border border-stone-200 bg-white p-6 text-center shadow-2xl"
           >
