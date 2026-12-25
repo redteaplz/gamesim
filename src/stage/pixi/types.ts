@@ -47,6 +47,10 @@ export interface PixiPlayerSnapshot {
   seatId: number | null;
   /** Target chair ID immediately when player clicks a chair (not gated by arrived) */
   targetSeatId: number | null;
+  /** In-game round reveal animation outcome */
+  revealOutcome?: 'correct' | 'wrong' | 'penalty' | 'timeout' | null;
+  /** Whether player has submitted an answer in the current question phase */
+  hasAnswered?: boolean;
 }
 
 export interface PixiKickSnapshot {

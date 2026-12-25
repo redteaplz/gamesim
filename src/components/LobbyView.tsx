@@ -186,9 +186,6 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           <h1 className="text-[28px] leading-tight font-black tracking-tight text-stone-900 sm:text-3xl">
             揪朋友，開一局！
           </h1>
-          <p className="mt-1.5 text-xs font-medium text-stone-500">
-            免下載、免註冊，打開連結就能玩
-          </p>
         </div>
 
         {/* Invite Banner when opened via share link */}

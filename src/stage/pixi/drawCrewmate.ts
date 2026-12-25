@@ -26,6 +26,11 @@ export interface CrewmateRigExtras {
   isDead: boolean;
   activeGiftEffect: GiftEffect | null;
   isOffline: boolean;
+  animOffsetX?: number;
+  animOffsetY?: number;
+  animRotation?: number;
+  animScale?: number;
+  isWrongDimmed?: boolean;
 }
 
 /**
@@ -193,16 +198,29 @@ export class CrewmateRig {
       danceTilt = Math.sin(beat * 0.5) * 0.14;
     }
 
+    const extraX = extras.animOffsetX ?? 0;
+    const extraY = extras.animOffsetY ?? 0;
+    const extraRot = extras.animRotation ?? 0;
+    const extraScale = extras.animScale ?? 1;
+
     // 5. Body pivot transform
     this.bodyPivot.position.set(
-      pose.offsetX * totalScale,
-      (pose.offsetY - pose.jumpHeight + danceBounceY) * totalScale + extras.dropOffsetY * baseScale
+      (pose.offsetX + extraX) * totalScale,
+      (pose.offsetY - pose.jumpHeight + danceBounceY + extraY) * totalScale +
+        extras.dropOffsetY * baseScale
     );
     this.bodyPivot.scale.set(
-      pose.scaleX * extras.dropSquashX * extras.giantScale * totalScale,
-      pose.scaleY * extras.dropSquashY * extras.giantScale * totalScale
+      pose.scaleX * extras.dropSquashX * extras.giantScale * extraScale * totalScale,
+      pose.scaleY * extras.dropSquashY * extras.giantScale * extraScale * totalScale
     );
-    this.bodyPivot.rotation = pose.rotation + danceTilt;
+    this.bodyPivot.rotation = pose.rotation + danceTilt + extraRot;
+
+    // Subtle desaturated dim feel on wrong answer reveal
+    this.root.alpha = extras.isOffline
+      ? 0.5
+      : extras.isWrongDimmed
+        ? 0.72
+        : 1;
 
     // 6. Orientation: Visor, Lap Crease & Front/Side Backpack
     const isFacingAway = pose.isSittingPosture && pose.lookY < -0.56;
@@ -233,7 +251,7 @@ export class CrewmateRig {
     // 8. Secondary motion hat pivot
     const hatBaseY = -36 + (pose.isSittingPosture ? 1.5 : 0);
     this.hatPivot.position.set(0, hatBaseY + pose.hatOffsetY);
-    this.hatPivot.rotation = pose.hatRotation + danceTilt * 0.4;
+    this.hatPivot.rotation = pose.hatRotation + danceTilt * 0.4 + extraRot * 0.35;
     this.hatG.scale.set(pose.lookX < -0.15 ? -1 : 1, 1);
 
     // 9. Visor specular glint
@@ -264,7 +282,11 @@ export class CrewmateRig {
       this.drawUnwrapGiftBox(extras.unwrapProgress);
     }
 
-    this.root.alpha = extras.isOffline ? 0.52 : 1;
+    this.root.alpha = extras.isOffline
+      ? 0.52
+      : extras.isWrongDimmed
+        ? 0.72
+        : 1;
   }
 
   private updateLegs(
