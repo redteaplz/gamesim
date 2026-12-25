@@ -226,6 +226,31 @@ export interface RoomAdapter {
   clearActions(code: string, bucket?: string): Promise<void>;
   saveCustomQuiz(code: string, questions: unknown[]): Promise<void>;
   loadCustomQuiz<T = unknown>(code: string): Promise<T[] | null>;
+  submitPrivateAction?(
+    code: string,
+    msgId: string,
+    payload: Record<string, unknown>
+  ): Promise<void>;
+  subscribePrivateActions?(
+    code: string,
+    onUpdate: (actions: Record<string, Record<string, unknown>>) => void
+  ): () => void;
+  clearPrivateActions?(code: string, msgIds?: string[]): Promise<void>;
+  setPrivateState?(
+    code: string,
+    playerId: string,
+    state: Record<string, unknown> | null
+  ): Promise<void>;
+  patchPrivateStates?(
+    code: string,
+    updates: Record<string, Record<string, unknown> | null>
+  ): Promise<void>;
+  subscribePrivateState?(
+    code: string,
+    playerId: string,
+    onUpdate: (state: Record<string, unknown> | null) => void
+  ): () => void;
+  clearRoomPrivateData?(code: string): Promise<void>;
   recordHistory?(entry: GameHistoryEntry): Promise<void>;
   updateHistory?(
     historyId: string,

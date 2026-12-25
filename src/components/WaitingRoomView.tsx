@@ -46,6 +46,10 @@ import type {
   QuizQuestion,
   QuizSettings,
 } from '../games/quick-quiz/types';
+import { createInitialShipGame } from '../games/the-ship/shipLogic';
+import { createDefaultShipSettings } from '../games/the-ship/shipMap';
+import { ShipSettingsPanel } from '../games/the-ship/ShipSettingsPanel';
+import type { ShipSettings } from '../games/the-ship/types';
 import {
   buildHistoryEntryFromRoom,
   buildHistoryId,
@@ -179,8 +183,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   onHostQuestionOrderChange,
 }) => {
   const isHost = room.meta.hostId === currentUserId;
-  const isMusicQuiz = room.meta.gameId === 'music-quiz';
-  const gameMeta = getGameMeta(room.meta.gameId);
+  const gameId = room.meta.gameId;
+  const isMusicQuiz = gameId === 'music-quiz';
+  const isShip = gameId === 'the-ship';
+  const gameMeta = getGameMeta(gameId);
   const maxPlayers = room.meta.maxPlayers || 8;
   const players = Object.values(room.players || {})
     .filter((p) => Boolean(p && typeof p.id === 'string' && p.id))
@@ -195,6 +201,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
   const quizSettings = room.meta.settings as unknown as QuizSettings;
   const musicSettings = room.meta.settings as unknown as MusicQuizSettings;
+  const shipSettings: ShipSettings = {
+    ...createDefaultShipSettings(),
+    ...(isShip ? ((room.meta.settings || {}) as Partial<ShipSettings>) : {}),
+  };
 
   const activePlayers = players.filter((p) => p.online !== false);
   const nonHostPlayers = players.filter((p) => p.id !== room.meta.hostId);
@@ -216,6 +226,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   );
   const [draftMusicSettings, setDraftMusicSettings] =
     useState<MusicQuizSettings | null>(null);
+  const [draftShipSettings, setDraftShipSettings] =
+    useState<ShipSettings | null>(null);
   const [draftMusicTracks, setDraftMusicTracks] = useState<MusicTrack[] | null>(
     null
   );
@@ -263,7 +275,24 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     if (room.meta.status !== 'waiting') return;
 
     const changes: string[] = [];
-    if (isMusicQuiz) {
+    if (isShip) {
+      if (prev.durationMin !== cur.durationMin && cur.durationMin != null) {
+        changes.push(`單局時長改為 ${String(cur.durationMin)} 分鐘`);
+      }
+      if (prev.targetMoney !== cur.targetMoney && cur.targetMoney != null) {
+        changes.push(`目標金額改為 $${Number(cur.targetMoney).toLocaleString()}`);
+      }
+      if (prev.mapMode !== cur.mapMode && cur.mapMode != null) {
+        changes.push(`地圖改為「${String(cur.mapMode)} 房模式」`);
+      }
+      if (prev.witnessMode !== cur.witnessMode && cur.witnessMode != null) {
+        changes.push(
+          cur.witnessMode === 'camera'
+            ? '目擊規則改為「僅監視器」'
+            : '目擊規則改為「監視器＋扇形目擊」'
+        );
+      }
+    } else if (isMusicQuiz) {
       const prevMode = (prev.mode as string) || 'playlist';
       const curMode = (cur.mode as string) || 'playlist';
       if (prevMode !== curMode) {
@@ -354,7 +383,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     return () => {
       window.clearTimeout(showTimer);
     };
-  }, [settingsSignature, room.meta.status, isMusicQuiz]);
+  }, [settingsSignature, room.meta.status, isMusicQuiz, isShip]);
 
   useEffect(() => {
     return () => {
@@ -849,7 +878,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       });
     }
     if (isHost) {
-      if (isMusicQuiz) {
+      if (isShip) {
+        setDraftShipSettings({ ...shipSettings });
+      } else if (isMusicQuiz) {
         setDraftMusicSettings({ ...musicSettings });
       } else {
         setDraftQuizSettings({
@@ -867,6 +898,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     setDraftQuizSettings(null);
     setDraftSecretEnabled(null);
     setDraftMusicSettings(null);
+    setDraftShipSettings(null);
     setDraftMusicTracks(null);
   };
 
@@ -888,6 +920,16 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
   const hasDraftChanges = (() => {
     if (!isHost || !arcadeOpen) return false;
+    if (isShip) {
+      if (!draftShipSettings) return false;
+      return (
+        draftShipSettings.durationMin !== shipSettings.durationMin ||
+        draftShipSettings.targetMoney !== shipSettings.targetMoney ||
+        draftShipSettings.mapMode !== shipSettings.mapMode ||
+        draftShipSettings.witnessMode !== shipSettings.witnessMode ||
+        draftShipSettings.enableBots !== shipSettings.enableBots
+      );
+    }
     if (isMusicQuiz) {
       if (!draftMusicSettings) return false;
       if (draftMusicTracks !== null) return true;
@@ -939,7 +981,22 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     sfx.submit();
     setSavingSettings(true);
     try {
-      if (isMusicQuiz && draftMusicSettings) {
+      if (isShip && draftShipSettings) {
+        await adapter.updateSettings(
+          room.meta.code,
+          draftShipSettings as unknown as Record<string, unknown>
+        );
+        if (room.meta.historyId && adapter.updateHistory) {
+          void adapter
+            .updateHistory(room.meta.historyId, {
+              settings: sanitizeHistorySettings(
+                draftShipSettings as unknown as Record<string, unknown>
+              ),
+              updatedAt: adapter.getServerNow(),
+            })
+            .catch(() => {});
+        }
+      } else if (isMusicQuiz && draftMusicSettings) {
         if (draftMusicTracks && draftMusicTracks.length > 0) {
           await adapter.saveCustomQuiz(room.meta.code, draftMusicTracks);
           onMusicTracksLoaded(draftMusicTracks);
@@ -958,7 +1015,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             })
             .catch(() => {});
         }
-      } else if (!isMusicQuiz && draftQuizSettings) {
+      } else if (!isMusicQuiz && !isShip && draftQuizSettings) {
         const nextBankIds = resolveSelectedBankIds(draftQuizSettings);
         const nextSecretEnabled =
           hasSecretBankAccess && draftSecretEnabled !== null
@@ -1254,10 +1311,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }, 1600);
   };
 
-  // --- Start Game (supports Quick Quiz & Music Quiz playlist/versus) ---
-  const canStartContent = isMusicQuiz
-    ? musicMode === 'versus' || maxMusicCount > 0
-    : resolvedQuestions.length > 0;
+  // --- Start Game (supports Quick Quiz, Music Quiz & The Ship) ---
+  const shipNeedsMorePlayers = isShip && players.length < 2;
+  const canStartContent = isShip
+    ? true
+    : isMusicQuiz
+      ? musicMode === 'versus' || maxMusicCount > 0
+      : resolvedQuestions.length > 0;
   const isPlaylistLoading =
     isMusicQuiz && musicMode === 'playlist' && loadingPlaylistId !== null;
   const canStartGame =
@@ -1266,16 +1326,19 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     !hostStarting &&
     canStartContent &&
     !needsMorePlayers &&
+    !shipNeedsMorePlayers &&
     !isPlaylistLoading;
-  const startBlockedReason = needsMorePlayers
-    ? `互相出題至少需 2 人`
-    : isPlaylistLoading
-      ? '歌單載入中...'
-      : !canStartContent
-        ? isMusicQuiz
-          ? '請先至遊戲機設歌單'
-          : '請先至遊戲機設題庫'
-        : null;
+  const startBlockedReason = shipNeedsMorePlayers
+    ? '至少需 2 人（可＋機器人）'
+    : needsMorePlayers
+      ? `互相出題至少需 2 人`
+      : isPlaylistLoading
+        ? '歌單載入中...'
+        : !canStartContent
+          ? isMusicQuiz
+            ? '請先至遊戲機設歌單'
+            : '請先至遊戲機設題庫'
+          : null;
 
   const handleStartGame = async () => {
     if (!canStartGame) {
@@ -1310,6 +1373,60 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     });
 
     await new Promise((resolve) => window.setTimeout(resolve, 720));
+
+    if (isShip) {
+      const startedAt = adapter.getServerNow();
+      const { state: shipState, privateStates } = createInitialShipGame(
+        players,
+        shipSettings,
+        startedAt
+      );
+      if (adapter.clearRoomPrivateData) {
+        await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
+      }
+      if (adapter.patchPrivateStates) {
+        const privPatch: Record<string, Record<string, unknown>> = {};
+        for (const [uid, ps] of Object.entries(privateStates)) {
+          privPatch[uid] = ps as unknown as Record<string, unknown>;
+        }
+        await adapter.patchPrivateStates(room.meta.code, privPatch);
+      }
+      const updates: Record<string, unknown> = {
+        'meta/status': 'playing',
+        'meta/wardrobeLock': null,
+        'meta/kickEvent': null,
+        actions: null,
+        feed: null,
+        state: shipState,
+      };
+      for (const p of players) {
+        updates[`players/${p.id}/score`] = shipState.actors[p.id]?.money ?? 500;
+        updates[`players/${p.id}/correctCount`] = 0;
+        updates[`players/${p.id}/streak`] = 0;
+        updates[`players/${p.id}/maxStreak`] = 0;
+        updates[`players/${p.id}/totalResponseMs`] = 0;
+      }
+      const activeHistoryId =
+        room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
+      if (!room.meta.historyId) updates['meta/historyId'] = activeHistoryId;
+      await adapter.patchRoom(room.meta.code, updates);
+      if (room.meta.historyId && adapter.updateHistory) {
+        const playersMap = buildHistoryPlayersMap(players);
+        void adapter
+          .updateHistory(activeHistoryId, {
+            status: 'playing',
+            startedAt,
+            updatedAt: startedAt,
+            playerCount: Object.keys(playersMap).length,
+            players: playersMap,
+            settings: sanitizeHistorySettings(
+              shipSettings as unknown as Record<string, unknown>
+            ),
+          })
+          .catch(() => {});
+      }
+      return;
+    }
 
     if (isMusicQuiz) {
       if (musicMode === 'versus') {
@@ -1963,7 +2080,21 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
               {/* Scrollable Settings Content */}
               <div className="flex-1 overflow-y-auto p-5">
-                {isMusicQuiz ? (
+                {isShip ? (
+                  <ShipSettingsPanel
+                    settings={isHost && draftShipSettings ? draftShipSettings : shipSettings}
+                    isHost={isHost}
+                    playerCount={players.length}
+                    onChange={(patch) => {
+                      if (!isHost) return;
+                      sfx.click();
+                      setDraftShipSettings((prev) => ({
+                        ...(prev || shipSettings),
+                        ...patch,
+                      }));
+                    }}
+                  />
+                ) : isMusicQuiz ? (
                   /* ========== MUSIC QUIZ SETTINGS ========== */
                   <div className="space-y-4">
                     <h4 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">

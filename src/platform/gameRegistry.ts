@@ -27,6 +27,19 @@ export const GAME_REGISTRY: GameModuleMeta[] = [
     status: 'available',
     accent: 'from-violet-500 to-fuchsia-500',
   },
+  {
+    id: 'the-ship',
+    title: '幽靈郵輪',
+    subtitle: '暗殺推理・扇形視野・變裝社交',
+    description:
+      '7 房郵輪潛行對決！依循目標卡找出獵物並避開扇形視野與監視器，透過社交辨識、自訂變裝、免費搜尋武器與管理需求賺取賞金。',
+    icon: '🚢',
+    minPlayers: 2,
+    maxPlayers: 16,
+    durationLabel: '約 5–10 分鐘',
+    status: 'available',
+    accent: 'from-slate-700 to-teal-600',
+  },
 ];
 
 export function getGameMeta(gameId: string): GameModuleMeta {

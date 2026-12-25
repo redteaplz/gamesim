@@ -20,6 +20,11 @@ interface WardrobeModalProps {
   onSelectColor: (colorId: string) => void;
   onSelectHat: (hatId: string | null) => void;
   onClose: () => void;
+  /** When true, players can freely pick outfits worn by others (used in disguise mode). */
+  allowDuplicates?: boolean;
+  subtitle?: string;
+  confirmLabel?: string;
+  onConfirm?: (colorId: string, hatId: string | null) => void;
 }
 
 export const WardrobeModal: React.FC<WardrobeModalProps> = ({
@@ -30,6 +35,10 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
   onSelectColor,
   onSelectHat,
   onClose,
+  allowDuplicates = false,
+  subtitle,
+  confirmLabel,
+  onConfirm,
 }) => {
   // Optimistic preview state so selecting colors/hats updates the mirror immediately
   const [previewColor, setPreviewColor] = useState<string | undefined>(me?.color);
@@ -48,13 +57,15 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
   const currentSuit = getSuitColor(myColor, currentUserId);
   const currentHatOpt = getHatOption(myHat);
 
-  // Map colors and hats currently worn by OTHER players (cannot be duplicated!)
+  // Map colors and hats currently worn by OTHER players (cannot be duplicated in lobby)
   const takenColorOwners = new Map<string, PlayerState>();
   const takenHatOwners = new Map<string, PlayerState>();
-  for (const p of players) {
-    if (p.id === currentUserId) continue;
-    if (p.color) takenColorOwners.set(p.color, p);
-    if (p.hat && p.hat !== 'none') takenHatOwners.set(p.hat, p);
+  if (!allowDuplicates) {
+    for (const p of players) {
+      if (p.id === currentUserId) continue;
+      if (p.color) takenColorOwners.set(p.color, p);
+      if (p.hat && p.hat !== 'none') takenHatOwners.set(p.hat, p);
+    }
   }
 
   return (
@@ -82,7 +93,7 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                   <span>🚪</span> 角色衣櫥
                 </h2>
                 <p className="text-[11px] font-semibold text-stone-500">
-                  每次限 1 位玩家使用・顏色與頭飾全房不可重複
+                  {subtitle || '每次限 1 位玩家使用・顏色與頭飾全房不可重複'}
                 </p>
               </div>
               <button
@@ -307,11 +318,15 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                 type="button"
                 onClick={() => {
                   sfx.ready();
-                  onClose();
+                  if (onConfirm) {
+                    onConfirm(currentSuit.id, myHat);
+                  } else {
+                    onClose();
+                  }
                 }}
                 className="cursor-pointer rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-2.5 text-sm font-black text-white shadow-md transition hover:brightness-105 active:scale-95"
               >
-                完成換裝
+                {confirmLabel || '完成換裝'}
               </button>
             </div>
           </motion.div>

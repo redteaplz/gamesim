@@ -103,23 +103,34 @@ function getStatusBadge(status: RoomStatus): { label: string; className: string 
 function summarizeSettings(entry: GameHistoryEntry): string[] {
   const s = entry.settings || {};
   const parts: string[] = [];
-  if (entry.gameId === 'music-quiz') {
-    const mode = s.mode === 'versus' ? '互相出題' : '題庫出題';
-    parts.push(`模式：${mode}`);
-    if (s.mode === 'versus') {
-      if (s.targetScore != null) parts.push(`目標：${Number(s.targetScore).toLocaleString()} 分`);
-      if (s.pickTimeLimitSec != null) parts.push(`挑歌：${s.pickTimeLimitSec}s`);
-    } else {
-      if (s.playlistName) parts.push(`歌單：${String(s.playlistName)}`);
-      if (s.roundCount != null) parts.push(`曲數：${s.roundCount} 首`);
+  switch (entry.gameId) {
+    case 'music-quiz': {
+      const mode = s.mode === 'versus' ? '互相出題' : '題庫出題';
+      parts.push(`模式：${mode}`);
+      if (s.mode === 'versus') {
+        if (s.targetScore != null) parts.push(`目標：${Number(s.targetScore).toLocaleString()} 分`);
+        if (s.pickTimeLimitSec != null) parts.push(`挑歌：${s.pickTimeLimitSec}s`);
+      } else {
+        if (s.playlistName) parts.push(`歌單：${String(s.playlistName)}`);
+        if (s.roundCount != null) parts.push(`曲數：${s.roundCount} 首`);
+      }
+      if (s.timeLimitSec != null) parts.push(`作答：${s.timeLimitSec}s`);
+      break;
     }
-    if (s.timeLimitSec != null) parts.push(`作答：${s.timeLimitSec}s`);
-  } else {
-    if (s.bankName || s.bankId) {
-      parts.push(`題庫：${String(s.bankName || s.bankId)}`);
+    case 'the-ship': {
+      if (s.durationMin != null) parts.push(`時長：${s.durationMin} 分`);
+      if (s.targetMoney != null) parts.push(`目標：$${Number(s.targetMoney).toLocaleString()}`);
+      if (s.mapMode != null) parts.push(`地圖：${String(s.mapMode)} 房`);
+      break;
     }
-    if (s.questionCount != null) parts.push(`題數：${s.questionCount} 題`);
-    if (s.timeLimitSec != null) parts.push(`作答：${s.timeLimitSec}s`);
+    default: {
+      if (s.bankName || s.bankId) {
+        parts.push(`題庫：${String(s.bankName || s.bankId)}`);
+      }
+      if (s.questionCount != null) parts.push(`題數：${s.questionCount} 題`);
+      if (s.timeLimitSec != null) parts.push(`作答：${s.timeLimitSec}s`);
+      break;
+    }
   }
   if (s.autoNextRound !== undefined) {
     parts.push(s.autoNextRound ? '自動下一題：開（3s）' : '自動下一題：手動');
@@ -803,6 +814,7 @@ export const AdminView: React.FC = () => {
                   <option value="all">全部遊戲</option>
                   <option value="quick-quiz">快問快答</option>
                   <option value="music-quiz">猜歌大賽</option>
+                  <option value="the-ship">幽靈郵輪</option>
                 </select>
                 <select
                   value={statusFilter}

@@ -9,6 +9,7 @@ import {
   Lock,
   Music,
   Plus,
+  Ship,
   Users,
   X,
   Zap,
@@ -56,6 +57,15 @@ function getGameVisual(game: GameModuleMeta): GameVisualMeta {
         playerRangeLabel: '2–16 人',
         renderIcon: () => (
           <Music className="h-6 w-6 text-white drop-shadow-xs" strokeWidth={2.4} />
+        ),
+      };
+    case 'the-ship':
+      return {
+        gradient: 'bg-gradient-to-br from-slate-800 via-sky-700 to-teal-600',
+        tagline: '暗殺推理・扇形視野',
+        playerRangeLabel: '2–16 人',
+        renderIcon: () => (
+          <Ship className="h-6 w-6 text-white drop-shadow-xs" strokeWidth={2.3} />
         ),
       };
     default:

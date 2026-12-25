@@ -12,6 +12,7 @@ import type { MusicGameState, MusicTrack } from '../games/music-quiz/types';
 import { MusicQuizView } from '../games/music-quiz/MusicQuizView';
 import type { QuizGameState, QuizQuestion } from '../games/quick-quiz/types';
 import { QuickQuizView } from '../games/quick-quiz/QuickQuizView';
+import { ShipGameView } from '../games/the-ship/ShipGameView';
 import { LobbyRoomStage } from './LobbyRoomStage';
 import { WaitingRoomView } from './WaitingRoomView';
 
@@ -78,11 +79,13 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   onSecretBankEnabledChange,
   theme = 'default',
 }) => {
-  const isMusicQuiz = room.meta.gameId === 'music-quiz';
+  const gameId = room.meta.gameId;
+  const isMusicQuiz = gameId === 'music-quiz';
+  const isShip = gameId === 'the-ship';
   const status = room.meta.status;
   const isWaiting = status === 'waiting';
   const isPlaying = status === 'playing';
-  const showStage = isWaiting || isPlaying;
+  const showStage = isWaiting || (isPlaying && !isShip);
   const isStrictHost = Boolean(room.meta.strictHost);
 
   const gameMeta = getGameMeta(room.meta.gameId);
@@ -463,7 +466,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   return (
     <div
       className={`mx-auto w-full space-y-2 transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:space-y-3 ${
-        isWaiting ? 'max-w-5xl pb-8' : 'max-w-4xl pb-4'
+        isWaiting || isShip ? 'max-w-5xl pb-4' : 'max-w-4xl pb-4'
       }`}
     >
       {/* Portal slot for slim playing-mode top status bar */}
@@ -557,35 +560,53 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           onSecretBankEnabledChange={onSecretBankEnabledChange}
           onHostQuestionOrderChange={setHostQuestionOrder}
         />
-      ) : isMusicQuiz ? (
-        <MusicQuizView
-          room={room}
-          currentUserId={currentUserId}
-          tracks={musicTracks}
-          adapter={adapter}
-          onBackToLobby={() => void onLeave()}
-          hideStage
-          topBarTarget={topBarEl}
-          onTurntableSpinningChange={handleTurntableSpinningChange}
-          onRemainingSecChange={handleRemainingSecChange}
-          onRegisterNextAction={handleRegisterNextAction}
-        />
       ) : (
-        <QuickQuizView
-          room={room}
-          currentUserId={currentUserId}
-          customQuestions={customQuestions}
-          adapter={adapter}
-          onBackToLobby={() => void onLeave()}
-          hideStage
-          topBarTarget={topBarEl}
-          onRemainingSecChange={handleRemainingSecChange}
-          onRegisterNextAction={handleRegisterNextAction}
-          secretBankQuestions={secretBankQuestions}
-          secretBankEnabled={secretBankEnabled}
-          hostQuestionOrder={hostQuestionOrder}
-          onHostQuestionOrderChange={setHostQuestionOrder}
-        />
+        (() => {
+          switch (gameId) {
+            case 'the-ship':
+              return (
+                <ShipGameView
+                  room={room}
+                  currentUserId={currentUserId}
+                  adapter={adapter}
+                  onBackToLobby={() => void onLeave()}
+                />
+              );
+            case 'music-quiz':
+              return (
+                <MusicQuizView
+                  room={room}
+                  currentUserId={currentUserId}
+                  tracks={musicTracks}
+                  adapter={adapter}
+                  onBackToLobby={() => void onLeave()}
+                  hideStage
+                  topBarTarget={topBarEl}
+                  onTurntableSpinningChange={handleTurntableSpinningChange}
+                  onRemainingSecChange={handleRemainingSecChange}
+                  onRegisterNextAction={handleRegisterNextAction}
+                />
+              );
+            default:
+              return (
+                <QuickQuizView
+                  room={room}
+                  currentUserId={currentUserId}
+                  customQuestions={customQuestions}
+                  adapter={adapter}
+                  onBackToLobby={() => void onLeave()}
+                  hideStage
+                  topBarTarget={topBarEl}
+                  onRemainingSecChange={handleRemainingSecChange}
+                  onRegisterNextAction={handleRegisterNextAction}
+                  secretBankQuestions={secretBankQuestions}
+                  secretBankEnabled={secretBankEnabled}
+                  hostQuestionOrder={hostQuestionOrder}
+                  onHostQuestionOrderChange={setHostQuestionOrder}
+                />
+              );
+          }
+        })()
       )}
     </div>
   );

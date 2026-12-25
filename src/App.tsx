@@ -14,6 +14,7 @@ import {
   getBankById,
 } from './games/quick-quiz/questionBanks';
 import type { QuizQuestion, QuizSettings } from './games/quick-quiz/types';
+import { createDefaultShipSettings } from './games/the-ship/shipMap';
 import { registerServiceWorker } from './platform/pwa';
 import { getRoomAdapter } from './platform/roomService';
 import {
@@ -287,6 +288,24 @@ export function App() {
         setRoomCode(created.meta.code);
         setCustomQuestions(null);
         setMusicTracks(initialTracks);
+        setInviteCode('');
+        syncRoomCodeToUrl(created.meta.code);
+        return;
+      }
+
+      if (selectedGameId === 'the-ship') {
+        const defaultSettings = createDefaultShipSettings();
+        const created = await adapter.createRoom(
+          selectedGameId,
+          user,
+          defaultSettings as unknown as Record<string, unknown>,
+          maxPlayers,
+          { strictHost: true }
+        );
+        setRoom(created);
+        setRoomCode(created.meta.code);
+        setCustomQuestions(null);
+        setMusicTracks(null);
         setInviteCode('');
         syncRoomCodeToUrl(created.meta.code);
         return;

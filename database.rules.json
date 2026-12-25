@@ -94,6 +94,25 @@
         ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()"
       }
     },
+    "privateStates": {
+      "$roomCode": {
+        ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()",
+        "$uid": {
+          ".read": "auth != null && (auth.uid === $uid || auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val())",
+          ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()"
+        }
+      }
+    },
+    "privateActions": {
+      "$roomCode": {
+        ".read": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()",
+        ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()",
+        "$msgId": {
+          ".write": "auth != null && !data.exists() && root.child('rooms/' + $roomCode + '/meta').exists() && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && root.child('rooms/' + $roomCode + '/meta/status').val() === 'playing' && newData.child('uid').val() === auth.uid",
+          ".validate": "newData.hasChildren(['uid', 'type', 'at']) && newData.child('type').isString() && newData.child('type').val().length > 0 && newData.child('type').val().length <= 32 && newData.child('at').val() === now"
+        }
+      }
+    },
     "appConfig": {
       "theme": {
         ".read": true,

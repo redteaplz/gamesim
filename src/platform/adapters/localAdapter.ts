@@ -22,6 +22,8 @@ import {
 
 const ROOMS_PREFIX = 'partyhub_room_v1_';
 const QUIZZES_PREFIX = 'partyhub_quiz_v1_';
+const PRIV_STATES_PREFIX = 'partyhub_pstate_v1_';
+const PRIV_ACTIONS_PREFIX = 'partyhub_paction_v1_';
 const HISTORY_STORAGE_KEY = 'partyhub_history_v1';
 const USER_KEY = 'partyhub_local_user_id_v1';
 const CHANNEL_NAME = 'partyhub_realtime_v1';
@@ -82,14 +84,30 @@ export class LocalRoomAdapter implements RoomAdapter {
   private user: PlayerProfile | null = null;
   private channel: BroadcastChannel | null = null;
   private listeners = new Map<string, Set<(room: RoomData | null) => void>>();
+  private privateStateListeners = new Map<
+    string,
+    Set<(state: Record<string, unknown> | null) => void>
+  >();
+  private privateActionListeners = new Map<
+    string,
+    Set<(actions: Record<string, Record<string, unknown>>) => void>
+  >();
 
   constructor() {
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
       try {
         this.channel = new BroadcastChannel(CHANNEL_NAME);
         this.channel.onmessage = (event) => {
+          const kind = event.data?.kind as string | undefined;
           const code = event.data?.code as string | undefined;
-          if (code) {
+          if (!code) return;
+          if (kind === 'pstate') {
+            const uid = event.data?.uid as string | undefined;
+            if (uid) this.emitPrivateState(code, uid);
+            else this.emitAllPrivateStates(code);
+          } else if (kind === 'paction') {
+            this.emitPrivateActions(code);
+          } else {
             this.emit(code);
           }
         };
@@ -99,9 +117,13 @@ export class LocalRoomAdapter implements RoomAdapter {
     }
     if (typeof window !== 'undefined') {
       window.addEventListener('storage', (event) => {
-        if (event.key?.startsWith(ROOMS_PREFIX)) {
-          const code = event.key.slice(ROOMS_PREFIX.length);
-          this.emit(code);
+        if (!event.key) return;
+        if (event.key.startsWith(ROOMS_PREFIX)) {
+          this.emit(event.key.slice(ROOMS_PREFIX.length));
+        } else if (event.key.startsWith(PRIV_STATES_PREFIX)) {
+          this.emitAllPrivateStates(event.key.slice(PRIV_STATES_PREFIX.length));
+        } else if (event.key.startsWith(PRIV_ACTIONS_PREFIX)) {
+          this.emitPrivateActions(event.key.slice(PRIV_ACTIONS_PREFIX.length));
         }
       });
     }
@@ -113,6 +135,119 @@ export class LocalRoomAdapter implements RoomAdapter {
 
   private getQuizKey(code: string): string {
     return `${QUIZZES_PREFIX}${code.toUpperCase()}`;
+  }
+
+  private getPrivateStatesKey(code: string): string {
+    return `${PRIV_STATES_PREFIX}${code.toUpperCase()}`;
+  }
+
+  private getPrivateActionsKey(code: string): string {
+    return `${PRIV_ACTIONS_PREFIX}${code.toUpperCase()}`;
+  }
+
+  private readPrivateStates(
+    code: string
+  ): Record<string, Record<string, unknown>> {
+    try {
+      const raw = localStorage.getItem(this.getPrivateStatesKey(code));
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<string, Record<string, unknown>>;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private writePrivateStates(
+    code: string,
+    states: Record<string, Record<string, unknown>> | null,
+    changedUid?: string
+  ): void {
+    const upper = code.toUpperCase();
+    try {
+      if (!states || Object.keys(states).length === 0) {
+        localStorage.removeItem(this.getPrivateStatesKey(upper));
+      } else {
+        localStorage.setItem(this.getPrivateStatesKey(upper), JSON.stringify(states));
+      }
+    } catch {
+      // ignore quota
+    }
+    if (changedUid) this.emitPrivateState(upper, changedUid);
+    else this.emitAllPrivateStates(upper);
+    try {
+      this.channel?.postMessage({ kind: 'pstate', code: upper, uid: changedUid });
+    } catch {
+      // ignore
+    }
+  }
+
+  private readPrivateActions(
+    code: string
+  ): Record<string, Record<string, unknown>> {
+    try {
+      const raw = localStorage.getItem(this.getPrivateActionsKey(code));
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<string, Record<string, unknown>>;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private writePrivateActions(
+    code: string,
+    actions: Record<string, Record<string, unknown>> | null
+  ): void {
+    const upper = code.toUpperCase();
+    try {
+      if (!actions || Object.keys(actions).length === 0) {
+        localStorage.removeItem(this.getPrivateActionsKey(upper));
+      } else {
+        localStorage.setItem(
+          this.getPrivateActionsKey(upper),
+          JSON.stringify(actions)
+        );
+      }
+    } catch {
+      // ignore quota
+    }
+    this.emitPrivateActions(upper);
+    try {
+      this.channel?.postMessage({ kind: 'paction', code: upper });
+    } catch {
+      // ignore
+    }
+  }
+
+  private emitPrivateState(code: string, uid: string): void {
+    const upper = code.toUpperCase();
+    const key = `${upper}::${uid}`;
+    const subs = this.privateStateListeners.get(key);
+    if (!subs || subs.size === 0) return;
+    const all = this.readPrivateStates(upper);
+    const val = all[uid] ?? null;
+    subs.forEach((cb) => cb(val));
+  }
+
+  private emitAllPrivateStates(code: string): void {
+    const upper = code.toUpperCase();
+    const prefix = `${upper}::`;
+    const all = this.readPrivateStates(upper);
+    for (const [key, subs] of this.privateStateListeners.entries()) {
+      if (!key.startsWith(prefix)) continue;
+      const uid = key.slice(prefix.length);
+      const val = all[uid] ?? null;
+      subs.forEach((cb) => cb(val));
+    }
+  }
+
+  private emitPrivateActions(code: string): void {
+    const upper = code.toUpperCase();
+    const subs = this.privateActionListeners.get(upper);
+    if (!subs || subs.size === 0) return;
+    const all = this.readPrivateActions(upper);
+    subs.forEach((cb) => cb(all));
   }
 
   private readRoom(code: string): RoomData | null {
@@ -131,6 +266,8 @@ export class LocalRoomAdapter implements RoomAdapter {
       if (!room) {
         localStorage.removeItem(this.getRoomKey(upper));
         localStorage.removeItem(this.getQuizKey(upper));
+        localStorage.removeItem(this.getPrivateStatesKey(upper));
+        localStorage.removeItem(this.getPrivateActionsKey(upper));
       } else {
         localStorage.setItem(this.getRoomKey(upper), JSON.stringify(room));
       }
@@ -597,6 +734,108 @@ export class LocalRoomAdapter implements RoomAdapter {
     } catch {
       // ignore quota
     }
+  }
+
+  async submitPrivateAction(
+    code: string,
+    msgId: string,
+    payload: Record<string, unknown>
+  ): Promise<void> {
+    const actions = this.readPrivateActions(code);
+    actions[msgId] = { ...payload, at: this.getServerNow() };
+    this.writePrivateActions(code, actions);
+  }
+
+  subscribePrivateActions(
+    code: string,
+    onUpdate: (actions: Record<string, Record<string, unknown>>) => void
+  ): () => void {
+    const upper = code.toUpperCase();
+    let set = this.privateActionListeners.get(upper);
+    if (!set) {
+      set = new Set();
+      this.privateActionListeners.set(upper, set);
+    }
+    set.add(onUpdate);
+    onUpdate(this.readPrivateActions(upper));
+    return () => {
+      set?.delete(onUpdate);
+      if (set && set.size === 0) {
+        this.privateActionListeners.delete(upper);
+      }
+    };
+  }
+
+  async clearPrivateActions(code: string, msgIds?: string[]): Promise<void> {
+    if (!msgIds) {
+      this.writePrivateActions(code, null);
+      return;
+    }
+    if (msgIds.length === 0) return;
+    const actions = this.readPrivateActions(code);
+    let changed = false;
+    for (const id of msgIds) {
+      if (id in actions) {
+        delete actions[id];
+        changed = true;
+      }
+    }
+    if (changed) this.writePrivateActions(code, actions);
+  }
+
+  async setPrivateState(
+    code: string,
+    playerId: string,
+    state: Record<string, unknown> | null
+  ): Promise<void> {
+    const all = this.readPrivateStates(code);
+    if (state === null) {
+      delete all[playerId];
+    } else {
+      all[playerId] = state;
+    }
+    this.writePrivateStates(code, all, playerId);
+  }
+
+  async patchPrivateStates(
+    code: string,
+    updates: Record<string, Record<string, unknown> | null>
+  ): Promise<void> {
+    const keys = Object.keys(updates);
+    if (keys.length === 0) return;
+    const all = this.readPrivateStates(code);
+    for (const [uid, val] of Object.entries(updates)) {
+      if (val === null) delete all[uid];
+      else all[uid] = val;
+    }
+    this.writePrivateStates(code, all);
+  }
+
+  subscribePrivateState(
+    code: string,
+    playerId: string,
+    onUpdate: (state: Record<string, unknown> | null) => void
+  ): () => void {
+    const upper = code.toUpperCase();
+    const key = `${upper}::${playerId}`;
+    let set = this.privateStateListeners.get(key);
+    if (!set) {
+      set = new Set();
+      this.privateStateListeners.set(key, set);
+    }
+    set.add(onUpdate);
+    onUpdate(this.readPrivateStates(upper)[playerId] ?? null);
+    return () => {
+      set?.delete(onUpdate);
+      if (set && set.size === 0) {
+        this.privateStateListeners.delete(key);
+      }
+    };
+  }
+
+  async clearRoomPrivateData(code: string): Promise<void> {
+    this.writePrivateStates(code, null);
+    this.writePrivateActions(code, null);
   }
 
   async recordHistory(entry: GameHistoryEntry): Promise<void> {

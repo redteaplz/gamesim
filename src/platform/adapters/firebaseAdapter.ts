@@ -128,6 +128,16 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     return subpath ? `submissions/${upper}/${subpath}` : `submissions/${upper}`;
   }
 
+  private privateStatesPath(code: string, subpath = ''): string {
+    const upper = code.trim().toUpperCase();
+    return subpath ? `privateStates/${upper}/${subpath}` : `privateStates/${upper}`;
+  }
+
+  private privateActionsPath(code: string, subpath = ''): string {
+    const upper = code.trim().toUpperCase();
+    return subpath ? `privateActions/${upper}/${subpath}` : `privateActions/${upper}`;
+  }
+
   async createRoom(
     gameId: string,
     profile: PlayerProfile,
@@ -374,6 +384,8 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     await Promise.all([
       remove(ref(this.db, this.submissionsPath(upper))).catch(() => {}),
       remove(ref(this.db, this.quizPath(upper))).catch(() => {}),
+      remove(ref(this.db, this.privateStatesPath(upper))).catch(() => {}),
+      remove(ref(this.db, this.privateActionsPath(upper))).catch(() => {}),
     ]);
     await remove(ref(this.db, this.roomPath(upper))).catch(() => {});
   }
@@ -696,6 +708,97 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     if (!snap.exists()) return null;
     const val = snap.val();
     return Array.isArray(val) ? (val as T[]) : null;
+  }
+
+  async submitPrivateAction(
+    code: string,
+    msgId: string,
+    payload: Record<string, unknown>
+  ): Promise<void> {
+    await set(ref(this.db, this.privateActionsPath(code, msgId)), {
+      ...payload,
+      at: serverTimestamp(),
+    });
+  }
+
+  subscribePrivateActions(
+    code: string,
+    onUpdate: (actions: Record<string, Record<string, unknown>>) => void
+  ): () => void {
+    const actionsRef = ref(this.db, this.privateActionsPath(code));
+    return onValue(
+      actionsRef,
+      (snap) => {
+        const val = snap.val() as Record<string, Record<string, unknown>> | null;
+        onUpdate(val || {});
+      },
+      (err) => {
+        console.warn('Firebase privateActions subscription error:', err);
+      }
+    );
+  }
+
+  async clearPrivateActions(code: string, msgIds?: string[]): Promise<void> {
+    if (!msgIds) {
+      await remove(ref(this.db, this.privateActionsPath(code))).catch(() => {});
+      return;
+    }
+    if (msgIds.length === 0) return;
+    const patch: Record<string, null> = {};
+    for (const id of msgIds) {
+      patch[this.privateActionsPath(code, id)] = null;
+    }
+    await update(ref(this.db), patch).catch(() => {});
+  }
+
+  async setPrivateState(
+    code: string,
+    playerId: string,
+    state: Record<string, unknown> | null
+  ): Promise<void> {
+    const stateRef = ref(this.db, this.privateStatesPath(code, playerId));
+    if (state === null) {
+      await remove(stateRef).catch(() => {});
+    } else {
+      await set(stateRef, state);
+    }
+  }
+
+  async patchPrivateStates(
+    code: string,
+    updates: Record<string, Record<string, unknown> | null>
+  ): Promise<void> {
+    const keys = Object.keys(updates);
+    if (keys.length === 0) return;
+    const patch: Record<string, unknown> = {};
+    for (const [uid, val] of Object.entries(updates)) {
+      patch[this.privateStatesPath(code, uid)] = val;
+    }
+    await update(ref(this.db), patch);
+  }
+
+  subscribePrivateState(
+    code: string,
+    playerId: string,
+    onUpdate: (state: Record<string, unknown> | null) => void
+  ): () => void {
+    const stateRef = ref(this.db, this.privateStatesPath(code, playerId));
+    return onValue(
+      stateRef,
+      (snap) => {
+        onUpdate((snap.val() as Record<string, unknown> | null) ?? null);
+      },
+      (err) => {
+        console.warn('Firebase privateState subscription error:', err);
+      }
+    );
+  }
+
+  async clearRoomPrivateData(code: string): Promise<void> {
+    await Promise.all([
+      remove(ref(this.db, this.privateStatesPath(code))).catch(() => {}),
+      remove(ref(this.db, this.privateActionsPath(code))).catch(() => {}),
+    ]);
   }
 
   async recordHistory(entry: GameHistoryEntry): Promise<void> {
