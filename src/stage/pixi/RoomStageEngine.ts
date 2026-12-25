@@ -86,29 +86,35 @@ export class RoomStageEngine {
   }
 
   private async init(): Promise<void> {
-    const app = new Application();
-    try {
-      await app.init({
-        resizeTo: this.hostEl,
-        backgroundAlpha: 0,
-        antialias: true,
-        autoDensity: true,
-        resolution: Math.min(window.devicePixelRatio || 1, 2.5),
-        preference: 'webgl',
-      });
-    } catch {
-      // Fallback cleanly if WebGL is unavailable in headless environments
+    const createApp = async (
+      preference: 'webgl' | 'canvas'
+    ): Promise<Application | null> => {
+      const candidate = new Application();
       try {
-        await app.init({
+        await candidate.init({
           resizeTo: this.hostEl,
           backgroundAlpha: 0,
           antialias: true,
           autoDensity: true,
-          resolution: Math.min(window.devicePixelRatio || 1, 2),
+          resolution: Math.min(window.devicePixelRatio || 1, 2.5),
+          preference,
         });
-      } catch {
-        return;
+        return candidate;
+      } catch (err) {
+        console.warn(`[RoomStageEngine] PixiJS ${preference} init failed:`, err);
+        try {
+          candidate.destroy(true, { children: true });
+        } catch {
+          // ignore destroy failure on partially initialized app
+        }
+        return null;
       }
+    };
+
+    const app = (await createApp('webgl')) ?? (await createApp('canvas'));
+    if (!app) {
+      console.error('[RoomStageEngine] Unable to initialize PixiJS renderer.');
+      return;
     }
 
     if (this.destroyed) {
@@ -149,8 +155,16 @@ export class RoomStageEngine {
     canvas.addEventListener('pointerleave', this.handlePointerLeave);
 
     this.ready = true;
-    this.width = Math.max(1, app.renderer.width / app.renderer.resolution);
-    this.height = Math.max(1, app.renderer.height / app.renderer.resolution);
+    const w = Math.max(1, this.hostEl.clientWidth || Math.round(app.renderer.width / app.renderer.resolution));
+    const h = Math.max(1, this.hostEl.clientHeight || Math.round(app.renderer.height / app.renderer.resolution));
+    this.width = w;
+    this.height = h;
+    app.renderer.resize(w, h);
+
+    // Replay any snapshot pushed while async init was still pending
+    if (this.snapshot) {
+      this.updateSnapshot(this.snapshot);
+    }
     app.ticker.add(this.tick);
   }
 
@@ -377,6 +391,11 @@ export class RoomStageEngine {
     const floorKey = `${w}x${h}:${snap.isPlayingStage ? 1 : 0}:${snap.theme}`;
     if (floorKey !== this.lastFloorKey) {
       this.lastFloorKey = floorKey;
+      const rw = Math.round(this.app.renderer.width / this.app.renderer.resolution);
+      const rh = Math.round(this.app.renderer.height / this.app.renderer.resolution);
+      if (rw !== w || rh !== h) {
+        this.app.renderer.resize(w, h);
+      }
       drawRoomFloor(this.floorG, w, h, snap.isPlayingStage, snap.theme);
       drawCentralTable(this.tableG, w, h, snap.isPlayingStage, snap.theme);
     }

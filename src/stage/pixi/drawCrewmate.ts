@@ -296,13 +296,16 @@ export class CrewmateRig {
       // Draw backpack centered on top of torso when facing away toward table center
       this.backpack.position.set(0, -10 * s);
       this.backpack.scale.set(1.35, 1.05);
-      this.bodyPivot.setChildIndex(
-        this.backpack,
-        this.bodyPivot.getChildIndex(this.torsoG) + 1
-      );
+      const torsoIdx = this.bodyPivot.getChildIndex(this.torsoG);
+      const targetIdx = Math.min(this.bodyPivot.children.length - 1, torsoIdx + 1);
+      if (this.bodyPivot.getChildIndex(this.backpack) !== targetIdx) {
+        this.bodyPivot.setChildIndex(this.backpack, targetIdx);
+      }
     } else {
       this.backpack.scale.set(1, 1);
-      this.bodyPivot.setChildIndex(this.backpack, 0);
+      if (this.bodyPivot.getChildIndex(this.backpack) !== 0) {
+        this.bodyPivot.setChildIndex(this.backpack, 0);
+      }
     }
 
     this.visorG.position.set(lookX * 6 * s, -27 * s + lookY * 2.5 * s);
