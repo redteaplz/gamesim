@@ -1389,7 +1389,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         👔
                       </span>
                     </div>
-                    <span className="mt-0.5 rounded bg-white/90 px-1.5 text-[8px] font-extrabold text-stone-700 shadow-2xs sm:text-[9px]">
+                    <span className="mt-0.5 whitespace-nowrap rounded bg-white/90 px-1.5 text-[8px] font-extrabold text-stone-700 shadow-2xs sm:text-[9px]">
                       {isWardrobeBusyByOther ? '衣櫥使用中' : '衣櫥換裝'}
                     </span>
                   </div>
@@ -1431,7 +1431,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         ⚙️
                       </span>
                     </div>
-                    <span className="mt-0.5 rounded bg-white/90 px-1.5 text-[8px] font-extrabold text-stone-700 shadow-2xs sm:text-[9px]">
+                    <span className="mt-0.5 whitespace-nowrap rounded bg-white/90 px-1.5 text-[8px] font-extrabold text-stone-700 shadow-2xs sm:text-[9px]">
                       遊戲設定
                     </span>
                   </div>
@@ -1643,7 +1643,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       </span>
                     </div>
 
-                    <span className="mt-0.5 rounded bg-white/90 px-1.5 text-[8px] font-extrabold text-stone-700 shadow-2xs sm:text-[9px]">
+                    <span className="mt-0.5 whitespace-nowrap rounded bg-white/90 px-1.5 text-[8px] font-extrabold text-stone-700 shadow-2xs sm:text-[9px]">
                       咖啡吧
                     </span>
                   </div>
@@ -1724,7 +1724,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                           </motion.span>
                         </>
                       )}
-                      <span className="mt-0.5 rounded bg-white/85 px-1 text-[8px] font-extrabold text-stone-600 shadow-2xs sm:text-[9px]">
+                      <span className="mt-0.5 whitespace-nowrap rounded bg-white/85 px-1 text-[8px] font-extrabold text-stone-600 shadow-2xs sm:text-[9px]">
                         點唱機
                       </span>
                     </div>

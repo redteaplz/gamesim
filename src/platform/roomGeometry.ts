@@ -114,10 +114,13 @@ export function pushOutsideObstacles(
 }
 
 export function randomFloorSpot(): { x: number; y: number } {
-  for (let i = 0; i < 30; i++) {
-    const x = 14 + Math.random() * 72;
-    const y = 26 + Math.random() * 58;
-    if (!isInsideTable(x, y) && !isInsideCornerProp(x, y)) {
+  for (let i = 0; i < 40; i++) {
+    const x = 18 + Math.random() * 64;
+    const y = 46 + Math.random() * 36;
+    const nearCornerProp = ROOM_PROPS.some(
+      (p) => Math.hypot(x - p.x, y - p.y) < 14
+    );
+    if (!isInsideTable(x, y) && !nearCornerProp) {
       return {
         x: Math.round(x * 10) / 10,
         y: Math.round(y * 10) / 10,
