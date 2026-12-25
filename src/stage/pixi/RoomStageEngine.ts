@@ -1,4 +1,5 @@
 import { Application, Container, Graphics, type Ticker } from 'pixi.js';
+import 'pixi.js/unsafe-eval';
 import { ROOM_PROPS, type ChairDef, type RoomPropDef } from '../../platform/roomGeometry';
 import type { RoomPropId } from '../../platform/types';
 import { CrewmateRig } from './drawCrewmate';
@@ -43,6 +44,7 @@ export interface RoomStageCallbacks {
   onPropClick?: (prop: RoomPropDef) => void;
   onPlayerClick?: (playerId: string) => void;
   onOverlayFrame?: (transforms: Map<string, PlayerOverlayTransform>) => void;
+  onInitError?: (message: string) => void;
 }
 
 export class RoomStageEngine {
@@ -86,6 +88,7 @@ export class RoomStageEngine {
   }
 
   private async init(): Promise<void> {
+    const errs: string[] = [];
     const createApp = async (
       preference: 'webgl' | 'canvas'
     ): Promise<Application | null> => {
@@ -101,6 +104,8 @@ export class RoomStageEngine {
         });
         return candidate;
       } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        errs.push(`${preference}: ${msg}`);
         console.warn(`[RoomStageEngine] PixiJS ${preference} init failed:`, err);
         try {
           candidate.destroy(true, { children: true });
@@ -113,7 +118,11 @@ export class RoomStageEngine {
 
     const app = (await createApp('webgl')) ?? (await createApp('canvas'));
     if (!app) {
-      console.error('[RoomStageEngine] Unable to initialize PixiJS renderer.');
+      const summary = errs.join(' | ') || 'renderer unavailable';
+      console.error('[RoomStageEngine] Unable to initialize PixiJS renderer:', summary);
+      if (!this.destroyed) {
+        this.callbacks.onInitError?.(summary);
+      }
       return;
     }
 
@@ -373,7 +382,23 @@ export class RoomStageEngine {
     }
   };
 
+  private tickErrorReported = false;
+
   private tick = (ticker: Ticker): void => {
+    if (!this.app || !this.snapshot) return;
+    try {
+      this.tickInner(ticker);
+    } catch (err) {
+      if (!this.tickErrorReported) {
+        this.tickErrorReported = true;
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error('[RoomStageEngine] Tick error:', err);
+        this.callbacks.onInitError?.(`render: ${msg}`);
+      }
+    }
+  };
+
+  private tickInner(ticker: Ticker): void {
     if (!this.app || !this.snapshot) return;
     const dtSec = Math.min(0.05, ticker.deltaMS / 1000);
     this.timeSec += dtSec;
@@ -753,7 +778,7 @@ export class RoomStageEngine {
 
     // 8. Push direct DOM transform coordinates (zero React re-renders!)
     this.callbacks.onOverlayFrame?.(this.overlayMap);
-  };
+  }
 
   public destroy(): void {
     this.destroyed = true;

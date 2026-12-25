@@ -263,6 +263,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     w: 1000,
     h: 540,
   });
+  const [stageError, setStageError] = useState<string | null>(null);
 
   // Refs for latest interaction handlers called directly by PixiJS pointer events
   const handlersRef = useRef<{
@@ -301,11 +302,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     const hostEl = pixiHostRef.current;
     if (!hostEl) return;
 
+    setStageError(null);
     const engine = new RoomStageEngine(hostEl, {
       onFloorClick: (xPct, yPct) => handlersRef.current.onFloorClick(xPct, yPct),
       onChairClick: (chair) => handlersRef.current.onChairClick(chair),
       onPropClick: (prop) => handlersRef.current.onPropClick(prop),
       onPlayerClick: (playerId) => handlersRef.current.onPlayerClick(playerId),
+      onInitError: (msg) => setStageError(msg),
       onOverlayFrame: (transforms: Map<string, PlayerOverlayTransform>) => {
         for (const [id, t] of transforms) {
           const nameEl = nameplateRefs.current.get(id);
@@ -1441,6 +1444,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       >
         {/* GPU-accelerated PixiJS v8 Canvas (floor, rug, chairs, props, table, crewmates, hats, particles, kick FX) */}
         <div ref={pixiHostRef} className="absolute inset-0 z-0" />
+
+        {stageError && (
+          <div className="absolute inset-x-4 bottom-4 z-50 rounded-2xl border border-rose-200 bg-rose-50/95 px-3 py-2 text-center text-[11px] font-bold text-rose-700 shadow-md">
+            畫布渲染啟動失敗：{stageError}
+          </div>
+        )}
 
         {/* Top Back Wall HTML Chrome (SpaceViewport, Room Console, Exit Door) */}
         <div
