@@ -1220,23 +1220,38 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       const showReadyBadge =
         isWaiting && !isHost && !isOffline && player.ready && isSitting;
 
+      let revealOutcome: 'correct' | 'wrong' | 'penalty' | 'timeout' | null = null;
+      if (isPlayingStage && stageMode === 'reveal' && roundResult) {
+        if (roundResult.isCorrect) {
+          revealOutcome = 'correct';
+        } else if (roundResult.pointsEarned < 0) {
+          revealOutcome = 'penalty';
+        } else if (roundResult.optionIndex === null) {
+          revealOutcome = 'timeout';
+        } else {
+          revealOutcome = 'wrong';
+        }
+      } else if (isPlayingStage && stageMode === 'reveal' && !roundResult && !isPicker) {
+        revealOutcome = 'timeout';
+      }
+
       let statusChip: { text: string; tone: string } | null = null;
       if (isPlayingStage) {
         if (stageMode === 'reveal' && roundResult) {
           if (roundResult.isCorrect) {
             statusChip = {
-              text: `✓ +${formatScore(roundResult.pointsEarned)}`,
-              tone: 'bg-emerald-600 text-white border-emerald-200',
+              text: `${isPicker ? '🎤' : '✨'} +${formatScore(roundResult.pointsEarned)}`,
+              tone: 'bg-emerald-500 text-white border-white ring-1 ring-emerald-200',
             };
           } else if (roundResult.pointsEarned < 0) {
             statusChip = {
-              text: `${formatScore(roundResult.pointsEarned)}`,
-              tone: 'bg-rose-600 text-white border-rose-200',
+              text: `💥 ${formatScore(roundResult.pointsEarned)}`,
+              tone: 'bg-rose-500 text-white border-white ring-1 ring-rose-200',
             };
           } else {
             statusChip = {
-              text: roundResult.optionIndex === null ? '逾時' : '答錯',
-              tone: 'bg-stone-700 text-stone-100 border-stone-400',
+              text: roundResult.optionIndex === null ? '⏰ ✕' : '😵 ✕',
+              tone: 'bg-rose-500 text-white border-white ring-1 ring-rose-200',
             };
           }
         } else if (isPicker) {
@@ -1248,6 +1263,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           statusChip = {
             text: '✓ 已作答',
             tone: 'bg-emerald-500 text-white border-emerald-100',
+          };
+        } else if (stageMode === 'question') {
+          statusChip = {
+            text: '💭',
+            tone: 'bg-white/95 text-amber-600 border-amber-200',
           };
         }
       } else if (bubbleText) {
@@ -1303,6 +1323,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         isOffline,
         seatId: seatedChair?.id ?? null,
         targetSeatId: targetChair?.id ?? null,
+        revealOutcome,
+        hasAnswered,
       };
 
       return { player, isHost, isMe, isOffline, compactBody, isGiant, statusChip, snap };

@@ -45,6 +45,10 @@ interface PlayerAnimState {
   lastUnwrapStartAt: number;
   lastUnwrapBurst: boolean;
   giantFactor: number;
+  lastRevealOutcome: 'correct' | 'wrong' | 'penalty' | 'timeout' | null;
+  revealAnimElapsed: number;
+  lastHasAnswered: boolean;
+  answeredAnimElapsed: number;
   rig: CrewmateRig;
 }
 
@@ -254,6 +258,10 @@ export class RoomStageEngine {
           lastUnwrapStartAt: p.unwrapStartAt ?? 0,
           lastUnwrapBurst: false,
           giantFactor: p.isGiant ? 1 : 0,
+          lastRevealOutcome: p.revealOutcome ?? null,
+          revealAnimElapsed: 0,
+          lastHasAnswered: Boolean(p.hasAnswered),
+          answeredAnimElapsed: 99,
           rig,
         };
         if (seatChair && !spawnSeated) {
@@ -395,6 +403,44 @@ export class RoomStageEngine {
         st.walkAnim.pulseHatDrop();
         st.sitAnim.pulseHatDrop();
       }
+
+      // Detect reveal outcome transitions (correct / wrong / penalty / timeout)
+      const nextReveal = p.revealOutcome ?? null;
+      if (nextReveal !== st.lastRevealOutcome) {
+        st.lastRevealOutcome = nextReveal;
+        st.revealAnimElapsed = 0;
+        if (nextReveal && this.width > 10 && this.height > 10) {
+          const px = (st.x / 100) * this.width;
+          const py = (st.y / 100) * this.height;
+          if (nextReveal === 'correct') {
+            this.particles.emitGiftConfettiBurst(px, py - 24, [
+              0x10b981, 0x34d399, 0xfacc15, 0xfef08a, 0xffffff,
+            ]);
+          } else {
+            for (let i = 0; i < 6; i++) {
+              this.particles.emit({
+                kind: 'soot',
+                x: px + (Math.random() - 0.5) * 18,
+                y: py - 24,
+                vx: (Math.random() - 0.5) * 26,
+                vy: -16 - Math.random() * 18,
+                size: 3.2 + Math.random() * 2,
+                endSize: 6.5,
+                maxLife: 0.55 + Math.random() * 0.2,
+                color: nextReveal === 'penalty' ? 0xf43f5e : 0x78716c,
+                alpha: 0.72,
+              });
+            }
+          }
+        }
+      }
+
+      // Quick happy hop when locking in an answer during question phase
+      const nextAnswered = Boolean(p.hasAnswered);
+      if (nextAnswered && !st.lastHasAnswered && !nextReveal) {
+        st.answeredAnimElapsed = 0;
+      }
+      st.lastHasAnswered = nextAnswered;
     }
 
     // Remove departed players cleanly
@@ -1037,6 +1083,56 @@ export class RoomStageEngine {
         }
       }
 
+      // In-game answer feedback animations (restored from pre-PixiJS stage)
+      st.revealAnimElapsed += dtSec;
+      st.answeredAnimElapsed += dtSec;
+      let animOffsetX = 0;
+      let animOffsetY = 0;
+      let animRotation = 0;
+      let animScale = 1;
+      let isWrongDimmed = false;
+
+      if (p.revealOutcome === 'correct') {
+        const t = st.revealAnimElapsed;
+        if (t < 0.72) {
+          // Joyful double jump + happy wiggle + slight pop scale
+          const p0 = t / 0.72;
+          const jump =
+            p0 < 0.55
+              ? Math.sin((p0 / 0.55) * Math.PI) * 14
+              : Math.sin(((p0 - 0.55) / 0.45) * Math.PI) * 7.5;
+          animOffsetY = -jump;
+          animScale = 1 + Math.sin(p0 * Math.PI) * 0.13;
+          animRotation = Math.sin(p0 * Math.PI * 3) * 0.11 * (1 - p0 * 0.4);
+        } else {
+          // Gentle joyful bounce while reveal stays visible
+          animOffsetY = -Math.abs(Math.sin((t - 0.72) * 5.2)) * 3.5;
+          animRotation = Math.sin((t - 0.72) * 3.6) * 0.045;
+        }
+      } else if (
+        p.revealOutcome === 'wrong' ||
+        p.revealOutcome === 'penalty' ||
+        p.revealOutcome === 'timeout'
+      ) {
+        isWrongDimmed = true;
+        const t = st.revealAnimElapsed;
+        if (t < 0.65) {
+          // Dizzy horizontal shake + tilt wobble + slight dip
+          const decay = 1 - t / 0.65;
+          animOffsetX = Math.sin(t * 42) * 7.5 * decay;
+          animRotation = Math.sin(t * 30) * 0.28 * decay - 0.1 * (1 - decay);
+          animOffsetY = 2.5 * (1 - decay * 0.5);
+        } else {
+          // Slight defeated droop
+          animRotation = -0.11;
+          animOffsetY = 2.5;
+        }
+      } else if (st.answeredAnimElapsed < 0.34) {
+        const at = st.answeredAnimElapsed / 0.34;
+        animOffsetY = -Math.sin(at * Math.PI) * 8.5;
+        animScale = 1 + Math.sin(at * Math.PI) * 0.14;
+      }
+
       const px = (st.x / 100) * w;
       const py = (st.y / 100) * h;
 
@@ -1060,13 +1156,18 @@ export class RoomStageEngine {
         isDead: p.isDead,
         activeGiftEffect: p.activeGiftEffect,
         isOffline: p.isOffline,
+        animOffsetX,
+        animOffsetY,
+        animRotation,
+        animScale,
+        isWrongDimmed,
       });
 
       const bodyS = (p.compact ? 0.8 : 1) * charScaleBase * giantScale;
       const hatBump = p.hat && p.hat !== 'none' ? 16 : 3;
       this.overlayMap.set(p.id, {
-        xPx: px,
-        yPx: py + (dropOffsetY - pose.jumpHeight) * charScaleBase,
+        xPx: px + animOffsetX * charScaleBase,
+        yPx: py + (dropOffsetY - pose.jumpHeight + animOffsetY) * charScaleBase,
         headOffsetPx: p.isDead ? 30 * bodyS : (40 + hatBump) * bodyS,
         footOffsetPx: 5 * charScaleBase,
         zIndex: 40 + Math.round(st.y),
