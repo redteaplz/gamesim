@@ -153,6 +153,7 @@ export function App() {
     }
     const unsub = adapter.subscribeRoom(roomCode, (nextRoom) => {
       if (!nextRoom) {
+        adapter.clearLocalPresence?.();
         prevRoomRef.current = null;
         setRoom(null);
         setRoomCode(null);
@@ -160,7 +161,9 @@ export function App() {
         setMusicTracks(null);
         setHeaderLeaveOpen(false);
         syncRoomCodeToUrl(null);
-        setError('房間已關閉');
+        if (!voluntaryLeaveRef.current) {
+          setError('房間已關閉');
+        }
         return;
       }
 
@@ -215,11 +218,14 @@ export function App() {
   useEffect(() => {
     if (!roomCode || gameId !== 'music-quiz' || musicMode === 'versus') return;
     let cancelled = false;
-    void adapter.loadCustomQuiz<MusicTrack>(roomCode).then((loaded) => {
-      if (!cancelled && loaded && loaded.length > 0) {
-        setMusicTracks(loaded);
-      }
-    });
+    void adapter
+      .loadCustomQuiz<MusicTrack>(roomCode)
+      .then((loaded) => {
+        if (!cancelled && loaded && loaded.length > 0) {
+          setMusicTracks(loaded);
+        }
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -269,7 +275,13 @@ export function App() {
           maxPlayers
         );
         if (initialTracks.length > 0) {
-          await adapter.saveCustomQuiz(created.meta.code, initialTracks);
+          try {
+            await adapter.saveCustomQuiz(created.meta.code, initialTracks);
+          } catch (err) {
+            await adapter.deleteRoom?.(created.meta.code).catch(() => {});
+            adapter.clearLocalPresence?.();
+            throw err;
+          }
         }
         setRoom(created);
         setRoomCode(created.meta.code);
@@ -324,6 +336,7 @@ export function App() {
       });
       setCurrentUserId(user.id);
       const joined = await adapter.joinRoom(code, user);
+      prevRoomRef.current = joined;
       setRoom(joined);
       setRoomCode(joined.meta.code);
       setInviteCode('');

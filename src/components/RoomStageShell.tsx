@@ -115,6 +115,14 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   const [liveRemainingSec, setLiveRemainingSec] = useState<number | undefined>(
     undefined
   );
+  // Reset cached live timer & turntable when returning to waiting room
+  const isPlayingMeta = room.meta.status === 'playing';
+  useEffect(() => {
+    if (!isPlayingMeta) {
+      setLiveRemainingSec(undefined);
+      setIsTurntableSpinning(false);
+    }
+  }, [isPlayingMeta]);
   // Host-only shuffled question order for strictHost rooms (kept out of public RTDB settings)
   const [hostQuestionOrder, setHostQuestionOrder] = useState<string[]>([]);
 
@@ -130,6 +138,8 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
     );
     return onlineReal[0] || null;
   }, [players, room.meta.hostId, isStrictHost]);
+
+  const nextHostCandidateId = nextHostCandidate?.id ?? null;
 
   useEffect(() => {
     if (!isHostOffline) return;
@@ -147,8 +157,8 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
       return () => window.clearTimeout(timer);
     }
 
-    if (!nextHostCandidate) return;
-    if (currentUserId !== nextHostCandidate.id) return;
+    if (!nextHostCandidateId) return;
+    if (currentUserId !== nextHostCandidateId) return;
     const expectedOfflineHostId = room.meta.hostId;
     const timer = window.setTimeout(() => {
       void adapter
@@ -163,7 +173,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   }, [
     isHostOffline,
     isStrictHost,
-    nextHostCandidate,
+    nextHostCandidateId,
     currentUserId,
     room.meta.code,
     room.meta.hostId,

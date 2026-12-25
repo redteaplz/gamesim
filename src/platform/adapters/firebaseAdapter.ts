@@ -370,11 +370,12 @@ export class FirebaseRoomAdapter implements RoomAdapter {
   async deleteRoom(code: string): Promise<void> {
     const upper = code.trim().toUpperCase();
     this.clearPresence();
+    // Delete child collections BEFORE rooms/$code so meta/hostId still exists for RTDB rule auth checks
     await Promise.all([
       remove(ref(this.db, this.submissionsPath(upper))).catch(() => {}),
       remove(ref(this.db, this.quizPath(upper))).catch(() => {}),
-      remove(ref(this.db, this.roomPath(upper))).catch(() => {}),
     ]);
+    await remove(ref(this.db, this.roomPath(upper))).catch(() => {});
   }
 
   async leaveRoom(code: string, playerId: string): Promise<void> {
@@ -399,12 +400,20 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     }
     if (otherRealPlayers.length === 0) {
       // Ensure caller is host before deleting entire room (matches hardened RTDB rules)
-      if (room.meta?.hostId !== playerId) {
-        await this.claimHostIfOffline(upper, playerId, room.meta?.hostId || '').catch(
-          () => {}
-        );
+      let isHostNow = room.meta?.hostId === playerId;
+      if (!isHostNow) {
+        isHostNow = await this.claimHostIfOffline(
+          upper,
+          playerId,
+          room.meta?.hostId || ''
+        ).catch(() => false);
       }
-      await this.deleteRoom(upper);
+      if (isHostNow) {
+        await this.deleteRoom(upper);
+      } else {
+        // Still remove self if unable to delete room (e.g., strictHost room with online host)
+        await remove(ref(this.db, this.roomPath(upper, `players/${playerId}`))).catch(() => {});
+      }
       return;
     }
 
@@ -642,17 +651,18 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     playerId: string,
     optionIndex: number
   ): Promise<void> {
+    const upper = code.trim().toUpperCase();
     const ts = serverTimestamp();
-    await Promise.all([
-      set(ref(this.db, this.submissionsPath(code, `${bucket}/${playerId}`)), {
+    await update(ref(this.db), {
+      [`${this.submissionsPath(upper, `${bucket}/${playerId}`)}`]: {
         optionIndex,
         answeredAt: ts,
-      }),
-      set(ref(this.db, this.roomPath(code, `actions/${bucket}/${playerId}`)), {
+      },
+      [`${this.roomPath(upper, `actions/${bucket}/${playerId}`)}`]: {
         answered: true,
         answeredAt: ts,
-      }),
-    ]);
+      },
+    });
   }
 
   async loadQuizSubmissions(

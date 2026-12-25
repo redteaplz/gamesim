@@ -9,7 +9,7 @@ export const GAME_REGISTRY: GameModuleMeta[] = [
       '內建常識、動漫、音樂、小學等多分類題庫，多主題隨機出題！預設 10 題、每題 30 秒，越快答對分數越高。',
     icon: '⚡',
     minPlayers: 1,
-    maxPlayers: 100,
+    maxPlayers: 16,
     durationLabel: '約 5–8 分鐘',
     status: 'available',
     accent: 'from-rose-500 to-amber-500',

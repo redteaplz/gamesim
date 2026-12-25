@@ -317,18 +317,13 @@ export const AdminView: React.FC = () => {
     setSecretError('');
     try {
       const profile = await adminAdapter.ensureUser({ name: opts.hostName });
-      const defaultBankIds = [DEFAULT_BANK_ID];
-      const questionIds = buildMultiBankQuestionIds(
-        defaultBankIds,
-        opts.includeSecret ? opts.questions : null
-      );
-      const totalAvailable = opts.includeSecret
-        ? questionIds.length
-        : questionIds.length;
+      const publicBankIds = [DEFAULT_BANK_ID];
+      const publicQuestionIds = buildMultiBankQuestionIds(publicBankIds, null);
+      const totalAvailable = publicQuestionIds.length;
       const initialSettings: QuizSettings = {
         bankId: DEFAULT_BANK_ID,
-        bankIds: defaultBankIds,
-        bankName: formatSelectedBankNames(defaultBankIds),
+        bankIds: publicBankIds,
+        bankName: formatSelectedBankNames(publicBankIds),
         questionCount: Math.min(10, Math.max(1, totalAvailable)),
         totalAvailable,
         timeLimitSec: 30,
@@ -401,6 +396,17 @@ export const AdminView: React.FC = () => {
   const handleLogout = async () => {
     setAuthBusy(true);
     try {
+      if (hostedRoom && hostedAdapter && hostedUserId) {
+        try {
+          await hostedAdapter.leaveRoom(hostedRoom.meta.code, hostedUserId);
+        } catch {
+          // ignore cleanup failure before logout
+        }
+        hostedAdapter.clearLocalPresence?.();
+        setHostedRoom(null);
+        setHostedAdapter(null);
+        setHostedUserId('');
+      }
       await signOutAdmin();
       setEntries([]);
       setAccessDenied(false);
@@ -483,7 +489,18 @@ export const AdminView: React.FC = () => {
     return { total, finished, totalPlayers, quickCount, musicCount };
   }, [entries]);
 
-  const goBackToLobby = () => {
+  const goBackToLobby = async () => {
+    if (hostedRoom && hostedAdapter && hostedUserId) {
+      try {
+        await hostedAdapter.leaveRoom(hostedRoom.meta.code, hostedUserId);
+      } catch {
+        // ignore cleanup error on exit
+      }
+      hostedAdapter.clearLocalPresence?.();
+      setHostedRoom(null);
+      setHostedAdapter(null);
+      setHostedUserId('');
+    }
     window.location.hash = '';
   };
 
