@@ -382,7 +382,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     return () => {
       timers.forEach((t) => window.clearTimeout(t));
     };
-  }, [isHost, gameState?.roundIndex, gameState?.phase]);
+  }, [isHost, gameState?.roundIndex, gameState?.phase, fullQuestion?.id]);
 
   const handleSelectOption = async (optionIndex: number) => {
     if (
@@ -419,9 +419,15 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     }
   };
 
+  const nextingRef = useRef(false);
+
   // Single atomic multi-path write for next round + prune previous round's actions & secret submissions
   const handleNext = async () => {
-    if (!isHost || !gameState) return;
+    if (!isHost || !gameState || gameState.phase !== 'reveal') return;
+    if (nextingRef.current) return;
+    nextingRef.current = true;
+    autoNextFiredRoundRef.current = gameState.roundIndex;
+    try {
     const prevBucket = `r${gameState.roundIndex}`;
     const nextIdx = gameState.roundIndex + 1;
     const orderedIds =
@@ -490,6 +496,9 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       [`actions/${prevBucket}`]: null,
       state: nextState,
     });
+    } finally {
+      nextingRef.current = false;
+    }
   };
 
   const handleNextRef = useRef(handleNext);

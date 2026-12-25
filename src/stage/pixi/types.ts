@@ -1,0 +1,88 @@
+import type { AppThemeId } from '../../platform/theme';
+import type {
+  GiftEffect,
+  KickEvent,
+  PlayerPoseEffect,
+  RoomPropId,
+} from '../../platform/types';
+import type { ChairDef } from '../../platform/roomGeometry';
+
+export type StageMode = 'waiting' | 'picking' | 'question' | 'reveal';
+
+export interface PixiPlayerSnapshot {
+  id: string;
+  name: string;
+  color?: string;
+  hat?: string | null;
+  seed: string;
+  online: boolean;
+  isHost: boolean;
+  isMe: boolean;
+  targetX: number; // % 0..100
+  targetY: number; // % 0..100
+  moveDuration: number; // seconds
+  arrivesAt: number; // ms epoch
+  droppedAt: number; // ms epoch
+  facing: 'left' | 'right';
+  lookDir: { x: number; y: number } | null;
+  sitting: boolean;
+  compact: boolean;
+  dancing: boolean;
+  drinking: boolean;
+  unwrapping: boolean;
+  unwrapProgress: number; // 0..1 (recomputed smoothly inside engine too)
+  unwrapStartAt?: number;
+  unwrapUntil?: number;
+  drinkStartAt?: number;
+  drinkUntil?: number;
+  isGlowing: boolean;
+  isGiant: boolean;
+  isDead: boolean;
+  effectType: PlayerPoseEffect | null;
+  effectStartAt?: number;
+  effectUntil?: number;
+  activeGiftEffect: GiftEffect | null;
+  activeProp: RoomPropId | null;
+  isOffline: boolean;
+  seatId: number | null;
+  /** Target chair ID immediately when player clicks a chair (not gated by arrived) */
+  targetSeatId: number | null;
+}
+
+export interface PixiKickSnapshot {
+  event: KickEvent;
+  startedAt: number;
+}
+
+export interface PixiStageSnapshot {
+  theme: AppThemeId;
+  stageMode: StageMode;
+  isWaiting: boolean;
+  isPlayingStage: boolean;
+  hostStarting: boolean;
+  tableTheme: 'default' | 'turntable';
+  isTurntableSpinning: boolean;
+  chairs: ChairDef[];
+  occupiedChairIds: number[];
+  myChairId: number | null;
+  inviteChairPulse: boolean;
+  activePropIds: RoomPropId[];
+  wardrobeBusyByOther: boolean;
+  players: PixiPlayerSnapshot[];
+  activeKick: PixiKickSnapshot | null;
+  currentUserId: string;
+  hostId: string;
+  /** Timestamp base offset (server-aligned clockNow - Date.now()) */
+  clockOffsetMs: number;
+}
+
+export interface PlayerOverlayTransform {
+  xPx: number;
+  yPx: number;
+  headOffsetPx: number;
+  footOffsetPx: number;
+  zIndex: number;
+  scale: number;
+  visible: boolean;
+  isDead: boolean;
+}
