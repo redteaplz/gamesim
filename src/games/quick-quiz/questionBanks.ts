@@ -1,4 +1,9 @@
 import type { QuestionBank, QuizQuestion } from './types';
+import { BRAND_QUESTIONS } from './banks/brand';
+import { GAMING_QUESTIONS } from './banks/gaming';
+import { HK_DRAMA_QUESTIONS } from './banks/hkDrama';
+import { MEME_QUESTIONS } from './banks/meme';
+import { TW_DRAMA_QUESTIONS } from './banks/twDrama';
 
 export const DEFAULT_BANK_ID = 'general';
 export const MIXED_BANK_ID = 'mixed';
@@ -1486,6 +1491,41 @@ export const BUILTIN_QUESTION_BANKS: QuestionBank[] = [
     description: '國語、數學、自然、社會與英語常考題（50 題）',
     questions: ELEMENTARY_QUESTIONS,
   },
+  {
+    id: 'brand',
+    name: '品牌',
+    icon: '🏷️',
+    description: '全球與台灣經典品牌、標誌、標語與冷知識（50 題）',
+    questions: BRAND_QUESTIONS,
+  },
+  {
+    id: 'meme',
+    name: '迷因',
+    icon: '🤣',
+    description: '爆紅迷因梗圖、流行語與網路名場面（50 題）',
+    questions: MEME_QUESTIONS,
+  },
+  {
+    id: 'gaming',
+    name: '遊戲',
+    icon: '🎮',
+    description: '主機神作、電競、獨立遊戲與經典角色（50 題）',
+    questions: GAMING_QUESTIONS,
+  },
+  {
+    id: 'tw-drama',
+    name: '影視台劇',
+    icon: '📺',
+    description: '經典偶像劇、金鐘神劇與台灣人氣電影（50 題）',
+    questions: TW_DRAMA_QUESTIONS,
+  },
+  {
+    id: 'hk-drama',
+    name: '影視港劇',
+    icon: '🎬',
+    description: '經典港片、周星馳名作與 TVB 傳奇港劇（50 題）',
+    questions: HK_DRAMA_QUESTIONS,
+  },
 ];
 
 export function cloneQuestions(questions: QuizQuestion[]): QuizQuestion[] {
@@ -1541,7 +1581,7 @@ export function getAllQuestionBanks(customQuestions?: QuizQuestion[]): QuestionB
       id: MIXED_BANK_ID,
       name: '綜合隨機',
       icon: '🎲',
-      description: '混合常識、動漫、音樂、小學全部題目隨機出題',
+      description: `混合${BUILTIN_QUESTION_BANKS.map((b) => b.name).join('、')}全部題目隨機出題`,
       questions: mixedQuestions,
     },
   ];
