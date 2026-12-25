@@ -1,4 +1,4 @@
-import { Container, Graphics } from 'pixi.js';
+import { Graphics } from 'pixi.js';
 import type { AppThemeId } from '../../platform/theme';
 
 /**
@@ -8,10 +8,11 @@ export function drawRoomFloor(
   g: Graphics,
   w: number,
   h: number,
-  isPlayingStage: boolean,
+  playBlend: number,
   theme: AppThemeId
 ): void {
   const isXmas = theme === 'christmas';
+  const t = Math.max(0, Math.min(1, playBlend));
   g.clear();
 
   // Floor base
@@ -32,11 +33,11 @@ export function drawRoomFloor(
     });
   }
 
-  // Soft warm ambient rug beneath table & chairs
+  // Soft warm ambient rug beneath table & chairs (smoothly expands into game stage)
   const cx = w * 0.5;
-  const cy = h * (isPlayingStage ? 0.54 : 0.55);
-  const rx = w * (isPlayingStage ? 0.36 : 0.35);
-  const ry = h * (isPlayingStage ? 0.35 : 0.33);
+  const cy = h * (0.55 - 0.01 * t);
+  const rx = w * (0.35 + 0.01 * t);
+  const ry = h * (0.33 + 0.02 * t);
 
   g.ellipse(cx, cy, rx, ry).fill({
     color: isXmas ? 0x15803d : 0xf43f5e,
@@ -57,7 +58,7 @@ export function drawRoomFloor(
   }
 
   // Soft floor contact gradient under top back wall
-  const wallH = h * (isPlayingStage ? 0.135 : 0.165);
+  const wallH = h * (0.165 - 0.03 * t);
   g.rect(0, wallH, w, 16).fill({ color: 0x1c1917, alpha: 0.08 });
 }
 
@@ -68,16 +69,17 @@ export function drawCentralTable(
   g: Graphics,
   w: number,
   h: number,
-  isPlayingStage: boolean,
+  playBlend: number,
   theme: AppThemeId
 ): void {
   const isXmas = theme === 'christmas';
+  const t = Math.max(0, Math.min(1, playBlend));
   g.clear();
 
   const cx = w * 0.5;
   const cy = h * 0.545;
-  const rx = w * (isPlayingStage ? 0.205 : 0.195);
-  const ry = h * (isPlayingStage ? 0.165 : 0.145);
+  const rx = w * (0.195 + 0.01 * t);
+  const ry = h * (0.145 + 0.02 * t);
 
   // Soft grounded shadow
   g.ellipse(cx, cy + h * 0.032, rx * 1.04, ry * 1.02).fill({
@@ -100,116 +102,30 @@ export function drawCentralTable(
     .fill({ color: 0xe6be93, alpha: 0.42 })
     .stroke({ color: 0xfef3c7, width: 1.3, alpha: 0.45 });
 
-  // Decorative mini cup & popcorn silhouettes during waiting lounge
-  if (!isPlayingStage) {
+  // Decorative mini cup & popcorn silhouettes fade out smoothly when entering the game stage
+  const decoAlpha = Math.max(0, 1 - t * 2.4);
+  if (decoAlpha > 0.02) {
     // Left mini soda cup
     const lx = cx - rx * 0.62;
     const ly = cy + ry * 0.08;
-    g.roundRect(lx - 4.5, ly - 5, 9, 11, 2).fill(0x7dd3fc).stroke({ color: 0x0369a1, width: 1.2 });
-    g.rect(lx - 5.5, ly - 6.5, 11, 2.2).fill(0xffffff);
-    g.moveTo(lx + 1, ly - 6.5).lineTo(lx + 3, ly - 12).stroke({ color: 0xf43f5e, width: 1.5, cap: 'round' });
+    g.roundRect(lx - 4.5, ly - 5, 9, 11, 2)
+      .fill({ color: 0x7dd3fc, alpha: decoAlpha })
+      .stroke({ color: 0x0369a1, width: 1.2, alpha: decoAlpha });
+    g.rect(lx - 5.5, ly - 6.5, 11, 2.2).fill({ color: 0xffffff, alpha: decoAlpha });
+    g.moveTo(lx + 1, ly - 6.5)
+      .lineTo(lx + 3, ly - 12)
+      .stroke({ color: 0xf43f5e, width: 1.5, cap: 'round', alpha: decoAlpha });
 
     // Right mini popcorn tub
     const rpx = cx + rx * 0.62;
     const rpy = cy + ry * 0.08;
-    g.circle(rpx - 2.5, rpy - 6, 3).fill(0xfef08a);
-    g.circle(rpx + 2.5, rpy - 6, 3).fill(0xfde047);
-    g.circle(rpx, rpy - 8, 3.2).fill(0xfffbeb);
+    g.circle(rpx - 2.5, rpy - 6, 3).fill({ color: 0xfef08a, alpha: decoAlpha });
+    g.circle(rpx + 2.5, rpy - 6, 3).fill({ color: 0xfde047, alpha: decoAlpha });
+    g.circle(rpx, rpy - 8, 3.2).fill({ color: 0xfffbeb, alpha: decoAlpha });
     g.poly([rpx - 5.5, rpy - 4, rpx + 5.5, rpy - 4, rpx + 4, rpy + 6, rpx - 4, rpy + 6])
-      .fill(0xef4444)
-      .stroke({ color: 0x991b1b, width: 1.1, join: 'round' });
-    g.rect(rpx - 1.5, rpy - 4, 3, 10).fill(0xffffff);
-  }
-}
-
-/**
- * Reusable high-back plush lounge chair drawn in local space,
- * with local -Y facing OUTWARD (backrest) and +Y facing INWARD toward the table center.
- */
-export class LoungeChairSprite {
-  public readonly root = new Container();
-  public readonly pulseRing = new Graphics();
-  public readonly bodyG = new Graphics();
-  private lastStateKey = '';
-
-  constructor() {
-    this.root.addChild(this.pulseRing);
-    this.root.addChild(this.bodyG);
-  }
-
-  public sync(opts: {
-    scale: number;
-    angleRad: number; // rotation so +Y faces table center
-    isOccupied: boolean;
-    isMine: boolean;
-    showInvitePulse: boolean;
-    isXmas: boolean;
-    timeSec: number;
-    reclineFactor: number; // 0 = empty, 1 = seated
-  }): void {
-    this.root.rotation = opts.angleRad;
-    this.root.scale.set(opts.scale);
-
-    // Optional soft invite pulse ring for non-host players
-    this.pulseRing.clear();
-    if (opts.showInvitePulse) {
-      const p = (Math.sin(opts.timeSec * 4.5) + 1) * 0.5;
-      this.pulseRing
-        .circle(0, 0, 21 + p * 6)
-        .stroke({ color: opts.isXmas ? 0x10b981 : 0xf43f5e, width: 2.2, alpha: 0.48 - p * 0.3 });
-    }
-
-    const stateKey = `${opts.isOccupied ? 1 : 0}:${opts.isMine ? 1 : 0}:${opts.isXmas ? 1 : 0}:${Math.round(opts.reclineFactor * 10)}`;
-    if (stateKey === this.lastStateKey) return;
-    this.lastStateKey = stateKey;
-
-    const g = this.bodyG;
-    g.clear();
-
-    const frameCol = opts.isMine ? 0x9f1239 : opts.isXmas ? 0x7c2d12 : 0x78350f;
-    const cushionCol = opts.isMine
-      ? 0xfda4af
-      : opts.isOccupied
-        ? 0xfde68a
-        : 0xfef3c7;
-    const cushionShade = opts.isMine
-      ? 0xfb7185
-      : opts.isOccupied
-        ? 0xf59e0b
-        : 0xfcd34d;
-    const reclineY = -opts.reclineFactor * 3.5;
-
-    // Ground contact shadow
-    g.roundRect(-17, -14, 34, 32, 12).fill({ color: 0x1c1917, alpha: 0.16 });
-
-    // Side armrest rounded caps
-    g.roundRect(-18.5, -6, 6.5, 19, 3.2)
-      .fill(frameCol)
-      .stroke({ color: 0x451a03, width: 1.5 });
-    g.roundRect(12, -6, 6.5, 19, 3.2)
-      .fill(frameCol)
-      .stroke({ color: 0x451a03, width: 1.5 });
-
-    // Plush rounded seat cushion facing +Y (toward table)
-    g.roundRect(-14, -5, 28, 19, 7.5)
-      .fill(cushionCol)
-      .stroke({ color: 0x451a03, width: 1.6 });
-    g.roundRect(-12, 8, 24, 5.5, 3).fill({ color: cushionShade, alpha: 0.55 });
-    g.circle(0, 4, 1.5).fill({ color: 0x92400e, alpha: 0.45 });
-
-    // High backrest assembly facing -Y (away from table), reclines slightly when seated
-    g.roundRect(-15.5, -18 + reclineY, 31, 14, 6.5)
-      .fill(frameCol)
-      .stroke({ color: 0x451a03, width: 1.6 });
-    g.roundRect(-12.5, -15.5 + reclineY, 25, 10, 4.5).fill(cushionCol);
-    // Headrest bolster highlight
-    g.roundRect(-10, -15 + reclineY, 20, 3.5, 1.7).fill({
-      color: 0xffffff,
-      alpha: 0.42,
-    });
-    // Vertical stitching channels
-    g.moveTo(-5, -12 + reclineY).lineTo(-5, -6 + reclineY).stroke({ color: 0x92400e, width: 1, alpha: 0.25 });
-    g.moveTo(5, -12 + reclineY).lineTo(5, -6 + reclineY).stroke({ color: 0x92400e, width: 1, alpha: 0.25 });
+      .fill({ color: 0xef4444, alpha: decoAlpha })
+      .stroke({ color: 0x991b1b, width: 1.1, join: 'round', alpha: decoAlpha });
+    g.rect(rpx - 1.5, rpy - 4, 3, 10).fill({ color: 0xffffff, alpha: decoAlpha });
   }
 }
 

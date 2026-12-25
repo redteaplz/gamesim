@@ -19,6 +19,8 @@ export class KickFxLayer {
   private readonly victimHatG = new Graphics();
   private readonly flashG = new Graphics();
   private lastVictimHat = '';
+  private lastVictimKey = '';
+  private lastWasPostImpact = false;
 
   constructor() {
     this.container.label = 'kick-fx';
@@ -40,6 +42,8 @@ export class KickFxLayer {
   ): { didJustImpact: boolean; impactX: number; impactY: number } {
     if (!event || elapsedMs < 0 || elapsedMs > 3550) {
       this.container.visible = false;
+      this.lastWasPostImpact = false;
+      this.lastVictimKey = '';
       return { didJustImpact: false, impactX: 0, impactY: 0 };
     }
 
@@ -52,7 +56,8 @@ export class KickFxLayer {
     const dist = Math.hypot(tx - hx, ty - hy);
 
     const isPostImpact = elapsedMs >= 440;
-    const didJustImpact = elapsedMs >= 440 && elapsedMs < 475;
+    const didJustImpact = elapsedMs >= 440 && !this.lastWasPostImpact;
+    this.lastWasPostImpact = isPostImpact;
 
     // Fade out corpse near end of 3.55s sequence
     const fadeOut =
@@ -133,55 +138,60 @@ export class KickFxLayer {
     const suit = getSuitColor(event.targetColor, event.targetId);
     const bodyCol = hexToNum(suit.body);
     const g = this.victimG;
-    g.clear();
     g.position.set(tx, ty + 16);
     g.alpha = fadeOut;
 
-    if (event.targetHat !== this.lastVictimHat) {
-      this.lastVictimHat = event.targetHat || '';
-      drawHat(this.victimHatG, event.targetHat);
+    const normalizedHat = event.targetHat || '';
+    if (normalizedHat !== this.lastVictimHat) {
+      this.lastVictimHat = normalizedHat;
+      drawHat(this.victimHatG, normalizedHat);
+    }
+
+    const victimKey = `${event.targetId}:${suit.body}:${isPostImpact ? 1 : 0}`;
+    if (victimKey !== this.lastVictimKey) {
+      this.lastVictimKey = victimKey;
+      g.clear();
+      if (!isPostImpact) {
+        g.ellipse(0, 2, 17, 6).fill({ color: 0x1c1917, alpha: 0.18 });
+        g.roundRect(-15, -40, 30, 36, 13)
+          .fill(bodyCol)
+          .stroke({ color: 0x1c1917, width: 2 });
+        g.roundRect(-10, -32, 20, 12, 6)
+          .fill(0x7dd3fc)
+          .stroke({ color: 0x1c1917, width: 1.8 });
+      } else {
+        g.ellipse(0, 2, 18, 6).fill({ color: 0x1c1917, alpha: 0.2 });
+        g.moveTo(-16, -2)
+          .lineTo(-16, -14)
+          .bezierCurveTo(-16, -19, 16, -19, 16, -14)
+          .lineTo(16, -2)
+          .bezierCurveTo(16, 2, 4, 2, 3, -2)
+          .lineTo(-3, -2)
+          .bezierCurveTo(-4, 2, -16, 2, -16, -2)
+          .closePath()
+          .fill(bodyCol)
+          .stroke({ color: 0x1c1917, width: 2, join: 'round' });
+        g.ellipse(0, -14.5, 13.5, 5)
+          .fill(0x7f1d1d)
+          .stroke({ color: 0x1c1917, width: 1.8 });
+        g.roundRect(-2.8, -28, 5.6, 14.5, 2.4)
+          .fill(0xffffff)
+          .stroke({ color: 0x1c1917, width: 1.8 });
+        g.circle(-3, -28.5, 3.3).fill(0xffffff).stroke({ color: 0x1c1917, width: 1.7 });
+        g.circle(3, -28.5, 3.3).fill(0xffffff).stroke({ color: 0x1c1917, width: 1.7 });
+        g.rect(-2.4, -29.2, 4.8, 4).fill(0xffffff);
+      }
     }
 
     if (!isPostImpact) {
-      // Shocked trembling crewmate silhouette
       const tremble = Math.sin(elapsedMs * 0.08) * 2;
       g.position.x += tremble;
-      g.ellipse(0, 2, 17, 6).fill({ color: 0x1c1917, alpha: 0.18 });
-      g.roundRect(-15, -40, 30, 36, 13)
-        .fill(bodyCol)
-        .stroke({ color: 0x1c1917, width: 2 });
-      g.roundRect(-10, -32, 20, 12, 6)
-        .fill(0x7dd3fc)
-        .stroke({ color: 0x1c1917, width: 1.8 });
       this.victimHatG.visible = Boolean(event.targetHat && event.targetHat !== 'none');
       this.victimHatG.position.set(tx + tremble, ty - 24);
       this.victimHatG.rotation = 0;
       this.victimHatG.scale.set(1);
       this.victimHatG.alpha = 1;
     } else {
-      // Drumstick corpse lingering for 3s
-      g.ellipse(0, 2, 18, 6).fill({ color: 0x1c1917, alpha: 0.2 });
-      g.moveTo(-16, -2)
-        .lineTo(-16, -14)
-        .bezierCurveTo(-16, -19, 16, -19, 16, -14)
-        .lineTo(16, -2)
-        .bezierCurveTo(16, 2, 4, 2, 3, -2)
-        .lineTo(-3, -2)
-        .bezierCurveTo(-4, 2, -16, 2, -16, -2)
-        .closePath()
-        .fill(bodyCol)
-        .stroke({ color: 0x1c1917, width: 2, join: 'round' });
-      g.ellipse(0, -14.5, 13.5, 5)
-        .fill(0x7f1d1d)
-        .stroke({ color: 0x1c1917, width: 1.8 });
-      g.roundRect(-2.8, -28, 5.6, 14.5, 2.4)
-        .fill(0xffffff)
-        .stroke({ color: 0x1c1917, width: 1.8 });
-      g.circle(-3, -28.5, 3.3).fill(0xffffff).stroke({ color: 0x1c1917, width: 1.7 });
-      g.circle(3, -28.5, 3.3).fill(0xffffff).stroke({ color: 0x1c1917, width: 1.7 });
-      g.rect(-2.4, -29.2, 4.8, 4).fill(0xffffff);
-
-      // Knocked-off hat flying sideways onto floor
       const ht = Math.min(1, (elapsedMs - 440) / 380);
       const hatArcY = -Math.sin(ht * Math.PI) * 24;
       this.victimHatG.visible = Boolean(event.targetHat && event.targetHat !== 'none');

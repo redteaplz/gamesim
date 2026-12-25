@@ -1,7 +1,17 @@
 import { Application, Container, Graphics, type Ticker } from 'pixi.js';
 import 'pixi.js/unsafe-eval';
-import { ROOM_PROPS, type ChairDef, type RoomPropDef } from '../../platform/roomGeometry';
+import {
+  getChairLookDir,
+  getChairRotationRad,
+  getNearestChairApproach,
+  ROOM_PROPS,
+  type ChairDef,
+  type RoomPropDef,
+} from '../../platform/roomGeometry';
 import type { RoomPropId } from '../../platform/types';
+import { SitAnimation } from './animations/SitAnimation';
+import type { CrewmateRigPose } from './animations/types';
+import { WalkAnimation } from './animations/WalkAnimation';
 import { CrewmateRig } from './drawCrewmate';
 import { KickFxLayer } from './drawKickFx';
 import {
@@ -12,8 +22,8 @@ import {
   drawJukeboxProp,
   drawRoomFloor,
   drawWardrobeProp,
-  LoungeChairSprite,
 } from './drawProps';
+import { LoungeChairEntity } from './LoungeChairEntity';
 import { ParticleSystem } from './particles';
 import type { PixiStageSnapshot, PlayerOverlayTransform } from './types';
 
@@ -21,16 +31,16 @@ interface PlayerAnimState {
   id: string;
   x: number; // %
   y: number; // %
-  startX: number;
-  startY: number;
-  targetX: number;
-  targetY: number;
-  moveStartMs: number;
-  moveDurationMs: number;
+  lastTargetX: number;
+  lastTargetY: number;
+  lastSeatId: number | null;
+  pendingChair: ChairDef | null;
+  activeChairDef: ChairDef | null;
+  postStandTarget: { x: number; y: number } | null;
+  walkAnim: WalkAnimation;
+  sitAnim: SitAnimation;
   lastDroppedAt: number;
   dropLanded: boolean;
-  walkPhase: number;
-  footstepTimer: number;
   effectTimer: number;
   lastUnwrapStartAt: number;
   lastUnwrapBurst: boolean;
@@ -63,20 +73,26 @@ export class RoomStageEngine {
   private readonly kickFx = new KickFxLayer();
   private readonly particles = new ParticleSystem();
 
-  private readonly chairSprites = new Map<number, LoungeChairSprite>();
-  private readonly chairRecline = new Map<number, number>();
+  private readonly chairEntities = new Map<number, LoungeChairEntity>();
+  private readonly chairVisualPos = new Map<number, { x: number; y: number; scale: number }>();
   private readonly propGraphics = new Map<RoomPropId, Graphics>();
   private readonly propHoverScale = new Map<RoomPropId, number>();
+  private readonly propStaticKey = new Map<RoomPropId, string>();
   private readonly playerStates = new Map<string, PlayerAnimState>();
   private readonly overlayMap = new Map<string, PlayerOverlayTransform>();
 
   private snapshot: PixiStageSnapshot | null = null;
   private hoveredProp: RoomPropId | null = null;
+  private hoveredChairId: number | null = null;
   private timeSec = 0;
   private snowSpawnTimer = 0;
   private ambientSpawnTimer = 0;
   private lastFloorKey = '';
   private lastKickImpactId = '';
+  private hasReceivedSnapshot = false;
+  private wasPlayingStage = false;
+  private playingBlend = 0; // 0 = waiting lounge, 1 = playing stage
+  private propsBlend = 1; // 1 = props visible, 0 = props tucked away
   private width = 1;
   private height = 1;
 
@@ -181,65 +197,204 @@ export class RoomStageEngine {
     this.snapshot = snap;
     if (!this.ready) return;
 
+    // Initialize blends immediately on first snapshot (no awkward entry morph on page load)
+    if (!this.hasReceivedSnapshot) {
+      this.hasReceivedSnapshot = true;
+      this.wasPlayingStage = snap.isPlayingStage;
+      this.playingBlend = snap.isPlayingStage ? 1 : 0;
+      this.propsBlend = snap.isWaiting ? 1 : 0;
+    } else if (snap.isPlayingStage !== this.wasPlayingStage) {
+      const enteringGame = snap.isPlayingStage && !this.wasPlayingStage;
+      this.wasPlayingStage = snap.isPlayingStage;
+      if (enteringGame && this.width > 10 && this.height > 10) {
+        this.emitStageTransitionBurst();
+      }
+    }
+
     const nowMs = Date.now() + snap.clockOffsetMs;
     const activeIds = new Set<string>();
 
     for (const p of snap.players) {
       activeIds.add(p.id);
+      const targetChairId = p.targetSeatId ?? p.seatId;
+      const seatChair =
+        targetChairId !== null
+          ? snap.chairs.find((c) => c.id === targetChairId) ?? null
+          : null;
+
       let st = this.playerStates.get(p.id);
       if (!st) {
         const rig = new CrewmateRig();
         this.playersLayer.addChild(rig.root);
+        const walkAnim = new WalkAnimation();
+        const sitAnim = new SitAnimation();
+        walkAnim.syncLook(p.facing === 'right' ? 0.8 : -0.8, 0, p.facing);
+
+        const spawnSeated = Boolean(seatChair);
+        if (seatChair && spawnSeated) {
+          const lookDir = p.lookDir ?? getChairLookDir(seatChair, this.width, this.height);
+          sitAnim.snapSeated(seatChair.x, seatChair.y, lookDir);
+        }
+
         st = {
           id: p.id,
-          x: p.targetX,
-          y: p.targetY,
-          startX: p.targetX,
-          startY: p.targetY,
-          targetX: p.targetX,
-          targetY: p.targetY,
-          moveStartMs: nowMs,
-          moveDurationMs: Math.max(150, p.moveDuration * 1000),
+          x: seatChair && spawnSeated ? seatChair.x : p.targetX,
+          y: seatChair && spawnSeated ? seatChair.y : p.targetY,
+          lastTargetX: p.targetX,
+          lastTargetY: p.targetY,
+          lastSeatId: seatChair ? seatChair.id : null,
+          pendingChair: seatChair && !spawnSeated ? seatChair : null,
+          activeChairDef: seatChair,
+          postStandTarget: null,
+          walkAnim,
+          sitAnim,
           lastDroppedAt: p.droppedAt,
           dropLanded: nowMs - p.droppedAt > 820,
-          walkPhase: Math.random() * Math.PI * 2,
-          footstepTimer: 0,
           effectTimer: 0,
           lastUnwrapStartAt: p.unwrapStartAt ?? 0,
           lastUnwrapBurst: false,
           giantFactor: p.isGiant ? 1 : 0,
           rig,
         };
+        if (seatChair && !spawnSeated) {
+          const approach = getNearestChairApproach(st.x, st.y, seatChair);
+          st.walkAnim.setWaypoints(st.x, st.y, approach.x, approach.y, true);
+        }
         this.playerStates.set(p.id, st);
       } else {
-        // Trigger smooth tween when target changes
-        const dx = Math.abs(p.targetX - st.targetX);
-        const dy = Math.abs(p.targetY - st.targetY);
-        if (dx > 0.08 || dy > 0.08) {
-          st.startX = st.x;
-          st.startY = st.y;
-          st.targetX = p.targetX;
-          st.targetY = p.targetY;
-          st.moveStartMs = nowMs;
-          st.moveDurationMs = Math.max(180, p.moveDuration * 1000);
+        // Handle chair seat transitions & chair coordinate shifts (e.g. waiting -> playing stage)
+        const nextSeatId = seatChair ? seatChair.id : null;
+        const chairMoved = Boolean(
+          seatChair &&
+            st.activeChairDef &&
+            (Math.abs(st.activeChairDef.x - seatChair.x) > 0.05 ||
+              Math.abs(st.activeChairDef.y - seatChair.y) > 0.05)
+        );
+        if (nextSeatId !== st.lastSeatId) {
+          const prevSeatId = st.lastSeatId;
+          st.lastSeatId = nextSeatId;
+          st.lastTargetX = p.targetX;
+          st.lastTargetY = p.targetY;
+
+          if (seatChair) {
+            if (prevSeatId !== null && prevSeatId !== seatChair.id) {
+              this.chairEntities.get(prevSeatId)?.triggerStandRebound();
+              st.sitAnim.reset();
+            } else if (st.sitAnim.phase === 'hopping_out') {
+              // Cancel stand-up hop cleanly when user immediately selects a new chair
+              st.sitAnim.reset();
+            }
+            st.pendingChair = seatChair;
+            st.activeChairDef = seatChair;
+            st.postStandTarget = null;
+            const distToChair = Math.hypot(seatChair.x - st.x, seatChair.y - st.y);
+            if (snap.isPlayingStage) {
+              const curChairPos = this.chairVisualPos.get(seatChair.id);
+              const targetX = curChairPos ? curChairPos.x : seatChair.x;
+              const targetY = curChairPos ? curChairPos.y : seatChair.y;
+              const distFromSeat = Math.hypot(targetX - st.x, targetY - st.y);
+              st.pendingChair = null;
+              st.walkAnim.clearWaypointsSilently();
+              if (distFromSeat > 4) {
+                const curLook = st.walkAnim.getCurrentLook();
+                st.sitAnim.startSitSequence(st.x, st.y, targetX, targetY, curLook.x, curLook.y);
+              } else {
+                const lookDir = getChairLookDir(seatChair, this.width, this.height);
+                st.x = targetX;
+                st.y = targetY;
+                st.sitAnim.snapSeated(targetX, targetY, lookDir);
+              }
+            } else if (distToChair <= 8.5) {
+              const curLook = st.walkAnim.getCurrentLook();
+              st.walkAnim.clearWaypointsSilently();
+              st.sitAnim.startSitSequence(st.x, st.y, seatChair.x, seatChair.y, curLook.x, curLook.y);
+            } else {
+              const approach = getNearestChairApproach(st.x, st.y, seatChair);
+              st.walkAnim.setWaypoints(st.x, st.y, approach.x, approach.y, true);
+            }
+          } else {
+            // Standing up from chair -> push-off rebound hop
+            if (prevSeatId !== null) {
+              this.chairEntities.get(prevSeatId)?.triggerStandRebound();
+            }
+            st.pendingChair = null;
+            if (st.sitAnim.isActive()) {
+              const dx = p.targetX - st.x;
+              const dy = p.targetY - st.y;
+              const dist = Math.hypot(dx, dy) || 1;
+              const stepOut = Math.min(dist, 5.5);
+              const hopX = st.x + (dx / dist) * stepOut;
+              const hopY = st.y + (dy / dist) * stepOut;
+              st.postStandTarget = dist > 5.8 ? { x: p.targetX, y: p.targetY } : null;
+              st.sitAnim.startStandUp(st.x, st.y, hopX, hopY);
+            } else {
+              st.activeChairDef = null;
+              st.walkAnim.setWaypoints(st.x, st.y, p.targetX, p.targetY, true);
+            }
+          }
+        } else if (seatChair && (chairMoved || snap.isPlayingStage)) {
+          // Keep seated player paired with updated chair def; tickInner smoothly glides both in lockstep
+          st.activeChairDef = seatChair;
+          st.lastTargetX = p.targetX;
+          st.lastTargetY = p.targetY;
+          if (st.sitAnim.phase === 'seated') {
+            st.pendingChair = null;
+            st.walkAnim.clearWaypointsSilently();
+          } else if (st.pendingChair) {
+            st.pendingChair = seatChair;
+            if (!st.sitAnim.isActive()) {
+              const approach = getNearestChairApproach(st.x, st.y, seatChair);
+              st.walkAnim.setWaypoints(st.x, st.y, approach.x, approach.y, true);
+            }
+          }
+        } else if (!seatChair) {
+          // Floor-to-floor walking target update
+          const dx = Math.abs(p.targetX - st.lastTargetX);
+          const dy = Math.abs(p.targetY - st.lastTargetY);
+          if (dx > 0.08 || dy > 0.08) {
+            st.lastTargetX = p.targetX;
+            st.lastTargetY = p.targetY;
+            if (st.sitAnim.isActive()) {
+              st.postStandTarget = { x: p.targetX, y: p.targetY };
+            } else {
+              st.walkAnim.setWaypoints(st.x, st.y, p.targetX, p.targetY, true);
+            }
+          } else if (st.walkAnim.mode === 'idle' && !st.sitAnim.isActive()) {
+            st.walkAnim.facing = p.facing;
+          }
         }
+
         // Reset drop burst flag if player re-dropped (e.g. respawn after coffee death)
         if (p.droppedAt > st.lastDroppedAt + 50) {
           st.lastDroppedAt = p.droppedAt;
           st.dropLanded = false;
           st.x = p.targetX;
           st.y = p.targetY;
-          st.startX = p.targetX;
-          st.startY = p.targetY;
-          st.targetX = p.targetX;
-          st.targetY = p.targetY;
+          st.lastTargetX = p.targetX;
+          st.lastTargetY = p.targetY;
+          st.pendingChair = null;
+          st.postStandTarget = null;
+          if (!seatChair) {
+            st.activeChairDef = null;
+            st.sitAnim.reset();
+            st.walkAnim.stop();
+          }
         }
         if (p.unwrapStartAt && p.unwrapStartAt !== st.lastUnwrapStartAt) {
           st.lastUnwrapStartAt = p.unwrapStartAt;
           st.lastUnwrapBurst = false;
         }
       }
-      st.rig.syncAppearance(p.color, p.seed, p.hat, p.compact);
+
+      const { colorChanged, hatChanged } = st.rig.syncAppearance(p.color, p.seed, p.hat, p.compact);
+      if (colorChanged) {
+        st.walkAnim.pulseAppearancePop();
+        st.sitAnim.pulseAppearancePop();
+      }
+      if (hatChanged) {
+        st.walkAnim.pulseHatDrop();
+        st.sitAnim.pulseHatDrop();
+      }
     }
 
     // Remove departed players cleanly
@@ -278,6 +433,44 @@ export class RoomStageEngine {
     });
   }
 
+  private emitStageTransitionBurst(): void {
+    const cx = this.width * 0.5;
+    const cy = this.height * 0.545;
+    this.particles.emit({
+      kind: 'ring',
+      x: cx,
+      y: cy,
+      size: 28,
+      endSize: Math.min(this.width, this.height) * 0.34,
+      maxLife: 0.58,
+      color: this.snapshot?.theme === 'christmas' ? 0xfacc15 : 0xf43f5e,
+      alpha: 0.55,
+    });
+    for (let i = 0; i < 12; i++) {
+      const a = (Math.PI * 2 * i) / 12 + Math.random() * 0.25;
+      const spd = 75 + Math.random() * 65;
+      this.particles.emit({
+        kind: 'sparkle',
+        x: cx + Math.cos(a) * 18,
+        y: cy + Math.sin(a) * 14,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd * 0.78,
+        size: 3.5 + Math.random() * 2,
+        endSize: 0.4,
+        maxLife: 0.55 + Math.random() * 0.2,
+        color: i % 2 === 0 ? 0xfde047 : 0xfda4af,
+        alpha: 0.92,
+      });
+    }
+    // Gentle spring bump on occupied chairs so the room feels alive on game start
+    const occupied = new Set(this.snapshot?.occupiedChairIds ?? []);
+    for (const [id, entity] of this.chairEntities) {
+      if (occupied.has(id)) {
+        entity.triggerSitImpact(0.42);
+      }
+    }
+  }
+
   private getCanvasCoords(ev: PointerEvent): { x: number; y: number; xPct: number; yPct: number } {
     const rect = this.hostEl.getBoundingClientRect();
     const x = ev.clientX - rect.left;
@@ -311,16 +504,20 @@ export class RoomStageEngine {
       }
     }
 
-    // 2. Host can click another player to kick
+    // 2. Host can click another player to kick (front-most zIndex first, scale-aware hitbox)
     if (isHost) {
-      for (let i = snap.players.length - 1; i >= 0; i--) {
-        const p = snap.players[i];
-        if (p.id === snap.currentUserId) continue;
-        const st = this.playerStates.get(p.id);
-        if (!st) continue;
+      const charScaleBase = Math.min(1.04, Math.max(0.84, this.width / 860));
+      const candidates = snap.players
+        .filter((p) => p.id !== snap.currentUserId)
+        .map((p) => ({ p, st: this.playerStates.get(p.id) }))
+        .filter((item): item is { p: typeof item.p; st: PlayerAnimState } => Boolean(item.st))
+        .sort((a, b) => b.st.y - a.st.y);
+
+      for (const { p, st } of candidates) {
+        const s = (p.compact ? 0.8 : 1) * charScaleBase * (1 + st.giantFactor * 0.72);
         const px = (st.x / 100) * this.width;
-        const py = (st.y / 100) * this.height - 18;
-        if (Math.hypot(x - px, y - py) <= 26) {
+        const py = (st.y / 100) * this.height - 20 * s;
+        if (Math.hypot(x - px, y - py) <= 26 * s) {
           return { kind: 'player', playerId: p.id };
         }
       }
@@ -345,6 +542,7 @@ export class RoomStageEngine {
     const { x, y } = this.getCanvasCoords(ev);
     const hit = this.hitTest(x, y);
     this.hoveredProp = hit.kind === 'prop' ? hit.prop.id : null;
+    this.hoveredChairId = hit.kind === 'chair' ? hit.chair.id : null;
     if (this.app) {
       this.app.canvas.style.cursor =
         hit.kind !== 'floor'
@@ -357,6 +555,7 @@ export class RoomStageEngine {
 
   private handlePointerLeave = (): void => {
     this.hoveredProp = null;
+    this.hoveredChairId = null;
   };
 
   private handlePointerDown = (ev: PointerEvent): void => {
@@ -412,8 +611,22 @@ export class RoomStageEngine {
     const isXmas = snap.theme === 'christmas';
     const nowMs = Date.now() + snap.clockOffsetMs;
 
-    // 1. Static / responsive room floor + central table (redraw only on resize/mode/theme change)
-    const floorKey = `${w}x${h}:${snap.isPlayingStage ? 1 : 0}:${snap.theme}`;
+    // Smooth transition blends synchronized with the 500ms container height transition
+    const targetPlayBlend = snap.isPlayingStage ? 1 : 0;
+    const targetPropsBlend = snap.isWaiting ? 1 : 0;
+    const blendStep = 1 - Math.exp(-dtSec * 8.2);
+    this.playingBlend =
+      Math.abs(targetPlayBlend - this.playingBlend) < 0.002
+        ? targetPlayBlend
+        : this.playingBlend + (targetPlayBlend - this.playingBlend) * blendStep;
+    const propsStep = 1 - Math.exp(-dtSec * (snap.isWaiting ? 7.5 : 10.5));
+    this.propsBlend =
+      Math.abs(targetPropsBlend - this.propsBlend) < 0.002
+        ? targetPropsBlend
+        : this.propsBlend + (targetPropsBlend - this.propsBlend) * propsStep;
+
+    // 1. Static / responsive room floor + central table (morphs smoothly during stage transition)
+    const floorKey = `${w}x${h}:${Math.round(this.playingBlend * 100)}:${snap.theme}`;
     if (floorKey !== this.lastFloorKey) {
       this.lastFloorKey = floorKey;
       const rw = Math.round(this.app.renderer.width / this.app.renderer.resolution);
@@ -421,122 +634,171 @@ export class RoomStageEngine {
       if (rw !== w || rh !== h) {
         this.app.renderer.resize(w, h);
       }
-      drawRoomFloor(this.floorG, w, h, snap.isPlayingStage, snap.theme);
-      drawCentralTable(this.tableG, w, h, snap.isPlayingStage, snap.theme);
+      drawRoomFloor(this.floorG, w, h, this.playingBlend, snap.theme);
+      drawCentralTable(this.tableG, w, h, this.playingBlend, snap.theme);
     }
 
-    // 2. Lounge chairs with smooth recline
+    // 2. Sculpted lounge chairs gliding smoothly between waiting & playing rings
     const activeChairIds = new Set<number>();
     const occupiedSet = new Set(snap.occupiedChairIds);
-    const chairScale = Math.min(1.05, Math.max(0.76, w / 860)) * (snap.isPlayingStage ? 0.92 : 1);
+    const targetChairScale =
+      Math.min(1.05, Math.max(0.76, w / 860)) * (1 - 0.08 * this.playingBlend);
+    const chairLerp = 1 - Math.exp(-dtSec * 9.5);
     for (const chair of snap.chairs) {
       activeChairIds.add(chair.id);
-      let sprite = this.chairSprites.get(chair.id);
-      if (!sprite) {
-        sprite = new LoungeChairSprite();
-        this.chairSprites.set(chair.id, sprite);
-        this.chairsLayer.addChild(sprite.root);
+      let entity = this.chairEntities.get(chair.id);
+      if (!entity) {
+        entity = new LoungeChairEntity(chair);
+        this.chairEntities.set(chair.id, entity);
+        this.chairsLayer.addChild(entity.container);
       }
+      let vPos = this.chairVisualPos.get(chair.id);
+      if (!vPos) {
+        vPos = { x: chair.x, y: chair.y, scale: targetChairScale };
+        this.chairVisualPos.set(chair.id, vPos);
+      } else {
+        vPos.x += (chair.x - vPos.x) * chairLerp;
+        vPos.y += (chair.y - vPos.y) * chairLerp;
+        vPos.scale += (targetChairScale - vPos.scale) * chairLerp;
+        if (Math.abs(chair.x - vPos.x) < 0.01) vPos.x = chair.x;
+        if (Math.abs(chair.y - vPos.y) < 0.01) vPos.y = chair.y;
+      }
+
       const isOccupied = occupiedSet.has(chair.id);
-      const targetRec = isOccupied ? 1 : 0;
-      const prevRec = this.chairRecline.get(chair.id) ?? targetRec;
-      const nextRec = prevRec + (targetRec - prevRec) * Math.min(1, dtSec * 10);
-      this.chairRecline.set(chair.id, nextRec);
+      const isMine = snap.myChairId === chair.id;
+      const showInvite = snap.inviteChairPulse && !isOccupied && snap.isWaiting;
+      const visualState = isMine ? 'mine' : isOccupied ? 'occupied' : showInvite ? 'invite' : 'empty';
+      entity.setState(visualState, isXmas);
+      entity.setHovered(this.hoveredChairId === chair.id && snap.isWaiting);
 
-      // Compute angle so local +Y faces table center (50, 54.5)
-      const angleRad =
-        Math.atan2(54.5 - chair.y, 50 - chair.x) - Math.PI / 2;
-
-      sprite.root.position.set((chair.x / 100) * w, (chair.y / 100) * h);
-      sprite.sync({
-        scale: chairScale,
-        angleRad,
-        isOccupied,
-        isMine: snap.myChairId === chair.id,
-        showInvitePulse: snap.inviteChairPulse && !isOccupied && snap.isWaiting,
-        isXmas,
-        timeSec: this.timeSec,
-        reclineFactor: nextRec,
-      });
+      const angleRad = getChairRotationRad({ id: chair.id, x: vPos.x, y: vPos.y }, w, h);
+      entity.setTransform((vPos.x / 100) * w, (vPos.y / 100) * h, angleRad, vPos.scale);
+      entity.update(dtSec);
     }
-    for (const [id, sprite] of this.chairSprites) {
+    for (const [id, entity] of this.chairEntities) {
       if (!activeChairIds.has(id)) {
-        this.chairsLayer.removeChild(sprite.root);
-        sprite.root.destroy({ children: true });
-        this.chairSprites.delete(id);
-        this.chairRecline.delete(id);
+        this.chairsLayer.removeChild(entity.container);
+        entity.container.destroy({ children: true });
+        this.chairEntities.delete(id);
+        this.chairVisualPos.delete(id);
       }
     }
 
-    // 3. Corner props (visible in waiting stage)
-    this.propsLayer.visible = snap.isWaiting;
-    if (snap.isWaiting) {
+    // 3. Corner props (smoothly fade, shrink & tuck outward when entering the game stage)
+    this.propsLayer.visible = this.propsBlend > 0.01;
+    if (this.propsLayer.visible) {
+      this.propsLayer.alpha = this.propsBlend;
       const propSet = new Set(snap.activePropIds);
       const basePropScale = Math.min(1.06, Math.max(0.74, w / 820));
+      const exitScale = 0.78 + 0.22 * this.propsBlend;
+      const tuckOffset = (1 - this.propsBlend) * 3.5;
       for (const prop of ROOM_PROPS) {
         const g = this.propGraphics.get(prop.id);
         if (!g) continue;
-        g.position.set((prop.x / 100) * w, (prop.y / 100) * h);
-        const isActive = propSet.has(prop.id);
+        const dirX = prop.x < 50 ? -1 : 1;
+        const dirY = prop.y < 50 ? -1 : 1;
+        g.position.set(
+          ((prop.x + dirX * tuckOffset) / 100) * w,
+          ((prop.y + dirY * tuckOffset * 0.6) / 100) * h
+        );
+        const isActive = snap.isWaiting && propSet.has(prop.id);
         const targetS =
-          this.hoveredProp === prop.id ? 1.09 : isActive ? 1.05 : 1;
+          snap.isWaiting && this.hoveredProp === prop.id ? 1.09 : isActive ? 1.05 : 1;
         const curS = this.propHoverScale.get(prop.id) ?? 1;
         const nextS = curS + (targetS - curS) * Math.min(1, dtSec * 12);
         this.propHoverScale.set(prop.id, nextS);
 
-        const s = basePropScale * nextS;
+        const s = basePropScale * nextS * exitScale;
+        const roundedS = Math.round(s * 100);
         if (prop.id === 'wardrobe') {
-          drawWardrobeProp(g, isActive, snap.wardrobeBusyByOther, s);
+          const key = `w:${isActive ? 1 : 0}:${snap.wardrobeBusyByOther ? 1 : 0}:${roundedS}`;
+          if (this.propStaticKey.get(prop.id) !== key) {
+            this.propStaticKey.set(prop.id, key);
+            drawWardrobeProp(g, isActive, snap.wardrobeBusyByOther, s);
+          }
         } else if (prop.id === 'arcade') {
-          drawArcadeProp(g, isActive, this.timeSec, s);
-        } else if (prop.id === 'coffee') {
-          drawCoffeeProp(g, isActive, this.timeSec, s);
-        } else if (prop.id === 'jukebox') {
-          if (isXmas) {
-            drawChristmasTreeProp(g, isActive, this.timeSec, s);
+          if (isActive) {
+            this.propStaticKey.delete(prop.id);
+            drawArcadeProp(g, true, this.timeSec, s);
           } else {
-            drawJukeboxProp(g, isActive, this.timeSec, s);
+            const key = `a:0:${roundedS}`;
+            if (this.propStaticKey.get(prop.id) !== key) {
+              this.propStaticKey.set(prop.id, key);
+              drawArcadeProp(g, false, 0, s);
+            }
+          }
+        } else if (prop.id === 'coffee') {
+          if (isActive) {
+            this.propStaticKey.delete(prop.id);
+            drawCoffeeProp(g, true, this.timeSec, s);
+          } else {
+            const key = `c:0:${roundedS}`;
+            if (this.propStaticKey.get(prop.id) !== key) {
+              this.propStaticKey.set(prop.id, key);
+              drawCoffeeProp(g, false, 0, s);
+            }
+          }
+        } else if (prop.id === 'jukebox') {
+          if (isActive) {
+            this.propStaticKey.delete(prop.id);
+            if (isXmas) {
+              drawChristmasTreeProp(g, true, this.timeSec, s);
+            } else {
+              drawJukeboxProp(g, true, this.timeSec, s);
+            }
+          } else {
+            const key = `j:${isXmas ? 1 : 0}:0:${roundedS}`;
+            if (this.propStaticKey.get(prop.id) !== key) {
+              this.propStaticKey.set(prop.id, key);
+              if (isXmas) {
+                drawChristmasTreeProp(g, false, 0, s);
+              } else {
+                drawJukeboxProp(g, false, 0, s);
+              }
+            }
           }
         }
       }
 
-      // Ambient particles from active props
-      this.ambientSpawnTimer += dtSec;
-      if (this.ambientSpawnTimer >= 0.24) {
-        this.ambientSpawnTimer = 0;
-        const coffeeProp = ROOM_PROPS.find((p) => p.id === 'coffee');
-        if (coffeeProp && propSet.has('coffee')) {
-          this.particles.emit({
-            kind: 'steam',
-            x: (coffeeProp.x / 100) * w - 12 * basePropScale + (Math.random() - 0.5) * 6,
-            y: (coffeeProp.y / 100) * h - 14 * basePropScale,
-            vx: (Math.random() - 0.5) * 8,
-            vy: -22 - Math.random() * 14,
-            size: 3 + Math.random() * 2,
-            endSize: 6.5,
-            maxLife: 0.9,
-            color: 0xffffff,
-            alpha: 0.55,
-            swayAmp: 3,
-            swayFreq: 5,
-          });
-        }
-        const jukeProp = ROOM_PROPS.find((p) => p.id === 'jukebox');
-        if (jukeProp && propSet.has('jukebox') && !isXmas) {
-          this.particles.emit({
-            kind: 'note',
-            x: (jukeProp.x / 100) * w + (Math.random() - 0.5) * 18,
-            y: (jukeProp.y / 100) * h - 16 * basePropScale,
-            vx: (Math.random() - 0.5) * 18,
-            vy: -28 - Math.random() * 18,
-            size: 5 + Math.random() * 2,
-            endSize: 3.5,
-            maxLife: 1.05,
-            color: Math.random() > 0.5 ? 0xe879f9 : 0xfacc15,
-            alpha: 0.95,
-            swayAmp: 6,
-            swayFreq: 4,
-          });
+      // Ambient particles from active props (only while waiting)
+      if (snap.isWaiting) {
+        this.ambientSpawnTimer += dtSec;
+        if (this.ambientSpawnTimer >= 0.24) {
+          this.ambientSpawnTimer = 0;
+          const coffeeProp = ROOM_PROPS.find((p) => p.id === 'coffee');
+          if (coffeeProp && propSet.has('coffee')) {
+            this.particles.emit({
+              kind: 'steam',
+              x: (coffeeProp.x / 100) * w - 12 * basePropScale + (Math.random() - 0.5) * 6,
+              y: (coffeeProp.y / 100) * h - 14 * basePropScale,
+              vx: (Math.random() - 0.5) * 8,
+              vy: -22 - Math.random() * 14,
+              size: 3 + Math.random() * 2,
+              endSize: 6.5,
+              maxLife: 0.9,
+              color: 0xffffff,
+              alpha: 0.55,
+              swayAmp: 3,
+              swayFreq: 5,
+            });
+          }
+          const jukeProp = ROOM_PROPS.find((p) => p.id === 'jukebox');
+          if (jukeProp && propSet.has('jukebox') && !isXmas) {
+            this.particles.emit({
+              kind: 'note',
+              x: (jukeProp.x / 100) * w + (Math.random() - 0.5) * 18,
+              y: (jukeProp.y / 100) * h - 16 * basePropScale,
+              vx: (Math.random() - 0.5) * 18,
+              vy: -28 - Math.random() * 18,
+              size: 5 + Math.random() * 2,
+              endSize: 3.5,
+              maxLife: 1.05,
+              color: Math.random() > 0.5 ? 0xe879f9 : 0xfacc15,
+              alpha: 0.95,
+              swayAmp: 6,
+              swayFreq: 4,
+            });
+          }
         }
       }
     }
@@ -563,48 +825,106 @@ export class RoomStageEngine {
       }
     }
 
-    // 5. Update every player rig smoothly & build overlay transform map
+    // 5. Update every player rig via WalkAnimation + SitAnimation & build overlay transform map
     const charScaleBase = Math.min(1.04, Math.max(0.84, w / 860));
     for (const p of snap.players) {
       const st = this.playerStates.get(p.id);
       if (!st) continue;
 
-      // Smooth cubic-out travel interpolation
-      const moveElapsed = nowMs - st.moveStartMs;
-      const moveT = Math.min(1, Math.max(0, moveElapsed / st.moveDurationMs));
-      const easedT = 1 - Math.pow(1 - moveT, 2.3);
-      const prevX = st.x;
-      st.x = st.startX + (st.targetX - st.startX) * easedT;
-      st.y = st.startY + (st.targetY - st.startY) * easedT;
+      let pose: CrewmateRigPose;
+      let isWalkingNow = false;
 
-      const isMoving = moveT < 0.96 && Math.hypot(st.targetX - st.startX, st.targetY - st.startY) > 0.8;
-      if (isMoving) {
-        st.walkPhase += dtSec * 14;
-        st.footstepTimer += dtSec;
-        if (st.footstepTimer >= 0.16) {
-          st.footstepTimer = 0;
-          const dirX = Math.sign(st.x - prevX || 1);
-          this.particles.emitFootstep((st.x / 100) * w, (st.y / 100) * h + 2, dirX);
+      if (st.sitAnim.isActive() && st.activeChairDef) {
+        const chair = st.activeChairDef;
+        const vChair = this.chairVisualPos.get(chair.id);
+        const visualChair: ChairDef = vChair
+          ? { id: chair.id, x: vChair.x, y: vChair.y }
+          : chair;
+        // Keep character glued to the chair's animated position during stage transitions
+        if (st.sitAnim.phase !== 'hopping_out') {
+          st.sitAnim.syncChairTarget(visualChair.x, visualChair.y);
+        }
+        const lookDir = getChairLookDir(visualChair, w, h);
+        const res = st.sitAnim.update(dtSec, st.x, st.y, lookDir);
+        st.x = res.xPct;
+        st.y = res.yPct;
+        pose = res.pose;
+
+        if (res.events.landedOnChair && st.pendingChair) {
+          this.chairEntities.get(st.pendingChair.id)?.triggerSitImpact(1.0);
+          st.pendingChair = null;
+        }
+        if (res.events.finishedStandUp) {
+          if (st.pendingChair) {
+            const chair = st.pendingChair;
+            st.activeChairDef = chair;
+            const approach = getNearestChairApproach(st.x, st.y, chair);
+            st.walkAnim.setWaypoints(st.x, st.y, approach.x, approach.y, true);
+          } else {
+            st.activeChairDef = null;
+            const curLook = st.sitAnim.getCurrentLook();
+            st.walkAnim.syncLook(curLook.x, curLook.y, curLook.x >= 0 ? 'right' : 'left');
+            st.walkAnim.scaleX.value = 1.12;
+            st.walkAnim.scaleY.value = 0.88;
+            st.walkAnim.hatOffsetY.velocity += 38;
+
+            if (st.postStandTarget) {
+              const target = st.postStandTarget;
+              st.postStandTarget = null;
+              st.walkAnim.setWaypoints(st.x, st.y, target.x, target.y, true);
+            } else {
+              st.walkAnim.stop();
+            }
+          }
+        }
+      } else {
+        const speedPctPerSec = snap.hostStarting ? 44 : 31;
+        const preserveMomentum = Boolean(st.pendingChair);
+        const res = st.walkAnim.updatePathWalk(
+          dtSec,
+          st.x,
+          st.y,
+          speedPctPerSec,
+          preserveMomentum
+        );
+        st.x = res.xPct;
+        st.y = res.yPct;
+        pose = res.pose;
+        isWalkingNow = st.walkAnim.mode === 'walking';
+
+        if (res.footstepTriggered) {
+          this.particles.emitFootstep((st.x / 100) * w, (st.y / 100) * h + 2, res.stepDirX);
+        }
+
+        if (st.pendingChair) {
+          const chair = st.pendingChair;
+          const distToChair = Math.hypot(chair.x - st.x, chair.y - st.y);
+          if (res.arrived || distToChair <= 6.8) {
+            st.activeChairDef = chair;
+            const curLook = st.walkAnim.getCurrentLook();
+            st.walkAnim.clearWaypointsSilently();
+            st.sitAnim.startSitSequence(st.x, st.y, chair.x, chair.y, curLook.x, curLook.y);
+            isWalkingNow = false;
+          }
         }
       }
 
       // Ceiling drop-in bounce & landing squash-and-stretch
       const sinceDropMs = nowMs - p.droppedAt;
       let dropOffsetY = 0;
-      let squashX = 1;
-      let squashY = 1;
+      let dropSquashX = 1;
+      let dropSquashY = 1;
       if (sinceDropMs >= 0 && sinceDropMs < 820) {
         const dt = sinceDropMs / 820;
         if (dt < 0.42) {
-          // Fast gravity drop from ceiling
           const fall = dt / 0.42;
           dropOffsetY = -(1 - fall * fall) * 185;
-          squashX = 0.88;
-          squashY = 1.16;
+          dropSquashX = 0.88;
+          dropSquashY = 1.16;
         } else {
-          // Impact + damped bounce
           if (!st.dropLanded) {
             st.dropLanded = true;
+            st.walkAnim.pulseLandingSquash();
             this.particles.emitLandingBurst((st.x / 100) * w, (st.y / 100) * h + 2, charScaleBase);
           }
           const bt = (dt - 0.42) / 0.58;
@@ -612,8 +932,8 @@ export class RoomStageEngine {
           dropOffsetY = -bounce * 26;
           if (bt < 0.22) {
             const sq = Math.sin((bt / 0.22) * Math.PI);
-            squashX = 1 + sq * 0.26;
-            squashY = 1 - sq * 0.22;
+            dropSquashX = 1 + sq * 0.26;
+            dropSquashY = 1 - sq * 0.22;
           }
         }
       } else {
@@ -722,36 +1042,31 @@ export class RoomStageEngine {
 
       st.rig.root.position.set(px, py);
       st.rig.root.zIndex = Math.round(st.y * 10) + (p.isMe ? 1 : 0);
-      st.rig.root.scale.set(charScaleBase);
-      st.rig.updatePose({
+      st.rig.root.scale.set(1);
+      st.rig.applyPose(pose, dtSec, charScaleBase, {
         timeSec: this.timeSec,
         compact: p.compact,
-        facing: p.facing,
-        lookDir: p.lookDir,
-        walking: isMoving && !p.sitting,
-        walkPhase: st.walkPhase,
-        sitting: p.sitting,
-        dancing: p.dancing && !isMoving,
-        drinking: p.drinking && !isMoving,
+        facing: st.walkAnim.facing,
+        dancing: p.dancing && !isWalkingNow,
+        drinking: p.drinking && !isWalkingNow,
         drinkProgress,
-        unwrapping: p.unwrapping && !isMoving,
+        unwrapping: p.unwrapping && !isWalkingNow,
         unwrapProgress,
         dropOffsetY,
-        squashX,
-        squashY,
+        dropSquashX,
+        dropSquashY,
         giantScale,
         isGlowing: p.isGlowing,
         isDead: p.isDead,
         activeGiftEffect: p.activeGiftEffect,
         isOffline: p.isOffline,
-        isHost: p.isHost,
       });
 
       const bodyS = (p.compact ? 0.8 : 1) * charScaleBase * giantScale;
       const hatBump = p.hat && p.hat !== 'none' ? 16 : 3;
       this.overlayMap.set(p.id, {
         xPx: px,
-        yPx: py + dropOffsetY * charScaleBase,
+        yPx: py + (dropOffsetY - pose.jumpHeight) * charScaleBase,
         headOffsetPx: p.isDead ? 30 * bodyS : (40 + hatBump) * bodyS,
         footOffsetPx: 5 * charScaleBase,
         zIndex: 40 + Math.round(st.y),
@@ -793,9 +1108,20 @@ export class RoomStageEngine {
       this.particles.destroy();
       this.app.destroy(true, { children: true });
       this.app = null;
+    } else {
+      // Destroy eagerly-allocated scene objects if unmounted before async init() finishes
+      this.floorG.destroy({ children: true });
+      this.chairsLayer.destroy({ children: true });
+      this.tableG.destroy({ children: true });
+      this.propsLayer.destroy({ children: true });
+      this.playersLayer.destroy({ children: true });
+      this.kickFx.destroy();
+      this.particles.destroy();
     }
-    this.chairSprites.clear();
+    this.chairEntities.clear();
+    this.chairVisualPos.clear();
     this.propGraphics.clear();
+    this.propStaticKey.clear();
     this.playerStates.clear();
     this.overlayMap.clear();
   }

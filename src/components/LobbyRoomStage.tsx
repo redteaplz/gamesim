@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { QuizRoundResultItem } from '../games/quick-quiz/types';
 import {
+  buildWalkWaypoints,
   distance2D,
   generateChairs,
   pickPropInteractSpot,
@@ -44,7 +45,6 @@ import type {
 import {
   ChristmasWallLights,
   ChristmasWreath,
-  getGiftEmote,
   GIFT_EFFECT_MS,
   GIFT_UNWRAP_MS,
   isGiftEffect,
@@ -138,7 +138,7 @@ interface LocalVisualState {
   effectStartAt?: number;
   effectUntil?: number;
   effectPoseTs?: number;
-  effectEmote?: string;
+  expiredEffectPoseTs?: number;
   respawnForTs?: number;
   chatText?: string;
   chatShownAt?: number;
@@ -259,10 +259,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     startedAt: number;
   } | null>(null);
   const [kickElapsed, setKickElapsed] = useState(0);
-  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({
-    w: 1000,
-    h: 540,
-  });
   const [stageError, setStageError] = useState<string | null>(null);
 
   // Refs for latest interaction handlers called directly by PixiJS pointer events
@@ -277,25 +273,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     onPropClick: () => {},
     onPlayerClick: () => {},
   });
-
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
-    const update = () => {
-      if (el.clientWidth > 0 && el.clientHeight > 0) {
-        setStageSize((prev) =>
-          prev.w === el.clientWidth && prev.h === el.clientHeight
-            ? prev
-            : { w: el.clientWidth, h: el.clientHeight }
-        );
-      }
-    };
-    update();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   // Mount single PixiJS v8 engine with React 19 StrictMode-safe cleanup
   useEffect(() => {
@@ -492,10 +469,21 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
         const movedDist = distance2D(existing.x, existing.y, targetX, targetY);
         if (movedDist > 0.5 || poseTs !== existing.lastPoseTs) {
-          const speed = p.id === hostId && hostStarting ? 42 : 28;
+          // Compute curved arc path length matching RoomStageEngine's table-avoiding speed (31%/s, 44%/s on host start)
+          const waypoints = movedDist > 0.5 ? buildWalkWaypoints(existing.x, existing.y, targetX, targetY) : [];
+          let pathLen = 0;
+          let px = existing.x;
+          let py = existing.y;
+          for (const wp of waypoints) {
+            pathLen += distance2D(px, py, wp.x, wp.y);
+            px = wp.x;
+            py = wp.y;
+          }
+          const speed = p.id === hostId && hostStarting ? 44 : 31;
+          const sitExtraSec = chairIdx !== null && movedDist > 0.5 ? 0.25 : 0;
           const rawDur =
-            movedDist > 0.5
-              ? Math.min(1.8, Math.max(0.32, movedDist / speed))
+            pathLen > 0.5
+              ? Math.min(4.2, Math.max(0.28, pathLen / speed + sitExtraSec))
               : 0.2;
           let dur = rawDur;
           if (movedDist > 0.5 && poseTs > 0 && p.id !== currentUserId) {
@@ -560,13 +548,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                   effectUntil:
                     nextArrivesAt + COFFEE_DRINK_MS + COFFEE_EFFECT_MS,
                   effectPoseTs: poseTs,
-                  effectEmote:
-                    p.pos?.em ||
-                    (coffeeEffect === 'giant'
-                      ? '🍄 變超大啦！！'
-                      : coffeeEffect === 'dead'
-                        ? '💀 喝太濃倒地...'
-                        : '☕ 提神一下！'),
+                  expiredEffectPoseTs: undefined,
                   respawnForTs: coffeeEffect === 'dead' ? poseTs : undefined,
                 }
               : triggeredGift && giftEffect
@@ -582,10 +564,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     effectUntil:
                       nextArrivesAt + GIFT_UNWRAP_MS + GIFT_EFFECT_MS,
                     effectPoseTs: poseTs,
-                    effectEmote: p.pos?.em || getGiftEmote(giftEffect),
+                    expiredEffectPoseTs: undefined,
                     respawnForTs: undefined,
                   }
-                : p.pos?.pr !== 'coffee' && p.pos?.pr !== 'jukebox'
+                : p.pos?.pr !== 'coffee'
                   ? hasActiveTimedEffect
                     ? {
                         drinkStartAt: undefined,
@@ -604,7 +586,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         effectStartAt: undefined,
                         effectUntil: undefined,
                         effectPoseTs: undefined,
-                        effectEmote: undefined,
                         respawnForTs: undefined,
                       }
                   : {}),
@@ -683,20 +664,25 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   }, [isWaiting, visuals, clockNow]);
 
   // Low-frequency state clock (4Hz ONLY for bubble/countdown/respawn transitions; PixiJS runs at 60fps!)
+  const hasActiveTransition = useMemo(
+    () =>
+      isWaiting &&
+      Object.values(visuals).some(
+        (v) =>
+          clockNow < v.arrivesAt + 120 ||
+          (v.greeting && clockNow - v.droppedAt < 2700) ||
+          (v.chatText &&
+            v.chatShownAt !== undefined &&
+            clockNow - v.chatShownAt < CHAT_BUBBLE_MS + 120) ||
+          (v.drinkUntil !== undefined && clockNow < v.drinkUntil + 120) ||
+          (v.unwrapUntil !== undefined && clockNow < v.unwrapUntil + 120) ||
+          (v.glowUntil !== undefined && clockNow < v.glowUntil + 120) ||
+          (v.effectUntil !== undefined && clockNow < v.effectUntil + 220)
+      ),
+    [isWaiting, visuals, clockNow]
+  );
+
   useEffect(() => {
-    if (!isWaiting) return;
-    const hasActiveTransition = Object.values(visuals).some(
-      (v) =>
-        clockNow < v.arrivesAt + 120 ||
-        (v.greeting && clockNow - v.droppedAt < 2700) ||
-        (v.chatText &&
-          v.chatShownAt !== undefined &&
-          clockNow - v.chatShownAt < CHAT_BUBBLE_MS + 120) ||
-        (v.drinkUntil !== undefined && clockNow < v.drinkUntil + 120) ||
-        (v.unwrapUntil !== undefined && clockNow < v.unwrapUntil + 120) ||
-        (v.glowUntil !== undefined && clockNow < v.glowUntil + 120) ||
-        (v.effectUntil !== undefined && clockNow < v.effectUntil + 220)
-    );
     if (!hasActiveTransition) return;
 
     const timer = window.setInterval(() => {
@@ -729,7 +715,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               effectType: null,
               effectStartAt: undefined,
               effectUntil: undefined,
-              effectEmote: undefined,
+              expiredEffectPoseTs: v.effectPoseTs ?? v.lastPoseTs,
               respawnForTs: undefined,
             };
           } else if (
@@ -749,7 +735,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               effectType: null,
               effectStartAt: undefined,
               effectUntil: undefined,
-              effectEmote: undefined,
+              expiredEffectPoseTs: v.effectPoseTs ?? v.lastPoseTs,
             };
           }
         }
@@ -758,11 +744,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       });
     }, 250);
     return () => window.clearInterval(timer);
-  }, [isWaiting, visuals, clockNow]);
+  }, [hasActiveTransition]);
 
   // Kick event state machine (PixiJS renders blaster, laser, sparks, drumstick corpse at 60fps)
   useEffect(() => {
-    if (!isWaiting || !kickEvent?.id) return;
+    if (!isWaiting) {
+      setActiveKick(null);
+      return;
+    }
+    if (!kickEvent?.id) return;
     if (seenKickIdsRef.current.has(kickEvent.id)) return;
     seenKickIdsRef.current.add(kickEvent.id);
     kickSfxPlayedRef.current = { id: kickEvent.id, shoot: false, death: false };
@@ -838,7 +828,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const isCurrentDead =
     isWaiting &&
     myVisual?.effectType === 'dead' &&
+    myVisual.effectStartAt !== undefined &&
     myVisual.effectUntil !== undefined &&
+    clockNow >= myVisual.effectStartAt &&
     clockNow < myVisual.effectUntil;
 
   const nonHostList = sortedPlayers.filter(
@@ -1061,6 +1053,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       let activeProp: RoomPropId | null = null;
       let facing: 'left' | 'right' = 'right';
       let seatedChair: ChairDef | null = null;
+      let targetChair: ChairDef | null = null;
       let bubbleText: string | undefined;
       let isChatBubble = false;
       let arrived = true;
@@ -1078,6 +1071,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         const seatId = playingSeatMap.get(player.id) ?? 0;
         const chair = chairs[seatId % chairs.length];
         seatedChair = chair;
+        targetChair = chair;
         posX = chair.x;
         posY = chair.y - 2;
         isSitting = true;
@@ -1108,12 +1102,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           player.pos.c < chairs.length;
         const propId = player.pos?.pr || null;
 
-        isSitting = arrived && hasChair;
-        if (isSitting && typeof player.pos?.c === 'number') {
-          seatedChair =
+        if (hasChair && typeof player.pos?.c === 'number') {
+          targetChair =
             chairs.find((c) => c.id === player.pos?.c) ??
             chairs[player.pos.c] ??
             null;
+        }
+        isSitting = arrived && hasChair;
+        if (isSitting && targetChair) {
+          seatedChair = targetChair;
         }
         isInteracting = arrived && Boolean(propId);
         activeProp = isInteracting ? propId : null;
@@ -1156,17 +1153,20 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           isDead && vis.effectUntil !== undefined
             ? Math.max(1, Math.ceil((vis.effectUntil - clockNow) / 1000))
             : 0;
+        const expiredEffectMatch =
+          vis.expiredEffectPoseTs !== undefined &&
+          vis.expiredEffectPoseTs === (player.pos?.t ?? 0);
         const expiredCoffeeEasterEgg =
           (player.pos?.ef === 'dead' && !isDead) ||
           (player.pos?.ef === 'giant' &&
-            vis.effectUntil !== undefined &&
-            clockNow >= vis.effectUntil);
+            (expiredEffectMatch ||
+              (vis.effectUntil !== undefined && clockNow >= vis.effectUntil)));
         const expiredGiftEffect =
           isGiftEffect(player.pos?.ef) &&
           !isUnwrapping &&
           !activeGiftEffect &&
-          vis.effectUntil !== undefined &&
-          clockNow >= vis.effectUntil;
+          (expiredEffectMatch ||
+            (vis.effectUntil !== undefined && clockNow >= vis.effectUntil));
         const chatActive = Boolean(
           vis.chatText &&
             vis.chatShownAt !== undefined &&
@@ -1207,8 +1207,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
       let seatedLookDir: { x: number; y: number } | null = null;
       if (isSitting && !isDead && seatedChair) {
-        const dx = (50 - seatedChair.x) * stageSize.w;
-        const dy = (54.5 - seatedChair.y) * stageSize.h;
+        const dx = 50 - seatedChair.x;
+        const dy = 54.5 - seatedChair.y;
         const len = Math.hypot(dx, dy) || 1;
         seatedLookDir = { x: dx / len, y: dy / len };
         facing = seatedChair.x <= 50 ? 'right' : 'left';
@@ -1302,6 +1302,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         activeProp,
         isOffline,
         seatId: seatedChair?.id ?? null,
+        targetSeatId: targetChair?.id ?? null,
       };
 
       return { player, isHost, isMe, isOffline, compactBody, isGiant, statusChip, snap };
@@ -1318,7 +1319,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     clockNow,
     isWaiting,
     isXmas,
-    stageSize,
     pickerId,
     answeredSet,
     resultMap,
@@ -1327,6 +1327,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
   // Push snapshot to PixiJS engine whenever state changes (zero per-frame React re-renders)
   useEffect(() => {
+    const myChairId = isPlayingStage
+      ? playingSeatMap.get(currentUserId) ?? null
+      : typeof currentPlayer?.pos?.c === 'number'
+        ? currentPlayer.pos.c
+        : null;
     const snap: PixiStageSnapshot = {
       theme,
       stageMode,
@@ -1337,15 +1342,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       isTurntableSpinning,
       chairs,
       occupiedChairIds: Array.from(occupiedChairIds),
-      myChairId:
-        typeof currentPlayer?.pos?.c === 'number' ? currentPlayer.pos.c : null,
+      myChairId,
       inviteChairPulse: isWaiting && !isCurrentHost && !isCurrentReadyNonHost && !hostStarting,
       activePropIds: Array.from(activePropIds),
       wardrobeBusyByOther: Boolean(
         wardrobeLockOwner && wardrobeLockOwner.id !== currentUserId
       ),
       players: playerRenderList.map((r) => r.snap),
-      activeKick: activeKick
+      activeKick: isWaiting && activeKick
         ? { event: activeKick.event, startedAt: activeKick.startedAt }
         : null,
       currentUserId,
@@ -1363,6 +1367,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     isTurntableSpinning,
     chairs,
     occupiedChairIds,
+    playingSeatMap,
     currentPlayer?.pos?.c,
     isCurrentHost,
     isCurrentReadyNonHost,
@@ -1665,50 +1670,56 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           />
         </div>
 
-        {/* Crisp Single-line Prop Labels (non-blocking HTML overlay aligned with PixiJS props) */}
-        {isWaiting &&
-          ROOM_PROPS.map((prop) => {
-            const isWardrobeBusy =
-              prop.id === 'wardrobe' &&
-              Boolean(
-                wardrobeLockOwner && wardrobeLockOwner.id !== currentUserId
-              );
-            const label =
-              prop.id === 'wardrobe'
-                ? isWardrobeBusy
-                  ? '衣櫥使用中'
-                  : '衣櫥換裝'
-                : prop.id === 'arcade'
-                  ? '遊戲設定'
-                  : prop.id === 'coffee'
-                    ? '咖啡吧'
-                    : isXmas
-                      ? '聖誕樹'
-                      : '點唱機';
-            return (
-              <div
-                key={`label-${prop.id}`}
-                className="pointer-events-none absolute -translate-x-1/2 flex flex-col items-center gap-0.5"
-                style={{ left: `${prop.x}%`, top: `${prop.y + 5.8}%`, zIndex: 25 }}
-              >
-                {isWardrobeBusy && (
-                  <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-amber-500 px-1.5 py-0.5 text-[8px] font-black text-white shadow-sm ring-1 ring-white sm:text-[9px]">
-                    <Lock className="h-2.5 w-2.5" />
-                    {wardrobeLockOwner?.name}
-                  </span>
-                )}
-                <span
-                  className={`whitespace-nowrap rounded px-1.5 text-[8px] font-extrabold shadow-2xs sm:text-[9px] ${
-                    isXmas && prop.id === 'jukebox'
-                      ? 'bg-white/95 text-emerald-900 ring-1 ring-emerald-200/70'
-                      : 'bg-white/92 text-stone-700'
-                  }`}
+        {/* Crisp Single-line Prop Labels (smoothly fade/scale away when game starts) */}
+        <AnimatePresence>
+          {isWaiting &&
+            ROOM_PROPS.map((prop) => {
+              const isWardrobeBusy =
+                prop.id === 'wardrobe' &&
+                Boolean(
+                  wardrobeLockOwner && wardrobeLockOwner.id !== currentUserId
+                );
+              const label =
+                prop.id === 'wardrobe'
+                  ? isWardrobeBusy
+                    ? '衣櫥使用中'
+                    : '衣櫥換裝'
+                  : prop.id === 'arcade'
+                    ? '遊戲設定'
+                    : prop.id === 'coffee'
+                      ? '咖啡吧'
+                      : isXmas
+                        ? '聖誕樹'
+                        : '點唱機';
+              return (
+                <motion.div
+                  key={`label-${prop.id}`}
+                  initial={{ opacity: 0, scale: 0.85, y: 6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.8, y: 6 }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                  className="pointer-events-none absolute -translate-x-1/2 flex flex-col items-center gap-0.5"
+                  style={{ left: `${prop.x}%`, top: `${prop.y + 5.8}%`, zIndex: 25 }}
                 >
-                  {label}
-                </span>
-              </div>
-            );
-          })}
+                  {isWardrobeBusy && (
+                    <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-amber-500 px-1.5 py-0.5 text-[8px] font-black text-white shadow-sm ring-1 ring-white sm:text-[9px]">
+                      <Lock className="h-2.5 w-2.5" />
+                      {wardrobeLockOwner?.name}
+                    </span>
+                  )}
+                  <span
+                    className={`whitespace-nowrap rounded px-1.5 text-[8px] font-extrabold shadow-2xs sm:text-[9px] ${
+                      isXmas && prop.id === 'jukebox'
+                        ? 'bg-white/95 text-emerald-900 ring-1 ring-emerald-200/70'
+                        : 'bg-white/92 text-stone-700'
+                    }`}
+                  >
+                    {label}
+                  </span>
+                </motion.div>
+              );
+            })}
+        </AnimatePresence>
 
         {/* Central Table Interactive Controls & Turntable Deck Overlay */}
         <div

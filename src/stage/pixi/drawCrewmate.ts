@@ -1,47 +1,90 @@
 import { Container, Graphics } from 'pixi.js';
-import { getSuitColor } from '../../platform/utils';
-import { drawHat } from './drawHat';
 import type { GiftEffect } from '../../platform/types';
+import { getSuitColor } from '../../platform/utils';
+import type { CrewmateRigPose } from './animations/types';
+import { drawHat } from './drawHat';
+import { lerp } from './spring';
 
 function hexToNum(hex: string): number {
   return parseInt(hex.replace('#', ''), 16);
 }
 
+export interface CrewmateRigExtras {
+  timeSec: number;
+  compact: boolean;
+  facing: 'left' | 'right';
+  dancing: boolean;
+  drinking: boolean;
+  drinkProgress: number; // 0..1
+  unwrapping: boolean;
+  unwrapProgress: number; // 0..1
+  dropOffsetY: number; // negative while dropping from ceiling
+  dropSquashX: number;
+  dropSquashY: number;
+  giantScale: number;
+  isGlowing: boolean;
+  isDead: boolean;
+  activeGiftEffect: GiftEffect | null;
+  isOffline: boolean;
+}
+
 /**
- * Procedural PixiJS v8 Crewmate rig with smooth animated legs, glossy visor look-tracking,
- * backpack, perched hat, coffee mug, gift unwrap box, aura rings, and dead drumstick state.
+ * Pure PixiJS v8 articulated Crewmate rig combining the modular pose-driven skeleton
+ * (independent legs, seated tucked knees, visor glint, back-facing pack, spring hat pivot)
+ * with all gamesim visual states (23 hats, aura, coffee mug, gift unwrap box, dead drumstick).
  */
 export class CrewmateRig {
   public readonly root = new Container();
-  public readonly shadow = new Graphics();
-  public readonly aura = new Graphics();
-  public readonly bodyPivot = new Container();
-  public readonly backpack = new Graphics();
-  public readonly legsG = new Graphics();
-  public readonly torsoG = new Graphics();
-  public readonly visorG = new Graphics();
-  public readonly hatG = new Graphics();
-  public readonly mugG = new Graphics();
-  public readonly deadG = new Graphics();
-  public readonly deadHatG = new Graphics();
-  public readonly giftBoxG = new Graphics();
+
+  private readonly shadowG = new Graphics();
+  private readonly auraG = new Graphics();
+  private readonly bodyPivot = new Container();
+  private readonly sideBackpackG = new Graphics();
+  private readonly legsContainer = new Container();
+  private readonly leftLegG = new Graphics();
+  private readonly rightLegG = new Graphics();
+  private readonly torsoG = new Graphics();
+  private readonly visorContainer = new Container();
+  private readonly visorG = new Graphics();
+  private readonly visorGlintG = new Graphics();
+  private readonly lapCreaseG = new Graphics();
+  private readonly backFacingPackG = new Graphics();
+  private readonly hatPivot = new Container();
+  private readonly hatG = new Graphics();
+  private readonly mugG = new Graphics();
+  private readonly giftBoxG = new Graphics();
+  private readonly deadG = new Graphics();
+  private readonly deadHatG = new Graphics();
 
   private lastColorKey = '';
   private lastHatKey = '';
-  private lastCompact = false;
+  private hasSyncedAppearance = false;
+  private lastLegGeoKey = '';
+  private auraHasContent = false;
+  private glintHasContent = false;
   private bodyColor = 0xf43f5e;
   private shadeColor = 0xbe123c;
 
+  private glintTimer = 2.5 + Math.random() * 4;
+  private glintProgress = -1;
+
   constructor() {
-    this.root.addChild(this.shadow);
-    this.root.addChild(this.aura);
+    this.root.addChild(this.shadowG);
+    this.root.addChild(this.auraG);
     this.root.addChild(this.bodyPivot);
 
-    this.bodyPivot.addChild(this.backpack);
-    this.bodyPivot.addChild(this.legsG);
+    this.bodyPivot.addChild(this.sideBackpackG);
+    this.bodyPivot.addChild(this.legsContainer);
+    this.legsContainer.addChild(this.leftLegG);
+    this.legsContainer.addChild(this.rightLegG);
     this.bodyPivot.addChild(this.torsoG);
-    this.bodyPivot.addChild(this.visorG);
-    this.bodyPivot.addChild(this.hatG);
+    this.bodyPivot.addChild(this.visorContainer);
+    this.visorContainer.addChild(this.visorG);
+    this.visorContainer.addChild(this.visorGlintG);
+    this.bodyPivot.addChild(this.lapCreaseG);
+    this.bodyPivot.addChild(this.backFacingPackG);
+    this.bodyPivot.addChild(this.hatPivot);
+    this.hatPivot.addChild(this.hatG);
     this.bodyPivot.addChild(this.mugG);
     this.bodyPivot.addChild(this.giftBoxG);
 
@@ -49,272 +92,156 @@ export class CrewmateRig {
     this.deadHatG.visible = false;
     this.bodyPivot.addChild(this.deadG);
     this.bodyPivot.addChild(this.deadHatG);
+
+    this.hatPivot.position.set(0, -36);
   }
 
   public syncAppearance(
     colorId: string | undefined,
     seed: string,
     hat: string | null | undefined,
-    compact: boolean
-  ): void {
+    _compact: boolean
+  ): { colorChanged: boolean; hatChanged: boolean } {
     const suit = getSuitColor(colorId, seed);
     const colorKey = `${suit.body}:${suit.shade}`;
     const hatKey = hat || '';
 
-    if (colorKey !== this.lastColorKey || compact !== this.lastCompact) {
+    const colorChanged = this.hasSyncedAppearance && colorKey !== this.lastColorKey;
+    const hatChanged = this.hasSyncedAppearance && hatKey !== this.lastHatKey;
+
+    if (colorKey !== this.lastColorKey) {
       this.lastColorKey = colorKey;
-      this.lastCompact = compact;
+      this.lastLegGeoKey = '';
       this.bodyColor = hexToNum(suit.body);
       this.shadeColor = hexToNum(suit.shade);
-      this.rebuildStaticBody(compact);
+      this.redrawSuit();
     }
 
-    if (hatKey !== this.lastHatKey) {
+    if (!this.hasSyncedAppearance || hatKey !== this.lastHatKey) {
       this.lastHatKey = hatKey;
       drawHat(this.hatG, hat);
       drawHat(this.deadHatG, hat);
-      this.hatG.visible = Boolean(hat && hat !== 'none');
-      this.deadHatG.visible = Boolean(hat && hat !== 'none');
+      const hasHat = Boolean(hat && hat !== 'none');
+      this.hatG.visible = hasHat;
+      this.deadHatG.visible = hasHat;
     }
+
+    this.hasSyncedAppearance = true;
+    return { colorChanged, hatChanged };
   }
 
-  private rebuildStaticBody(compact: boolean): void {
-    const s = compact ? 0.8 : 1;
+  public applyPose(
+    pose: CrewmateRigPose,
+    dt: number,
+    baseScale: number,
+    extras: CrewmateRigExtras
+  ): void {
+    const s = extras.compact ? 0.8 : 1;
+    const totalScale = baseScale * s;
+    const faceSign = extras.facing === 'right' ? 1 : -1;
 
-    // Backpack
-    this.backpack.clear();
-    this.backpack
-      .roundRect(-4.5 * s, -24 * s, 9 * s, 18 * s, 3.5 * s)
-      .fill(this.shadeColor)
-      .stroke({ color: 0x1c1917, width: 2 * s });
+    // 1. Dynamic ground shadow shrinking cleanly with jump height & ceiling drop
+    const jumpNorm = Math.min(1, pose.jumpHeight / 26);
+    const dropRatio = Math.min(1, Math.max(0, -extras.dropOffsetY / 160));
+    const shadowScale =
+      (1 - jumpNorm * 0.34) * (1 - dropRatio * 0.5) * extras.giantScale * totalScale;
+    this.shadowG.scale.set(shadowScale);
+    this.shadowG.alpha =
+      pose.shadowAlpha *
+      (1 - jumpNorm * 0.45) *
+      (1 - dropRatio * 0.55) *
+      (extras.isOffline ? 0.45 : 1);
+    this.shadowG.position.set(0, 3 * totalScale);
 
-    // Capsule torso with inner shadow rim & specular highlight
-    const w = 31 * s;
-    const h = 38 * s;
-    this.torsoG.clear();
-    this.torsoG
-      .roundRect(-w / 2, -h - 4 * s, w, h, 14 * s)
-      .fill(this.bodyColor)
-      .stroke({ color: 0x1c1917, width: 2.2 * s });
-    // Bottom crescent shade
-    this.torsoG
-      .roundRect(-w / 2 + 2.5 * s, -15 * s, w - 5 * s, 9 * s, 4.5 * s)
-      .fill({ color: this.shadeColor, alpha: 0.48 });
-    // Top glossy highlight
-    this.torsoG
-      .ellipse(-5 * s, -h + 4 * s, 6 * s, 2.5 * s)
-      .fill({ color: 0xffffff, alpha: 0.28 });
+    // 2. Aura layer (coffee glow / Christmas gift effects)
+    this.drawAura(extras.timeSec, totalScale * extras.giantScale, extras.isGlowing, extras.activeGiftEffect);
 
-    // Glossy visor centered around (0, 0) for easy lookDir positioning
-    this.visorG.clear();
-    const vw = 21 * s;
-    const vh = 13.5 * s;
-    this.visorG
-      .roundRect(-vw / 2, -vh / 2, vw, vh, vh / 2)
-      .fill(0x7dd3fc)
-      .stroke({ color: 0x1c1917, width: 2 * s });
-    // Deeper blue lower shade inside visor
-    this.visorG
-      .roundRect(-vw / 2 + 2 * s, 0, vw - 4 * s, vh / 2 - 2 * s, 4 * s)
-      .fill({ color: 0x38bdf8, alpha: 0.72 });
-    // White glossy reflection pill
-    this.visorG
-      .ellipse(-3.5 * s, -2.5 * s, 5.2 * s, 2.3 * s)
-      .fill({ color: 0xffffff, alpha: 0.92 });
+    // 3. Dead half-body + bone + knocked-off hat
+    const hasHat = Boolean(this.lastHatKey && this.lastHatKey !== 'none');
+    this.deadG.visible = extras.isDead;
+    this.deadHatG.visible = extras.isDead && hasHat;
+    this.torsoG.visible = !extras.isDead;
+    this.legsContainer.visible = !extras.isDead;
+    this.sideBackpackG.visible = !extras.isDead;
+    this.backFacingPackG.visible = !extras.isDead;
+    this.visorContainer.visible = !extras.isDead;
+    this.lapCreaseG.visible = !extras.isDead;
+    this.hatPivot.visible = !extras.isDead && hasHat;
+    this.mugG.visible = !extras.isDead && extras.drinking;
+    this.giftBoxG.visible = !extras.isDead && extras.unwrapping;
 
-    // Dead half-body + sticking white bone
-    this.deadG.clear();
-    // Half body stump
-    this.deadG
-      .moveTo(-16 * s, -2 * s)
-      .lineTo(-16 * s, -14 * s)
-      .bezierCurveTo(-16 * s, -19 * s, 16 * s, -19 * s, 16 * s, -14 * s)
-      .lineTo(16 * s, -2 * s)
-      .bezierCurveTo(16 * s, 2 * s, 4 * s, 2 * s, 3 * s, -2 * s)
-      .lineTo(-3 * s, -2 * s)
-      .bezierCurveTo(-4 * s, 2 * s, -16 * s, 2 * s, -16 * s, -2 * s)
-      .closePath()
-      .fill(this.bodyColor)
-      .stroke({ color: 0x1c1917, width: 2 * s, join: 'round' });
-    // Cut oval opening
-    this.deadG
-      .ellipse(0, -14.5 * s, 13.5 * s, 5 * s)
-      .fill(0x7f1d1d)
-      .stroke({ color: 0x1c1917, width: 1.8 * s });
-    // Sticking white cartoon bone
-    this.deadG
-      .roundRect(-2.8 * s, -28 * s, 5.6 * s, 14.5 * s, 2.4 * s)
-      .fill(0xffffff)
-      .stroke({ color: 0x1c1917, width: 1.8 * s });
-    this.deadG
-      .circle(-3 * s, -28.5 * s, 3.3 * s)
-      .fill(0xffffff)
-      .stroke({ color: 0x1c1917, width: 1.7 * s });
-    this.deadG
-      .circle(3 * s, -28.5 * s, 3.3 * s)
-      .fill(0xffffff)
-      .stroke({ color: 0x1c1917, width: 1.7 * s });
-    this.deadG
-      .rect(-2.4 * s, -29.2 * s, 4.8 * s, 4 * s)
-      .fill(0xffffff);
-
-    // Ceramic coffee mug (centered around handle side)
-    this.mugG.clear();
-    this.mugG
-      .roundRect(-6.5 * s, -6 * s, 13 * s, 12 * s, 2.5 * s)
-      .fill(0xfffbeb)
-      .stroke({ color: 0x57534e, width: 1.5 * s });
-    this.mugG
-      .rect(-4.5 * s, -4.5 * s, 9 * s, 2.5 * s)
-      .fill(0x78350f);
-    this.mugG
-      .moveTo(6.5 * s, -3.5 * s)
-      .bezierCurveTo(10.5 * s, -3.5 * s, 10.5 * s, 3.5 * s, 6.5 * s, 3.5 * s)
-      .stroke({ color: 0xfffbeb, width: 2.2 * s });
-    this.mugG.visible = false;
-
-    // Ground shadow baseline
-    this.shadow.clear();
-    this.shadow.ellipse(0, 2 * s, 18 * s, 6.5 * s).fill({ color: 0x1c1917, alpha: 0.18 });
-  }
-
-  public updatePose(opts: {
-    timeSec: number;
-    compact: boolean;
-    facing: 'left' | 'right';
-    lookDir: { x: number; y: number } | null;
-    walking: boolean;
-    walkPhase: number;
-    sitting: boolean;
-    dancing: boolean;
-    drinking: boolean;
-    drinkProgress: number; // 0..1
-    unwrapping: boolean;
-    unwrapProgress: number; // 0..1
-    dropOffsetY: number; // negative while in air
-    squashX: number;
-    squashY: number;
-    giantScale: number;
-    isGlowing: boolean;
-    isDead: boolean;
-    activeGiftEffect: GiftEffect | null;
-    isOffline: boolean;
-    isHost: boolean;
-  }): void {
-    const s = opts.compact ? 0.8 : 1;
-    const faceSign = opts.facing === 'right' ? 1 : -1;
-
-    // Shadow shrinks & fades subtly while dropping from ceiling, grows when giant
-    const heightRatio = Math.min(1, Math.max(0, -opts.dropOffsetY / 160));
-    const shadowScale = (1 - heightRatio * 0.55) * opts.giantScale;
-    this.shadow.scale.set(shadowScale);
-    this.shadow.alpha = (1 - heightRatio * 0.55) * (opts.isOffline ? 0.45 : 1);
-
-    // Aura layer for coffee glow or Christmas gift effects
-    this.drawAura(opts.timeSec, s, opts.isGlowing, opts.activeGiftEffect);
-
-    // Dead state shows stump + bone + knocked-off hat
-    this.deadG.visible = opts.isDead;
-    this.deadHatG.visible = opts.isDead && Boolean(this.lastHatKey && this.lastHatKey !== 'none');
-    this.torsoG.visible = !opts.isDead;
-    this.legsG.visible = !opts.isDead;
-    this.backpack.visible = !opts.isDead;
-    this.visorG.visible = !opts.isDead;
-    this.hatG.visible = !opts.isDead && Boolean(this.lastHatKey && this.lastHatKey !== 'none');
-    this.mugG.visible = !opts.isDead && opts.drinking;
-    this.giftBoxG.visible = !opts.isDead && opts.unwrapping;
-
-    if (opts.isDead) {
-      this.bodyPivot.position.set(0, opts.dropOffsetY);
-      this.bodyPivot.scale.set(opts.squashX * opts.giantScale, opts.squashY * opts.giantScale);
+    if (extras.isDead) {
+      this.bodyPivot.position.set(0, extras.dropOffsetY * baseScale);
+      this.bodyPivot.scale.set(
+        extras.dropSquashX * extras.giantScale * totalScale,
+        extras.dropSquashY * extras.giantScale * totalScale
+      );
       this.bodyPivot.rotation = 0;
-      this.deadHatG.position.set(17 * s, -1 * s);
+      this.deadHatG.position.set(17, -1);
       this.deadHatG.rotation = 0.52;
-      this.deadHatG.scale.set(0.75 * s);
-      this.root.alpha = opts.isOffline ? 0.5 : 1;
+      this.deadHatG.scale.set(0.75);
+      this.root.alpha = extras.isOffline ? 0.5 : 1;
       return;
     }
 
-    // Subtle idle breathing / dancing / walking bounce
-    let bobY = Math.sin(opts.timeSec * 3.1 + faceSign * 0.7) * 1.1;
-    let tilt = 0;
-    let legSwing = 0;
-    let sitSinkY = 0;
-
-    if (opts.walking) {
-      bobY = -Math.abs(Math.sin(opts.walkPhase)) * 5.2 * s;
-      tilt = Math.sin(opts.walkPhase) * 0.085;
-      legSwing = Math.sin(opts.walkPhase) * 5.2 * s;
-    } else if (opts.dancing) {
-      const beat = opts.timeSec * 9.5;
-      bobY = -Math.abs(Math.sin(beat)) * 6.5 * s;
-      tilt = Math.sin(beat * 0.5) * 0.14;
-      legSwing = Math.sin(beat * 0.5) * 3.2 * s;
-    } else if (opts.sitting) {
-      // Cozy seated settle leaning slightly backward with the chair backrest
-      sitSinkY = 2.5 * s;
-      bobY = Math.sin(opts.timeSec * 2.2) * 0.65;
-      tilt = -faceSign * 0.055;
+    // 4. Optional dance beat overlay on top of WalkAnimation idle pose
+    let danceBounceY = 0;
+    let danceTilt = 0;
+    if (extras.dancing && !pose.isSittingPosture && pose.legMode !== 'walking') {
+      const beat = extras.timeSec * 9.5;
+      danceBounceY = -Math.abs(Math.sin(beat)) * 6.5;
+      danceTilt = Math.sin(beat * 0.5) * 0.14;
     }
 
-    this.bodyPivot.position.set(0, opts.dropOffsetY + bobY + sitSinkY);
-    this.bodyPivot.scale.set(
-      opts.squashX * opts.giantScale,
-      opts.squashY * opts.giantScale
+    // 5. Body pivot transform
+    this.bodyPivot.position.set(
+      pose.offsetX * totalScale,
+      (pose.offsetY - pose.jumpHeight + danceBounceY) * totalScale + extras.dropOffsetY * baseScale
     );
-    this.bodyPivot.rotation = tilt;
+    this.bodyPivot.scale.set(
+      pose.scaleX * extras.dropSquashX * extras.giantScale * totalScale,
+      pose.scaleY * extras.dropSquashY * extras.giantScale * totalScale
+    );
+    this.bodyPivot.rotation = pose.rotation + danceTilt;
 
-    // Animated legs
-    this.legsG.clear();
-    const legH = opts.sitting ? 6.5 * s : 9.5 * s;
-    const leftLegY = -6 * s + (opts.walking || opts.dancing ? legSwing * 0.55 : 0);
-    const rightLegY = -6 * s - (opts.walking || opts.dancing ? legSwing * 0.55 : 0);
-    this.legsG
-      .roundRect(-12 * s, leftLegY, 10 * s, legH, 4.5 * s)
-      .fill(this.shadeColor)
-      .stroke({ color: 0x1c1917, width: 2 * s });
-    this.legsG
-      .roundRect(2 * s, rightLegY, 10 * s, legH, 4.5 * s)
-      .fill(this.bodyColor)
-      .stroke({ color: 0x1c1917, width: 2 * s });
+    // 6. Orientation: Visor, Lap Crease & Front/Side Backpack
+    const isFacingAway = pose.isSittingPosture && pose.lookY < -0.56;
+    const showSidePack = !isFacingAway && (!pose.isSittingPosture || Math.abs(pose.lookX) > 0.32);
 
-    // Position backpack on opposite side of facing/lookDir
-    const isLookingAway = Boolean(opts.sitting && opts.lookDir && opts.lookDir.y < -0.55);
-    const lookX =
-      opts.sitting && opts.lookDir
-        ? Math.max(-1, Math.min(1, opts.lookDir.x))
-        : faceSign * 0.48;
-    const lookY =
-      opts.sitting && opts.lookDir
-        ? Math.max(-1, Math.min(1, opts.lookDir.y))
-        : 0;
+    this.visorContainer.visible = !isFacingAway;
+    this.lapCreaseG.visible = pose.isSittingPosture && !isFacingAway;
+    this.backFacingPackG.visible = isFacingAway;
+    this.sideBackpackG.visible = showSidePack;
 
-    this.backpack.position.set(-Math.sign(lookX || faceSign) * 15.5 * s, -11 * s);
-    this.backpack.visible = true;
-    this.visorG.visible = !isLookingAway;
-    if (isLookingAway) {
-      // Draw backpack centered on top of torso when facing away toward table center
-      this.backpack.position.set(0, -10 * s);
-      this.backpack.scale.set(1.35, 1.05);
-      const torsoIdx = this.bodyPivot.getChildIndex(this.torsoG);
-      const targetIdx = Math.min(this.bodyPivot.children.length - 1, torsoIdx + 1);
-      if (this.bodyPivot.getChildIndex(this.backpack) !== targetIdx) {
-        this.bodyPivot.setChildIndex(this.backpack, targetIdx);
-      }
-    } else {
-      this.backpack.scale.set(1, 1);
-      if (this.bodyPivot.getChildIndex(this.backpack) !== 0) {
-        this.bodyPivot.setChildIndex(this.backpack, 0);
-      }
+    if (!isFacingAway) {
+      this.visorContainer.position.set(pose.lookX * 5.8, pose.lookY * 3.6 - 23);
     }
 
-    this.visorG.position.set(lookX * 6 * s, -27 * s + lookY * 2.5 * s);
-    this.hatG.position.set(0, -41.5 * s);
-    this.hatG.scale.set(s * (lookX < -0.15 ? -1 : 1), s);
+    if (isFacingAway) {
+      this.backFacingPackG.position.set(-pose.lookX * 5.2, -19);
+    } else if (showSidePack) {
+      const packSide = pose.lookX >= 0 ? -1 : 1;
+      const packX = pose.isSittingPosture ? -pose.lookX * 15.5 : packSide * 15.5;
+      const packY = pose.isSittingPosture ? -19 - pose.lookY * 3.5 : -20;
+      this.sideBackpackG.position.set(packX, packY);
+      this.sideBackpackG.scale.set(1, pose.isSittingPosture ? 0.88 : 1);
+    }
 
-    // Coffee drinking mug tipping animation
-    if (opts.drinking) {
-      const p = opts.drinkProgress;
+    // 7. Legs (standing vs walking alternating stride vs seated tucked knees)
+    this.updateLegs(pose, isFacingAway, extras.dancing, extras.timeSec);
+
+    // 8. Secondary motion hat pivot
+    const hatBaseY = -36 + (pose.isSittingPosture ? 1.5 : 0);
+    this.hatPivot.position.set(0, hatBaseY + pose.hatOffsetY);
+    this.hatPivot.rotation = pose.hatRotation + danceTilt * 0.4;
+    this.hatG.scale.set(pose.lookX < -0.15 ? -1 : 1, 1);
+
+    // 9. Visor specular glint
+    this.updateVisorGlint(dt);
+
+    // 10. Coffee drinking mug tipping animation
+    if (extras.drinking) {
+      const p = extras.drinkProgress;
       const sip =
         p < 0.25
           ? p / 0.25
@@ -327,18 +254,207 @@ export class CrewmateRig {
                 : p < 0.9
                   ? 1
                   : (1 - p) / 0.1;
-      const dir = faceSign;
-      this.mugG.position.set(dir * (16 - sip * 6) * s, (-16 - sip * 8) * s);
-      this.mugG.rotation = -dir * sip * 0.52;
-      this.mugG.scale.set(dir, 1);
+      this.mugG.position.set(faceSign * (16 - sip * 6), -16 - sip * 8);
+      this.mugG.rotation = -faceSign * sip * 0.52;
+      this.mugG.scale.set(faceSign, 1);
     }
 
-    // Gift unwrap shaking box directly in front of player
-    if (opts.unwrapping) {
-      this.drawUnwrapGiftBox(opts.unwrapProgress, s);
+    // 11. Christmas gift unwrap shaking box
+    if (extras.unwrapping) {
+      this.drawUnwrapGiftBox(extras.unwrapProgress);
     }
 
-    this.root.alpha = opts.isOffline ? 0.52 : 1;
+    this.root.alpha = extras.isOffline ? 0.52 : 1;
+  }
+
+  private updateLegs(
+    pose: CrewmateRigPose,
+    isFacingAway: boolean,
+    dancing: boolean,
+    timeSec: number
+  ): void {
+    const isSeated = pose.legMode === 'seated';
+    const showLegs = !(isSeated && isFacingAway);
+    this.leftLegG.visible = showLegs;
+    this.rightLegG.visible = showLegs;
+    if (!showLegs) return;
+
+    const legGeoKey = `${this.lastColorKey}:${isSeated ? 'seated' : 'standing'}`;
+    if (legGeoKey !== this.lastLegGeoKey) {
+      this.lastLegGeoKey = legGeoKey;
+      this.leftLegG.clear();
+      this.rightLegG.clear();
+      if (isSeated) {
+        this.drawSeatedKneeGeo(this.leftLegG);
+        this.drawSeatedKneeGeo(this.rightLegG);
+      } else {
+        this.drawStandingLegGeo(this.leftLegG);
+        this.drawStandingLegGeo(this.rightLegG);
+      }
+    }
+
+    if (isSeated) {
+      const tapL = Math.sin(pose.idleTime * 3.4) * 0.9;
+      const tapR = Math.sin(pose.idleTime * 3.4 + 1.2) * 0.9;
+      const shiftX = pose.lookX * 3.6;
+      const shiftY = pose.lookY * 2.2 - 3.5;
+
+      this.leftLegG.position.set(-6.5 + shiftX, shiftY + tapL);
+      this.leftLegG.rotation = 0;
+      this.rightLegG.position.set(6.5 + shiftX, shiftY + tapR);
+      this.rightLegG.rotation = 0;
+      return;
+    }
+
+    const isWalking = pose.legMode === 'walking';
+    const phase = dancing && !isWalking ? timeSec * 9.5 * 0.5 : pose.walkCycle;
+    const active = isWalking || dancing;
+    const liftL = active ? Math.max(0, Math.sin(phase)) * (isWalking ? 5.0 : 3.2) : 0;
+    const liftR = active ? Math.max(0, Math.sin(phase + Math.PI)) * (isWalking ? 5.0 : 3.2) : 0;
+    const rotL = active ? Math.sin(phase) * (isWalking ? 0.28 : 0.16) : 0;
+    const rotR = active ? Math.sin(phase + Math.PI) * (isWalking ? 0.28 : 0.16) : 0;
+
+    this.leftLegG.position.set(-6.5, -10.5 - liftL);
+    this.leftLegG.rotation = rotL;
+    this.rightLegG.position.set(6.5, -10.5 - liftR);
+    this.rightLegG.rotation = rotR;
+  }
+
+  private drawSeatedKneeGeo(g: Graphics): void {
+    g.ellipse(0, 0, 5.6, 4.0)
+      .fill({ color: this.bodyColor })
+      .stroke({ color: 0x1c1917, width: 1.8 });
+    g.ellipse(-1.2, -1.1, 2.2, 1.3).fill({ color: 0xffffff, alpha: 0.34 });
+  }
+
+  private drawStandingLegGeo(g: Graphics): void {
+    g.roundRect(-4.6, 0, 9.2, 11.5, 4.0)
+      .fill({ color: this.shadeColor })
+      .stroke({ color: 0x1c1917, width: 1.9 });
+  }
+
+  private updateVisorGlint(dt: number): void {
+    if (this.glintProgress >= 0) {
+      this.visorGlintG.clear();
+      this.glintProgress += dt * 2.8;
+      if (this.glintProgress >= 1) {
+        this.glintProgress = -1;
+        this.glintHasContent = false;
+        this.glintTimer = 3.2 + Math.random() * 4.5;
+      } else {
+        this.glintHasContent = true;
+        const gx = lerp(-9, 9, this.glintProgress);
+        const alpha = Math.sin(this.glintProgress * Math.PI) * 0.72;
+        this.visorGlintG
+          .moveTo(gx - 2, -4.5)
+          .lineTo(gx + 1.2, -4.5)
+          .lineTo(gx - 1.2, 4.5)
+          .lineTo(gx - 4.4, 4.5)
+          .closePath()
+          .fill({ color: 0xffffff, alpha });
+      }
+    } else {
+      if (this.glintHasContent) {
+        this.visorGlintG.clear();
+        this.glintHasContent = false;
+      }
+      this.glintTimer -= dt;
+      if (this.glintTimer <= 0) {
+        this.glintProgress = 0;
+      }
+    }
+  }
+
+  private redrawSuit(): void {
+    this.shadowG.clear();
+    this.shadowG.ellipse(0, 0, 15.5, 6.2).fill({ color: 0x1c1917, alpha: 1 });
+
+    this.sideBackpackG.clear();
+    this.sideBackpackG
+      .roundRect(-4.2, -9, 8.4, 18.5, 4)
+      .fill({ color: this.shadeColor })
+      .stroke({ color: 0x1c1917, width: 1.8 });
+
+    this.backFacingPackG.clear();
+    this.backFacingPackG
+      .roundRect(-10.5, -8.5, 21, 17, 5)
+      .fill({ color: this.shadeColor })
+      .stroke({ color: 0x1c1917, width: 1.8 });
+    this.backFacingPackG
+      .roundRect(-6.5, -5.5, 13, 2.2, 1.1)
+      .fill({ color: 0xffffff, alpha: 0.25 });
+
+    this.torsoG.clear();
+    this.torsoG
+      .roundRect(-14.5, -37.5, 29, 32, 13.5)
+      .fill({ color: this.bodyColor })
+      .stroke({ color: 0x1c1917, width: 2.2 });
+    this.torsoG
+      .roundRect(-12.8, -14.8, 25.6, 8.2, 6)
+      .fill({ color: this.shadeColor, alpha: 0.45 });
+    this.torsoG.ellipse(-6.5, -31.5, 4.2, 2.0).fill({ color: 0xffffff, alpha: 0.26 });
+
+    this.visorG.clear();
+    this.visorG
+      .roundRect(-10.5, -5.8, 21, 11.6, 5.8)
+      .fill({ color: 0x38bdf8 })
+      .stroke({ color: 0x1c1917, width: 1.9 });
+    this.visorG
+      .roundRect(-8.8, 0.2, 17.6, 4.4, 3.2)
+      .fill({ color: 0x0284c7, alpha: 0.52 });
+    this.visorG
+      .roundRect(-7.2, -4.0, 9.2, 3.0, 1.5)
+      .fill({ color: 0xe0f2fe, alpha: 0.92 });
+
+    this.lapCreaseG.clear();
+    this.lapCreaseG
+      .moveTo(-10, -9)
+      .quadraticCurveTo(0, -6.2, 10, -9)
+      .stroke({ color: 0x1c1917, width: 1.6, alpha: 0.28, cap: 'round' });
+
+    // Dead half-body + sticking white bone
+    this.deadG.clear();
+    this.deadG
+      .moveTo(-16, -2)
+      .lineTo(-16, -14)
+      .bezierCurveTo(-16, -19, 16, -19, 16, -14)
+      .lineTo(16, -2)
+      .bezierCurveTo(16, 2, 4, 2, 3, -2)
+      .lineTo(-3, -2)
+      .bezierCurveTo(-4, 2, -16, 2, -16, -2)
+      .closePath()
+      .fill(this.bodyColor)
+      .stroke({ color: 0x1c1917, width: 2, join: 'round' });
+    this.deadG
+      .ellipse(0, -14.5, 13.5, 5)
+      .fill(0x7f1d1d)
+      .stroke({ color: 0x1c1917, width: 1.8 });
+    this.deadG
+      .roundRect(-2.8, -28, 5.6, 14.5, 2.4)
+      .fill(0xffffff)
+      .stroke({ color: 0x1c1917, width: 1.8 });
+    this.deadG
+      .circle(-3, -28.5, 3.3)
+      .fill(0xffffff)
+      .stroke({ color: 0x1c1917, width: 1.7 });
+    this.deadG
+      .circle(3, -28.5, 3.3)
+      .fill(0xffffff)
+      .stroke({ color: 0x1c1917, width: 1.7 });
+    this.deadG.rect(-2.4, -29.2, 4.8, 4).fill(0xffffff);
+
+    // Ceramic coffee mug
+    this.mugG.clear();
+    this.mugG
+      .roundRect(-6.5, -6, 13, 12, 2.5)
+      .fill(0xfffbeb)
+      .stroke({ color: 0x57534e, width: 1.5 });
+    this.mugG.rect(-4.5, -4.5, 9, 2.5).fill(0x78350f);
+    this.mugG
+      .moveTo(6.5, -3.5)
+      .bezierCurveTo(10.5, -3.5, 10.5, 3.5, 6.5, 3.5)
+      .stroke({ color: 0xfffbeb, width: 2.2 });
+    this.mugG.visible = false;
   }
 
   private drawAura(
@@ -347,7 +463,15 @@ export class CrewmateRig {
     isGlowing: boolean,
     giftEffect: GiftEffect | null
   ): void {
-    const g = this.aura;
+    if (!isGlowing && !giftEffect) {
+      if (this.auraHasContent) {
+        this.auraG.clear();
+        this.auraHasContent = false;
+      }
+      return;
+    }
+    this.auraHasContent = true;
+    const g = this.auraG;
     g.clear();
 
     if (isGlowing) {
@@ -409,34 +533,30 @@ export class CrewmateRig {
     }
   }
 
-  private drawUnwrapGiftBox(progress: number, s: number): void {
+  private drawUnwrapGiftBox(progress: number): void {
     const g = this.giftBoxG;
     g.clear();
-    const shake = progress < 0.7 ? Math.sin(progress * 42) * 3.5 * s : 0;
+    const shake = progress < 0.7 ? Math.sin(progress * 42) * 3.5 : 0;
     const lidPop = progress >= 0.62 ? Math.min(1, (progress - 0.62) / 0.38) : 0;
     const bx = shake;
-    const by = -14 * s;
+    const by = -14;
 
-    // Gift base
-    g.roundRect(bx - 12 * s, by - 9 * s, 24 * s, 18 * s, 3 * s)
+    g.roundRect(bx - 12, by - 9, 24, 18, 3)
       .fill(0xdc2626)
-      .stroke({ color: 0x7f1d1d, width: 1.6 * s });
-    // Vertical gold ribbon
-    g.rect(bx - 2.5 * s, by - 9 * s, 5 * s, 18 * s).fill(0xfacc15);
+      .stroke({ color: 0x7f1d1d, width: 1.6 });
+    g.rect(bx - 2.5, by - 9, 5, 18).fill(0xfacc15);
 
-    // Popping lid
-    const lidY = by - 12 * s - lidPop * 18 * s;
-    const lidX = bx + lidPop * 5 * s;
-    g.roundRect(lidX - 13.5 * s, lidY - 3 * s, 27 * s, 6 * s, 2.5 * s)
+    const lidY = by - 12 - lidPop * 18;
+    const lidX = bx + lidPop * 5;
+    g.roundRect(lidX - 13.5, lidY - 3, 27, 6, 2.5)
       .fill(0xef4444)
-      .stroke({ color: 0x7f1d1d, width: 1.5 * s });
-    g.rect(lidX - 2.5 * s, lidY - 3 * s, 5 * s, 6 * s).fill(0xfacc15);
-    // Ribbon bow
-    g.circle(lidX - 3.5 * s, lidY - 5 * s, 3 * s)
+      .stroke({ color: 0x7f1d1d, width: 1.5 });
+    g.rect(lidX - 2.5, lidY - 3, 5, 6).fill(0xfacc15);
+    g.circle(lidX - 3.5, lidY - 5, 3)
       .fill(0xfde047)
-      .stroke({ color: 0xb45309, width: 1.1 * s });
-    g.circle(lidX + 3.5 * s, lidY - 5 * s, 3 * s)
+      .stroke({ color: 0xb45309, width: 1.1 });
+    g.circle(lidX + 3.5, lidY - 5, 3)
       .fill(0xfde047)
-      .stroke({ color: 0xb45309, width: 1.1 * s });
+      .stroke({ color: 0xb45309, width: 1.1 });
   }
 }

@@ -45,6 +45,8 @@ export interface PixiPlayerSnapshot {
   activeProp: RoomPropId | null;
   isOffline: boolean;
   seatId: number | null;
+  /** Target chair ID immediately when player clicks a chair (not gated by arrived) */
+  targetSeatId: number | null;
 }
 
 export interface PixiKickSnapshot {

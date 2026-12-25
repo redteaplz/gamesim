@@ -139,6 +139,126 @@ export function distance2D(
   return Math.hypot(bx - ax, by - ay);
 }
 
+const TABLE_CENTER_X = 50;
+const TABLE_CENTER_Y = 54.5;
+
+/**
+ * Computes unit look direction from a chair toward the central table in pixel space.
+ */
+export function getChairLookDir(
+  chair: ChairDef,
+  stageW: number,
+  stageH: number
+): { x: number; y: number } {
+  const dx = (TABLE_CENTER_X - chair.x) * (stageW / 100);
+  const dy = (TABLE_CENTER_Y - chair.y) * (stageH / 100);
+  const len = Math.hypot(dx, dy) || 1;
+  return { x: dx / len, y: dy / len };
+}
+
+/**
+ * Computes the chair rotation angle (radians) so its backrest faces away from the table.
+ */
+export function getChairRotationRad(
+  chair: ChairDef,
+  stageW: number,
+  stageH: number
+): number {
+  return (
+    Math.atan2(
+      (TABLE_CENTER_Y - chair.y) * stageH,
+      (TABLE_CENTER_X - chair.x) * stageW
+    ) -
+    Math.PI / 2
+  );
+}
+
+/**
+ * Builds a smooth waypoint path in percentage coordinates that arcs around the central
+ * elliptical table instead of walking straight through it.
+ */
+export function buildWalkWaypoints(
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number
+): Array<{ x: number; y: number }> {
+  const steps = 12;
+  let crossesTable = false;
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const px = fromX + (toX - fromX) * t;
+    const py = fromY + (toY - fromY) * t;
+    if (isInsideTable(px, py)) {
+      crossesTable = true;
+      break;
+    }
+  }
+
+  if (!crossesTable) {
+    return [{ x: toX, y: toY }];
+  }
+
+  const aStart = Math.atan2((fromY - 55) / 29, (fromX - 50) / 31.5);
+  const aEnd = Math.atan2((toY - 55) / 29, (toX - 50) / 31.5);
+  let delta = aEnd - aStart;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+
+  const arcSteps = Math.max(3, Math.ceil(Math.abs(delta) / 0.55));
+  const rx = 34.5;
+  const ry = 31.2;
+  const waypoints: Array<{ x: number; y: number }> = [];
+
+  for (let i = 1; i < arcSteps; i++) {
+    const t = i / arcSteps;
+    const a = aStart + delta * t;
+    waypoints.push({
+      x: Math.max(7, Math.min(93, 50 + Math.cos(a) * rx)),
+      y: Math.max(22, Math.min(91, 55 + Math.sin(a) * ry)),
+    });
+  }
+  waypoints.push({ x: toX, y: toY });
+  return waypoints;
+}
+
+/**
+ * Returns the approach stand-off point right outside a chair before hopping in.
+ */
+export function getChairApproachPoint(chair: ChairDef): { x: number; y: number } {
+  const dx = chair.x - TABLE_CENTER_X;
+  const dy = chair.y - TABLE_CENTER_Y;
+  const len = Math.hypot(dx, dy) || 1;
+  return {
+    x: Math.max(7, Math.min(93, chair.x + (dx / len) * 4.8)),
+    y: Math.max(22, Math.min(91, chair.y + (dy / len) * 4.6)),
+  };
+}
+
+/**
+ * Picks a natural approach point right next to a chair on the player's incoming side
+ * (clamped outside the table), avoiding detours behind the chair.
+ */
+export function getNearestChairApproach(
+  fromX: number,
+  fromY: number,
+  chair: ChairDef
+): { x: number; y: number } {
+  const dx = fromX - chair.x;
+  const dy = fromY - chair.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 0.5) {
+    return getChairApproachPoint(chair);
+  }
+  const standDist = 5.4;
+  const candidateX = Math.max(7, Math.min(93, chair.x + (dx / len) * standDist));
+  const candidateY = Math.max(22, Math.min(91, chair.y + (dy / len) * standDist));
+  if (!isInsideTable(candidateX, candidateY)) {
+    return { x: candidateX, y: candidateY };
+  }
+  return getChairApproachPoint(chair);
+}
+
 /**
  * Deterministic chair assignment so EVERY client sees the exact same seating order:
  * 1. Players sorted deterministically by (joinedAt, id) claim their synced `pos.c` if valid & free.
