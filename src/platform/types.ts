@@ -13,7 +13,8 @@ export type FortuneEffect =
   | 'fortune_love'
   | 'fortune_lucky'
   | 'fortune_chill'
-  | 'fortune_bad';
+  | 'fortune_bad'
+  | 'fortune_great_bad';
 
 export interface NyBuffState {
   kind: 'good' | 'bad';
@@ -102,6 +103,23 @@ export interface PlayerChatMessage {
   t: number; // timestamp
 }
 
+export type SoupEffectId =
+  | 'chest_lobster'
+  | 'wobble'
+  | 'giant'
+  | 'glow'
+  | 'death_chance'
+  | 'tentacles'
+  | 'bounce'
+  | 'cat_form';
+
+export interface SoupBuffState {
+  effects: SoupEffectId[];
+  until: number; // ms epoch
+  dead?: boolean;
+  t: number; // timestamp
+}
+
 export interface PlayerState extends PlayerProfile {
   score: number;
   online: boolean;
@@ -119,6 +137,7 @@ export interface PlayerState extends PlayerProfile {
   nyBuff?: NyBuffState | null;
   nyOutfits?: string[];
   nyOutfit?: string | null;
+  soupBuff?: SoupBuffState | null;
 }
 
 export interface RoomMeta {

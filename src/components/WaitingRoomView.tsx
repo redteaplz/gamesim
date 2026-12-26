@@ -78,8 +78,9 @@ import {
 import { CrewmateBody } from './CrewmateAvatar';
 import { LobbyRoomStage } from './LobbyRoomStage';
 import {
-  FORTUNE_COST_PTS,
+  FORTUNE_COOLDOWN_MS,
   NEWYEAR_HOTPOT_INGREDIENTS,
+  pickRandomBlessing,
   pickRandomFortune,
 } from './NewYearDecor';
 import type {
@@ -1735,6 +1736,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [wishWallOpen, setWishWallOpen] = useState(false);
   const [wishSubmitting, setWishSubmitting] = useState(false);
   const nyLastActionAtRef = useRef<number>(0);
+  const nyFortuneCdUntilRef = useRef<number>(0);
 
   const nyCountdownTargetAt = useMemo(() => {
     const raw = (room.meta.settings as { nyCountdownTargetAt?: unknown } | undefined)
@@ -1789,19 +1791,45 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     const basePos = me?.pos ?? { x: 50, y: 60 };
     if (action === 'fortune') {
-      const curPts = typeof me?.plazaPts === 'number' ? me.plazaPts : 0;
-      if (curPts < FORTUNE_COST_PTS) {
+      const now = adapter.getServerNow();
+      if (now < nyFortuneCdUntilRef.current) {
+        const remain = Math.max(1, Math.ceil((nyFortuneCdUntilRef.current - now) / 1000));
         sfx.wrong();
-        showWardrobeNotice(`積分不足！抽籤需要 ${FORTUNE_COST_PTS} 積分（目前 ${curPts}），快去丟食材煮火鍋吧～`);
+        showWardrobeNotice(`⏳ 抽籤冷卻中！請再等 ${remain} 秒`);
         return;
       }
+      nyFortuneCdUntilRef.current = now + FORTUNE_COOLDOWN_MS;
       const fortune = pickRandomFortune();
-      const now = adapter.getServerNow();
+      if (fortune.buffKind === 'death') {
+        sfx.amongUsDeath();
+        handleUpdatePlazaPlayer({
+          soupBuff: {
+            effects: [],
+            until: now + 5_000,
+            dead: true,
+            t: now,
+          },
+          pos: {
+            x: 80,
+            y: 76,
+            c: null,
+            pr: 'jukebox',
+            em: fortune.emote,
+            ef: fortune.id,
+            r: me?.pos?.r ?? 'plaza',
+            carry: me?.pos?.carry ?? null,
+            hp: me?.pos?.hp ?? null,
+            t: now,
+          },
+        });
+        showWardrobeNotice('💀 抽到大凶！當場陣亡，5 秒後復活！');
+        return;
+      }
       sfx.click();
-      handleUpdatePlazaPlayer(
-        {
+      if (fortune.buffKind === 'good') {
+        handleUpdatePlazaPlayer({
           nyBuff: {
-            kind: fortune.buffKind,
+            kind: 'good',
             label: fortune.buffLabel,
             until: now + fortune.buffDurationMs,
           },
@@ -1817,13 +1845,47 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             hp: me?.pos?.hp ?? null,
             t: now,
           },
-        },
-        { plazaPtsDelta: -FORTUNE_COST_PTS }
-      );
-      if (fortune.buffKind === 'bad') {
-        showWardrobeNotice(`💀 抽到壞籤！${Math.round(fortune.buffDurationMs / 1000)} 秒內釣魚空手、種菜無稀有！`);
+        });
+        showWardrobeNotice(`✨ 抽到大吉！${fortune.buffLabel}（60 秒，小福神護體）`);
+      } else if (fortune.buffKind === 'bad') {
+        handleUpdatePlazaPlayer({
+          nyBuff: {
+            kind: 'bad',
+            label: fortune.buffLabel,
+            until: now + fortune.buffDurationMs,
+          },
+          pos: {
+            x: 80,
+            y: 76,
+            c: null,
+            pr: 'jukebox',
+            em: fortune.emote,
+            ef: fortune.id,
+            r: me?.pos?.r ?? 'plaza',
+            carry: me?.pos?.carry ?? null,
+            hp: me?.pos?.hp ?? null,
+            t: now,
+          },
+        });
+        showWardrobeNotice('😈 抽到小凶！60 秒內釣魚釣不到東西，但菜園收穫有機會獲得松茸！');
       } else {
-        showWardrobeNotice(`✨ 抽到${fortune.name}！${Math.round(fortune.buffDurationMs / 1000)} 秒內釣魚／種菜稀有率大提升！`);
+        const blessing = pickRandomBlessing();
+        handleUpdatePlazaPlayer({
+          nyBuff: null,
+          pos: {
+            x: 80,
+            y: 76,
+            c: null,
+            pr: 'jukebox',
+            em: `🧧 小吉！${blessing}`,
+            ef: fortune.id,
+            r: me?.pos?.r ?? 'plaza',
+            carry: me?.pos?.carry ?? null,
+            hp: me?.pos?.hp ?? null,
+            t: now,
+          },
+        });
+        showWardrobeNotice(`🧧 抽到小吉！${blessing}`);
       }
       return;
     }

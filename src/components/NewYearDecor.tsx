@@ -4,8 +4,22 @@ import type { FortuneEffect } from '../platform/types';
 
 export const FORTUNE_DRAW_MS = 950;
 export const FORTUNE_EFFECT_MS = 5000;
-export const FORTUNE_COST_PTS = 20;
-export const GACHAPON_COST_PTS = 50;
+export const FORTUNE_COST_PTS = 0;
+export const FORTUNE_COOLDOWN_MS = 60_000;
+export const GACHAPON_COST_PTS = 10;
+
+export const LUCKY_BLESSINGS = [
+  '歐氣爆棚！',
+  '桃花滿滿！',
+  '財源廣進！',
+  '心想事成！',
+  '貴人相助！',
+  '平安喜樂！',
+];
+
+export function pickRandomBlessing(): string {
+  return LUCKY_BLESSINGS[Math.floor(Math.random() * LUCKY_BLESSINGS.length)];
+}
 
 export interface FortuneOutcomeDef {
   id: FortuneEffect;
@@ -14,7 +28,7 @@ export interface FortuneOutcomeDef {
   emote: string;
   bubbleHint: string;
   badgeClass: string;
-  buffKind: 'good' | 'bad';
+  buffKind: 'good' | 'bad' | 'death' | null;
   buffLabel: string;
   buffDurationMs: number;
 }
@@ -22,58 +36,47 @@ export interface FortuneOutcomeDef {
 export const NEWYEAR_FORTUNES: FortuneOutcomeDef[] = [
   {
     id: 'fortune_daji',
-    name: '大吉・2027 暴富',
+    name: '大吉',
     weight: 0.2,
-    emote: '🧧 抽中大吉！釣魚種菜稀有率飆升💰',
-    bubbleHint: '好籤 Buff 60 秒：後院釣魚／種菜更容易出稀有食材！',
+    emote: '🧧 大吉！小福神降臨，幸運 Buff 60 秒可釣夢幻食材✨',
+    bubbleHint: '幸運 Buff 60 秒：釣魚／種菜更容易出夢幻食材（可釣超級鯉魚王）！',
     badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
     buffKind: 'good',
-    buffLabel: '大吉・稀有↑',
+    buffLabel: '大吉・幸運',
     buffDurationMs: 60_000,
   },
   {
-    id: 'fortune_love',
-    name: '上吉・桃花爆棚',
-    weight: 0.18,
-    emote: '🧧 上吉！好運連連釣魚種菜加倍💖',
-    bubbleHint: '好籤 Buff 55 秒：後院釣魚／種菜更容易出稀有食材！',
-    badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
-    buffKind: 'good',
-    buffLabel: '上吉・稀有↑',
-    buffDurationMs: 55_000,
-  },
-  {
     id: 'fortune_lucky',
-    name: '吉・歐氣滿滿',
-    weight: 0.2,
-    emote: '🧧 吉！歐氣加持去釣魚種菜吧✨',
-    bubbleHint: '好籤 Buff 50 秒：後院釣魚／種菜更容易出稀有食材！',
+    name: '小吉',
+    weight: 0.3,
+    emote: '🧧 小吉！歐氣爆棚！',
+    bubbleHint: '今日祝福籤，心情愉悅好運來～',
     badgeClass: 'bg-violet-100 text-violet-800 border-violet-200',
-    buffKind: 'good',
-    buffLabel: '吉・稀有↑',
-    buffDurationMs: 50_000,
-  },
-  {
-    id: 'fortune_chill',
-    name: '小吉・吃飽睡好',
-    weight: 0.14,
-    emote: '🧧 小吉！手氣小旺去釣魚種菜🍲',
-    bubbleHint: '好籤 Buff 45 秒：後院釣魚／種菜更容易出稀有食材！',
-    badgeClass: 'bg-orange-100 text-orange-800 border-orange-200',
-    buffKind: 'good',
-    buffLabel: '小吉・稀有↑',
-    buffDurationMs: 45_000,
+    buffKind: null,
+    buffLabel: '',
+    buffDurationMs: 0,
   },
   {
     id: 'fortune_bad',
-    name: '凶・水逆空手',
-    weight: 0.28,
-    emote: '💀 抽到凶籤…45 秒內釣魚空手、種菜無稀有！',
-    bubbleHint: '壞籤 Buff 45 秒：釣魚會空手，種菜不會出現稀有作物！',
+    name: '小凶',
+    weight: 0.2,
+    emote: '😈 小凶！小惡魔附身 60 秒：釣魚空手，但種菜有機會出松茸！',
+    bubbleHint: '水逆 Debuff 60 秒：釣魚釣不到東西，但菜園收穫有機會獲得松茸！',
     badgeClass: 'bg-stone-200 text-stone-800 border-stone-400',
     buffKind: 'bad',
-    buffLabel: '凶籤・水逆',
-    buffDurationMs: 45_000,
+    buffLabel: '小凶・水逆',
+    buffDurationMs: 60_000,
+  },
+  {
+    id: 'fortune_great_bad',
+    name: '大凶',
+    weight: 0.3,
+    emote: '💀 大凶！天雷劈頂當場陣亡…5 秒後復活！',
+    bubbleHint: '抽到大凶直接死亡，5 秒後復活！',
+    badgeClass: 'bg-rose-200 text-rose-900 border-rose-400',
+    buffKind: 'death',
+    buffLabel: '',
+    buffDurationMs: 5_000,
   },
 ];
 
@@ -134,7 +137,8 @@ export function isFortuneEffect(ef: unknown): ef is FortuneEffect {
     ef === 'fortune_love' ||
     ef === 'fortune_lucky' ||
     ef === 'fortune_chill' ||
-    ef === 'fortune_bad'
+    ef === 'fortune_bad' ||
+    ef === 'fortune_great_bad'
   );
 }
 

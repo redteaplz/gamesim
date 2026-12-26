@@ -6,6 +6,7 @@ import type {
   LobbyRoomMapId,
   PlayerPoseEffect,
   RoomPropId,
+  SoupEffectId,
 } from '../../platform/types';
 import type { ChairDef } from '../../platform/roomGeometry';
 
@@ -54,6 +55,12 @@ export interface PixiPlayerSnapshot {
   revealOutcome?: 'correct' | 'wrong' | 'penalty' | 'timeout' | null;
   /** Whether player has submitted an answer in the current question phase */
   hasAnswered?: boolean;
+  /** Active stacked dream hotpot soup effects */
+  soupEffects?: SoupEffectId[];
+  /** Whether player is transformed into a cat from King Crab soup */
+  isCatForm?: boolean;
+  /** Animated follower pet driven by active fortune buff/debuff */
+  petKind?: 'luck' | 'devil' | null;
 }
 
 export interface PixiKickSnapshot {

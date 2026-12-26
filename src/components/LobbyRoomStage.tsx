@@ -37,6 +37,7 @@ import type {
   PlayerPoseEffect,
   PlayerState,
   RoomPropId,
+  SoupEffectId,
 } from '../platform/types';
 import { formatScore, sfx } from '../platform/utils';
 import { RoomStageEngine } from '../stage/pixi/RoomStageEngine';
@@ -55,7 +56,7 @@ import {
   pickRandomGift,
 } from './ChristmasDecor';
 import {
-  FORTUNE_COST_PTS,
+  FORTUNE_COOLDOWN_MS,
   FORTUNE_DRAW_MS,
   FORTUNE_EFFECT_MS,
   formatCountdownParts,
@@ -64,6 +65,7 @@ import {
   NEWYEAR_2027_TAIWAN_MS,
   NewYearBannerEmblem,
   NewYearLanternGarland,
+  pickRandomBlessing,
   pickRandomFortune,
 } from './NewYearDecor';
 import {
@@ -71,9 +73,11 @@ import {
   type GachaponReward,
 } from './NewYearGachaponModal';
 import {
+  DREAM_INGREDIENT_COUNT,
   getIngredientById,
   getIngredientPoints,
   HotpotToastStack,
+  IngredientIcon,
   NewYearGardenOverlay,
   NewYearHotpotCenter,
   type HotpotIngredientDef,
@@ -301,13 +305,22 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   } | null>(null);
   const roomTransitionTimerRef = useRef<number | null>(null);
   const pendingHotpotDropTimerRef = useRef<number | null>(null);
+  const pendingCatTimerRef = useRef<number | null>(null);
   const [gardenWalkCancelTick, setGardenWalkCancelTick] = useState(0);
   const [hotpotSplashTick, setHotpotSplashTick] = useState(0);
   const seenHotpotIdsRef = useRef<Set<string>>(new Set());
   const initializedHotpotRef = useRef(false);
   const [gachaponOpen, setGachaponOpen] = useState(false);
+  const [fortuneCooldownUntil, setFortuneCooldownUntil] = useState(0);
   const [plazaNotice, setPlazaNotice] = useState<string | null>(null);
   const plazaNoticeTimerRef = useRef<number | null>(null);
+  const [mineBroadcast, setMineBroadcast] = useState<{
+    id: string;
+    playerName: string;
+    ingredientName: string;
+    ingredientEmoji: string;
+  } | null>(null);
+  const mineBroadcastTimerRef = useRef<number | null>(null);
 
   const showPlazaNotice = (msg: string) => {
     setPlazaNotice(msg);
@@ -324,6 +337,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     if (pendingHotpotDropTimerRef.current !== null) {
       window.clearTimeout(pendingHotpotDropTimerRef.current);
       pendingHotpotDropTimerRef.current = null;
+    }
+    if (pendingCatTimerRef.current !== null) {
+      window.clearTimeout(pendingCatTimerRef.current);
+      pendingCatTimerRef.current = null;
     }
   };
 
@@ -343,8 +360,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       if (pendingHotpotDropTimerRef.current !== null) {
         window.clearTimeout(pendingHotpotDropTimerRef.current);
       }
+      if (pendingCatTimerRef.current !== null) {
+        window.clearTimeout(pendingCatTimerRef.current);
+      }
       if (plazaNoticeTimerRef.current !== null) {
         window.clearTimeout(plazaNoticeTimerRef.current);
+      }
+      if (mineBroadcastTimerRef.current !== null) {
+        window.clearTimeout(mineBroadcastTimerRef.current);
       }
     };
   }, []);
@@ -404,11 +427,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     onFloorClick: (xPct: number, yPct: number) => void;
     onChairClick: (chair: ChairDef) => void;
     onPropClick: (prop: RoomPropDef) => void;
+    onCatClick: (catXPct: number, catYPct: number) => void;
     onPlayerClick: (playerId: string) => void;
   }>({
     onFloorClick: () => {},
     onChairClick: () => {},
     onPropClick: () => {},
+    onCatClick: () => {},
     onPlayerClick: () => {},
   });
 
@@ -422,6 +447,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       onFloorClick: (xPct, yPct) => handlersRef.current.onFloorClick(xPct, yPct),
       onChairClick: (chair) => handlersRef.current.onChairClick(chair),
       onPropClick: (prop) => handlersRef.current.onPropClick(prop),
+      onCatClick: (catXPct, catYPct) => handlersRef.current.onCatClick(catXPct, catYPct),
       onPlayerClick: (playerId) => handlersRef.current.onPlayerClick(playerId),
       onInitError: (msg) => setStageError(msg),
       onOverlayFrame: (transforms: Map<string, PlayerOverlayTransform>) => {
@@ -513,33 +539,81 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     [sortedPlayers]
   );
 
-  // Derive synced hotpot drops directly from room.feed/hotpot (persists across reloads & late joiners)
-  const { hotpotAllDrops, hotpotCounts, hotpotLogs, hotpotTotalCount } = useMemo(() => {
+  // Derive synced hotpot state from room.feed/hotpot:
+  // - Dropping a mine clears ALL collected dream ingredients strictly before it.
+  // - Common ingredients track total count and per-ingredient counts (never clutter the log feed).
+  const {
+    hotpotAllDrops,
+    collectedDreamIds,
+    commonCount,
+    commonCounts,
+    specialLogs,
+  } = useMemo(() => {
     const raw = hotpotFeed;
     const all: HotpotLogEntry[] = [];
-    const counts: Record<string, number> = {};
     if (raw && typeof raw === 'object') {
       for (const [id, item] of Object.entries(raw)) {
         if (!item || typeof item !== 'object') continue;
         const ingId = typeof item.text === 'string' ? item.text : '';
         const ingredient = getIngredientById(ingId);
         if (!ingredient) continue;
-        const at = typeof item.at === 'number' ? item.at : 0;
+        const at =
+          typeof item.at === 'number' ? item.at : Number.MAX_SAFE_INTEGER;
         const playerName = typeof item.name === 'string' ? item.name : '旅人';
-        counts[ingredient.id] = (counts[ingredient.id] || 0) + 1;
         all.push({ id, playerName, ingredient, at });
       }
       all.sort((a, b) => b.at - a.at);
     }
+    const special = all.filter((entry) => entry.ingredient.tier !== 'common');
+    const latestMine = special.find((entry) => entry.ingredient.tier === 'mine') ?? null;
+    const cutoffAt = latestMine?.at ?? -1;
+    let commons = 0;
+    const commonMap: Record<string, number> = {};
+    for (const entry of all) {
+      if (entry.ingredient.tier === 'common' && entry.at > cutoffAt) {
+        commons += 1;
+        commonMap[entry.ingredient.id] = (commonMap[entry.ingredient.id] ?? 0) + 1;
+      }
+    }
+    const dreamSet = new Set<string>();
+    const keptSpecial: HotpotLogEntry[] = [];
+    // Walk oldest-to-newest so only the FIRST drop of a dream ingredient after a mine reset counts in specialLogs
+    for (let i = special.length - 1; i >= 0; i--) {
+      const entry = special[i];
+      if (entry.ingredient.tier === 'mine') {
+        keptSpecial.push(entry);
+      } else if (entry.at > cutoffAt) {
+        if (!dreamSet.has(entry.ingredient.id)) {
+          dreamSet.add(entry.ingredient.id);
+          keptSpecial.push(entry);
+        }
+      } else {
+        // Historical dream drops before the latest mine reset remain visible in history
+        keptSpecial.push(entry);
+      }
+    }
+    keptSpecial.reverse();
     return {
       hotpotAllDrops: all,
-      hotpotCounts: counts,
-      hotpotLogs: all.slice(0, 20),
-      hotpotTotalCount: all.length,
+      collectedDreamIds: Array.from(dreamSet),
+      commonCount: commons,
+      commonCounts: commonMap,
+      specialLogs: keptSpecial.slice(0, 20),
     };
   }, [hotpotFeed]);
 
-  // Trigger splash/SFX/firework ONLY for drops arriving after initial room join
+  const [hotpotToasts, setHotpotToasts] = useState<HotpotLogEntry[]>([]);
+  const toastTimersRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const t of timers.values()) window.clearTimeout(t);
+      timers.clear();
+    };
+  }, []);
+
+  // Trigger splash/toast/SFX/mine-broadcast/fireworks ONLY for drops arriving after initial room join
   useEffect(() => {
     if (!openPlaza) return;
     if (!initializedHotpotRef.current) {
@@ -559,14 +633,54 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     if (newEntries.length === 0) return;
 
     setHotpotSplashTick((n) => n + 1);
-    const hasRare = newEntries.some((entry) => entry.ingredient.rare);
-    if (hasRare) {
-      sfx.firework();
-      engineRef.current?.emitFireworkAt(50, 34);
+
+    // Show transient toast notifications that auto-dismiss after 4 seconds
+    setHotpotToasts((prev) => [...newEntries, ...prev].slice(0, 3));
+    for (const entry of newEntries) {
+      const timer = window.setTimeout(() => {
+        toastTimersRef.current.delete(entry.id);
+        setHotpotToasts((prev) => prev.filter((item) => item.id !== entry.id));
+      }, 4000);
+      toastTimersRef.current.set(entry.id, timer);
+    }
+
+    const latestMine = newEntries.find((entry) => entry.ingredient.tier === 'mine');
+    if (latestMine) {
+      sfx.wrong();
+      setMineBroadcast({
+        id: latestMine.id,
+        playerName: latestMine.playerName,
+        ingredientName: latestMine.ingredient.name,
+        ingredientEmoji: latestMine.ingredient.emoji,
+      });
+      if (mineBroadcastTimerRef.current !== null) {
+        window.clearTimeout(mineBroadcastTimerRef.current);
+      }
+      mineBroadcastTimerRef.current = window.setTimeout(() => {
+        setMineBroadcast(null);
+        mineBroadcastTimerRef.current = null;
+      }, 4800);
+      return;
+    }
+
+    const hasNewUniqueDream = newEntries.some(
+      (entry) =>
+        entry.ingredient.tier === 'dream' &&
+        specialLogs.some((logged) => logged.id === entry.id)
+    );
+    if (hasNewUniqueDream) {
+      if (collectedDreamIds.length >= DREAM_INGREDIENT_COUNT) {
+        sfx.newyearFanfare();
+        engineRef.current?.emitFireworkShow();
+        showPlazaNotice('✨ 集齊全部 8 種夢幻食材！火鍋變身金色夢幻鍋！');
+      } else {
+        sfx.firework();
+        engineRef.current?.emitFireworkAt(50, 34);
+      }
     } else {
       sfx.hotpot();
     }
-  }, [openPlaza, hotpotAllDrops]);
+  }, [openPlaza, hotpotAllDrops, collectedDreamIds.length, specialLogs]);
 
   const playersInGarden = useMemo(
     () =>
@@ -1275,20 +1389,48 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         em = gift.emote;
         sfx.click();
       } else if (isNewYear) {
-        const currentPts = currentPlayer?.plazaPts ?? 0;
-        if (currentPts < FORTUNE_COST_PTS) {
+        const now = getNowRef.current();
+        if (now < fortuneCooldownUntil) {
+          const remain = Math.max(1, Math.ceil((fortuneCooldownUntil - now) / 1000));
           sfx.wrong();
-          showPlazaNotice(`積分不足！抽籤需要 ${FORTUNE_COST_PTS} 積分`);
+          showPlazaNotice(`⏳ 抽籤冷卻中！請再等 ${remain} 秒`);
           return;
         }
         const fortune = pickRandomFortune();
         const targetSpot = pickPropInteractSpot(prop, sortedPlayers, currentUserId);
-        const now = getNowRef.current();
+        setFortuneCooldownUntil(now + FORTUNE_COOLDOWN_MS);
         lastMoveSentAtRef.current = Date.now();
-        onUpdatePlazaPlayer?.(
-          {
+
+        if (fortune.buffKind === 'death') {
+          onUpdatePlazaPlayer?.({
+            soupBuff: {
+              effects: [],
+              until: now + 5_000,
+              dead: true,
+              t: now,
+            },
+            pos: {
+              x: targetSpot.x,
+              y: targetSpot.y,
+              c: null,
+              pr: prop.id,
+              em: fortune.emote,
+              ef: fortune.id,
+              r: currentPlayer?.pos?.r ?? 'plaza',
+              carry: currentPlayer?.pos?.carry ?? null,
+              hp: currentPlayer?.pos?.hp ?? null,
+              t: now,
+            },
+          });
+          sfx.amongUsDeath();
+          showPlazaNotice('💀 抽到大凶！當場陣亡，5 秒後復活！');
+          return;
+        }
+
+        if (fortune.buffKind === 'good') {
+          onUpdatePlazaPlayer?.({
             nyBuff: {
-              kind: fortune.buffKind,
+              kind: 'good',
               label: fortune.buffLabel,
               until: now + fortune.buffDurationMs,
             },
@@ -1304,14 +1446,48 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               hp: currentPlayer?.pos?.hp ?? null,
               t: now,
             },
-          },
-          { plazaPtsDelta: -FORTUNE_COST_PTS }
-        );
-        showPlazaNotice(
-          fortune.buffKind === 'bad'
-            ? `💀 抽到壞籤：${fortune.buffLabel}（釣魚空手／種菜無稀有）`
-            : `✨ 抽到好籤：${fortune.buffLabel}`
-        );
+          });
+          showPlazaNotice(`✨ 抽到大吉！${fortune.buffLabel}（60 秒，小福神護體）`);
+        } else if (fortune.buffKind === 'bad') {
+          onUpdatePlazaPlayer?.({
+            nyBuff: {
+              kind: 'bad',
+              label: fortune.buffLabel,
+              until: now + fortune.buffDurationMs,
+            },
+            pos: {
+              x: targetSpot.x,
+              y: targetSpot.y,
+              c: null,
+              pr: prop.id,
+              em: fortune.emote,
+              ef: fortune.id,
+              r: currentPlayer?.pos?.r ?? 'plaza',
+              carry: currentPlayer?.pos?.carry ?? null,
+              hp: currentPlayer?.pos?.hp ?? null,
+              t: now,
+            },
+          });
+          showPlazaNotice(`😈 抽到小凶！釣魚釣不到東西，但菜園收穫有機會出松茸（60 秒）`);
+        } else {
+          const blessing = pickRandomBlessing();
+          onUpdatePlazaPlayer?.({
+            nyBuff: null,
+            pos: {
+              x: targetSpot.x,
+              y: targetSpot.y,
+              c: null,
+              pr: prop.id,
+              em: `🧧 小吉！${blessing}`,
+              ef: fortune.id,
+              r: currentPlayer?.pos?.r ?? 'plaza',
+              carry: currentPlayer?.pos?.carry ?? null,
+              hp: currentPlayer?.pos?.hp ?? null,
+              t: now,
+            },
+          });
+          showPlazaNotice(`🧧 抽到小吉！${blessing}`);
+        }
         sfx.click();
         return;
       } else {
@@ -1444,20 +1620,44 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     roomTransitionTimerRef.current = window.setTimeout(beginDoorFade, walkWaitMs);
   };
 
-  const handleAcquireIngredient = (ingredient: HotpotIngredientDef) => {
+  const handleAcquireIngredient = (
+    ingredient: HotpotIngredientDef,
+    pos?: { x: number; y: number }
+  ) => {
     if (!openPlaza || !isWaiting || hostStarting || !onMovePose) return;
     cancelPendingPose();
     const now = getNowRef.current();
     lastMoveSentAtRef.current = Date.now();
     onMovePose({
-      x: currentPlayer?.pos?.x ?? 50,
-      y: currentPlayer?.pos?.y ?? 62,
+      x: pos?.x ?? currentPlayer?.pos?.x ?? 50,
+      y: pos?.y ?? currentPlayer?.pos?.y ?? 62,
       c: null,
       pr: null,
       em: null,
       ef: null,
       r: 'garden',
       carry: ingredient.id,
+      hp: currentPlayer?.pos?.hp ?? null,
+      t: now,
+    });
+  };
+
+  const handleDiscardIngredient = () => {
+    if (!openPlaza || !isWaiting || hostStarting || !myCarriedIngredient || !onMovePose) {
+      return;
+    }
+    cancelPendingPose();
+    const now = getNowRef.current();
+    lastMoveSentAtRef.current = Date.now();
+    onMovePose({
+      x: currentPlayer?.pos?.x ?? 83,
+      y: currentPlayer?.pos?.y ?? 65,
+      c: null,
+      pr: null,
+      em: null,
+      ef: null,
+      r: 'garden',
+      carry: null,
       hp: currentPlayer?.pos?.hp ?? null,
       t: now,
     });
@@ -1479,7 +1679,17 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
     const commitDrop = () => {
       const pts = getIngredientPoints(ingredient);
-      showPlazaNotice(`下鍋獲得 +${pts} 積分！`);
+      const alreadyInPot =
+        ingredient.tier === 'dream' && collectedDreamIds.includes(ingredient.id);
+      if (ingredient.tier === 'mine') {
+        showPlazaNotice(`💣 慘啦！你丟進了地雷 ${ingredient.emoji} ${ingredient.name}，鍋底全部清空！`);
+      } else if (alreadyInPot) {
+        showPlazaNotice(`🍲 火鍋裡已經有 ${ingredient.emoji} ${ingredient.name} 了，改為獲得 +${pts} 積分！`);
+      } else if (ingredient.tier === 'dream') {
+        showPlazaNotice(`🌟 投入夢幻食材 ${ingredient.emoji} ${ingredient.name}，獲得 +${pts} 積分！`);
+      } else {
+        showPlazaNotice(`🍲 下鍋 ${ingredient.emoji} ${ingredient.name}，獲得 +${pts} 積分！`);
+      }
       const now = getNowRef.current();
       lastMoveSentAtRef.current = Date.now();
       const potPose: PlayerLobbyPose = {
@@ -1530,12 +1740,217 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     }, waitMs);
   };
 
+  const handleCatClick = (catXPct: number, catYPct: number) => {
+    if (!openPlaza || !isWaiting || hostStarting || !onMovePose) return;
+    if (localRoom !== 'plaza') return;
+    cancelPendingPose();
+    cancelPendingHotpotDrop();
+    if (roomTransition?.phase === 'walking') {
+      cancelPendingRoomSwitch();
+    }
+
+    const curX = currentPlayer?.pos?.x ?? 50;
+    const curY = currentPlayer?.pos?.y ?? 62;
+    const side = curX <= catXPct ? -7 : 7;
+    const spotX = Math.max(10, Math.min(90, catXPct + side));
+    const spotY = Math.max(26, Math.min(88, catYPct + 2));
+    const dist = Math.hypot(spotX - curX, spotY - curY);
+    const carriedAtClick = myCarriedIngredient;
+
+    const performCatInteract = () => {
+      engineRef.current?.triggerCatInteract();
+      const now = getNowRef.current();
+
+      if (carriedAtClick?.id === 'magikarp') {
+        if (collectedDreamIds.includes('king_crab')) {
+          showPlazaNotice('🐱 火鍋裡已經有帝王蟹囉！不需要重複交換，這隻可以留著或丟垃圾桶');
+          return;
+        }
+        const kingCrab = getIngredientById('king_crab');
+        if (!kingCrab) return;
+        sfx.newyearFanfare();
+        lastMoveSentAtRef.current = Date.now();
+        onMovePose({
+          x: spotX,
+          y: spotY,
+          c: null,
+          pr: null,
+          em: '🐱 交換到帝王蟹！',
+          ef: null,
+          r: 'plaza',
+          carry: kingCrab.id,
+          hp: currentPlayer?.pos?.hp ?? null,
+          t: now,
+        });
+        showPlazaNotice(`🐱 貓咪收下超級鯉魚王，送了你夢幻食材 ${kingCrab.emoji} ${kingCrab.name}！`);
+        return;
+      }
+
+      if (carriedAtClick?.id === 'cat_food') {
+        const canGiftKombu = !collectedDreamIds.includes('kombu');
+        const giftKombu = canGiftKombu ? getIngredientById('kombu') : null;
+        if (giftKombu && Math.random() < 0.5) {
+          sfx.powerup();
+          lastMoveSentAtRef.current = Date.now();
+          onMovePose({
+            x: spotX,
+            y: spotY,
+            c: null,
+            pr: null,
+            em: '🐱 貓咪送了頂級昆布！',
+            ef: null,
+            r: 'plaza',
+            carry: giftKombu.id,
+            hp: currentPlayer?.pos?.hp ?? null,
+            t: now,
+          });
+          showPlazaNotice(
+            `🐱 貓咪吃掉貓飼料後超開心，叼了一塊夢幻食材 ${giftKombu.emoji} ${giftKombu.name} 給你！`
+          );
+          return;
+        }
+        sfx.powerup();
+        lastMoveSentAtRef.current = Date.now();
+        onMovePose({
+          x: spotX,
+          y: spotY,
+          c: null,
+          pr: null,
+          em: '🐱 貓咪開心地吃掉了罐頭！',
+          ef: null,
+          r: 'plaza',
+          carry: null,
+          hp: currentPlayer?.pos?.hp ?? null,
+          t: now,
+        });
+        showPlazaNotice(
+          canGiftKombu
+            ? '🐱 貓咪呼嚕呼嚕～開心地把貓飼料吃光光了！（再餵試試有機會拿到頂級昆布）'
+            : '🐱 貓咪呼嚕呼嚕～開心地把貓飼料吃光光了！（火鍋裡已經有頂級昆布囉）'
+        );
+        return;
+      }
+
+      if (carriedAtClick?.id === 'ise_lobster') {
+        if (!collectedDreamIds.includes('king_crab')) {
+          const kingCrab = getIngredientById('king_crab');
+          if (!kingCrab) return;
+          sfx.newyearFanfare();
+          lastMoveSentAtRef.current = Date.now();
+          onMovePose({
+            x: spotX,
+            y: spotY,
+            c: null,
+            pr: null,
+            em: '🐱 交換到帝王蟹！',
+            ef: null,
+            r: 'plaza',
+            carry: kingCrab.id,
+            hp: currentPlayer?.pos?.hp ?? null,
+            t: now,
+          });
+          showPlazaNotice(
+            `🐱 貓咪收下伊勢龍蝦，送了你夢幻食材 ${kingCrab.emoji} ${kingCrab.name}！`
+          );
+          return;
+        }
+        sfx.powerup();
+        lastMoveSentAtRef.current = Date.now();
+        onMovePose({
+          x: spotX,
+          y: spotY,
+          c: null,
+          pr: null,
+          em: '🐱 貓咪大口吃掉了伊勢龍蝦！',
+          ef: null,
+          r: 'plaza',
+          carry: null,
+          hp: currentPlayer?.pos?.hp ?? null,
+          t: now,
+        });
+        showPlazaNotice('🐱 貓咪超奢華！大口吃掉了伊勢龍蝦～（火鍋裡已經有帝王蟹囉）');
+        return;
+      }
+
+      if (carriedAtClick) {
+        showPlazaNotice('🐱 貓咪喵了一聲～牠只對「超級鯉魚王」、「伊勢龍蝦」或「貓飼料」有興趣！');
+        return;
+      }
+
+      showPlazaNotice('🐱 貓咪蹭了蹭你～餵「貓飼料」有機會拿到頂級昆布，給「伊勢龍蝦」或「超級鯉魚王」能換帝王蟹！');
+    };
+
+    if (dist < 9) {
+      performCatInteract();
+      return;
+    }
+
+    engineRef.current?.emitClickPing(spotX, spotY);
+    showPlazaNotice('🚶 走去找貓咪...');
+    const now = getNowRef.current();
+    lastMoveSentAtRef.current = Date.now();
+    onMovePose({
+      x: spotX,
+      y: spotY,
+      c: null,
+      pr: null,
+      em: null,
+      ef: null,
+      r: 'plaza',
+      carry: carriedAtClick?.id ?? null,
+      hp: currentPlayer?.pos?.hp ?? null,
+      t: now,
+    });
+
+    const waitMs = Math.min(2200, Math.max(300, Math.round((dist / 31) * 1000)));
+    pendingCatTimerRef.current = window.setTimeout(() => {
+      pendingCatTimerRef.current = null;
+      performCatInteract();
+    }, waitMs);
+  };
+
+  const handleDrinkSoup = () => {
+    if (!openPlaza || !isWaiting || hostStarting) return;
+    const now = getNowRef.current();
+    if (collectedDreamIds.length === 0) {
+      sfx.coffeeSip();
+      showPlazaNotice('🥣 喝了一口暖呼呼的湯～快去收集夢幻食材吧！');
+      return;
+    }
+    const effects: SoupEffectId[] = [];
+    for (const id of collectedDreamIds) {
+      const ing = getIngredientById(id);
+      if (ing?.effectId) effects.push(ing.effectId);
+    }
+    const dead = effects.includes('death_chance') && Math.random() < 0.45;
+    if (dead) {
+      sfx.amongUsDeath();
+      showPlazaNotice('🍄‍🟫 湯裡有松茸！不小心中毒倒地了 10 秒！');
+    } else {
+      sfx.newyearFanfare();
+      const labels = collectedDreamIds
+        .map((id) => getIngredientById(id)?.effectLabel)
+        .filter(Boolean)
+        .join('、');
+      showPlazaNotice(`🥣 喝下夢幻火鍋湯！獲得特效：${labels}（10s）`);
+    }
+    onUpdatePlazaPlayer?.({
+      soupBuff: {
+        effects,
+        until: now + 10_000,
+        dead,
+        t: now,
+      },
+    });
+  };
+
   // Keep PixiJS pointer handler refs fresh
   useEffect(() => {
     handlersRef.current = {
       onFloorClick: handleFloorMove,
       onChairClick: handleChairInteract,
       onPropClick: handlePropInteract,
+      onCatClick: handleCatClick,
       onPlayerClick: (playerId: string) => {
         if (!isWaiting || !isCurrentHost || playerId === currentUserId || hostStarting) return;
         const target = sortedPlayers.find((p) => p.id === playerId);
@@ -1563,6 +1978,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       let isGlowing = false;
       let isGiant = false;
       let isDead = false;
+      const soupBuffActive = Boolean(
+        player.soupBuff && player.soupBuff.until > clockNow
+      );
+      const activeSoupEffects: SoupEffectId[] = soupBuffActive
+        ? player.soupBuff!.effects
+        : [];
+      const soupDead = Boolean(soupBuffActive && player.soupBuff?.dead);
       let isDrinking = false;
       let isUnwrapping = false;
       let activeGiftEffect: GiftEffect | FortuneEffect | null = null;
@@ -1637,8 +2059,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           vis.effectUntil !== undefined &&
           clockNow >= vis.effectStartAt &&
           clockNow < vis.effectUntil;
-        isGiant = effectActive && vis.effectType === 'giant';
-        isDead = effectActive && vis.effectType === 'dead';
+        isGiant =
+          (effectActive && vis.effectType === 'giant') ||
+          activeSoupEffects.includes('giant');
+        isDead = (effectActive && vis.effectType === 'dead') || soupDead;
         activeGiftEffect =
           effectActive &&
           (isGiftEffect(vis.effectType) || isFortuneEffect(vis.effectType))
@@ -1661,10 +2085,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           clockNow >= vis.unwrapStartAt &&
           clockNow < vis.unwrapUntil;
         isGlowing =
-          vis.glowStartAt !== undefined &&
-          vis.glowUntil !== undefined &&
-          clockNow >= vis.glowStartAt &&
-          clockNow < vis.glowUntil &&
+          ((vis.glowStartAt !== undefined &&
+            vis.glowUntil !== undefined &&
+            clockNow >= vis.glowStartAt &&
+            clockNow < vis.glowUntil) ||
+            activeSoupEffects.includes('glow')) &&
           !isGiant &&
           !isDead &&
           !activeGiftEffect;
@@ -1853,6 +2278,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         revealOutcome,
         hasAnswered,
         outfitId: player.nyOutfit ?? null,
+        soupEffects: activeSoupEffects,
+        isCatForm: activeSoupEffects.includes('cat_form'),
+        petKind:
+          player.nyBuff && player.nyBuff.until > clockNow
+            ? player.nyBuff.kind === 'good'
+              ? 'luck'
+              : 'devil'
+            : null,
       };
 
       return { player, isHost, isMe, isOffline, compactBody, isGiant, statusChip, snap };
@@ -2110,6 +2543,58 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         : 'LIVE TABLE'}
                   </span>
                 </motion.div>
+              ) : openPlaza ? (
+                <motion.div
+                  key="wall-newyear-countdown"
+                  initial={{ opacity: 0, y: -6, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.9 }}
+                  transition={{ duration: 0.22, ease: 'easeOut' }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="pointer-events-auto flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl border-2 border-amber-300/75 bg-gradient-to-b from-[#1f102d]/95 via-[#2e1237]/95 to-[#180c24]/95 px-3 py-1 shadow-[0_0_20px_rgba(251,191,36,0.28)] backdrop-blur-xs sm:flex-row sm:gap-2.5 sm:px-4 sm:py-1.5"
+                >
+                  {nyCountdown.totalSec <= 0 ? (
+                    <span className="whitespace-nowrap text-xs font-black tracking-wide text-amber-200 drop-shadow sm:text-sm">
+                      🎆 2027 新年快樂！
+                    </span>
+                  ) : (
+                    <div className="flex flex-col items-center sm:flex-row sm:gap-2">
+                      <span className="whitespace-nowrap text-[9px] font-black tracking-[0.14em] text-amber-300/90 sm:text-[10px]">
+                        2027 台灣跨年倒數
+                      </span>
+                      <div className="flex items-center gap-1 font-mono text-xs font-black tabular-nums text-amber-100 sm:text-sm">
+                        {nyCountdown.days > 0 && (
+                          <span className="rounded-md border border-amber-300/35 bg-stone-950/75 px-1.5 py-0.5 text-amber-200">
+                            {nyCountdown.days}天
+                          </span>
+                        )}
+                        <span className="rounded-md border border-amber-300/35 bg-stone-950/75 px-1.5 py-0.5">
+                          {nyCountdown.hours}
+                        </span>
+                        <span className="text-amber-400">:</span>
+                        <span className="rounded-md border border-amber-300/35 bg-stone-950/75 px-1.5 py-0.5">
+                          {nyCountdown.minutes}
+                        </span>
+                        <span className="text-amber-400">:</span>
+                        <span className="rounded-md border border-rose-300/45 bg-rose-950/60 px-1.5 py-0.5 text-rose-100">
+                          {nyCountdown.seconds}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                  {isCurrentHost && onStartTrialCountdown && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        onStartTrialCountdown();
+                      }}
+                      className="cursor-pointer whitespace-nowrap rounded-full bg-gradient-to-r from-amber-400 to-rose-500 px-2 py-0.5 text-[9px] font-black text-stone-950 shadow-xs transition hover:brightness-110 active:scale-95 sm:text-[10px]"
+                    >
+                      試放 10s
+                    </button>
+                  )}
+                </motion.div>
               ) : (
                 <motion.div
                   key="wall-waiting-console"
@@ -2306,35 +2791,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           />
         </div>
 
-        {/* New Year 2027 Countdown Pill floating cleanly near top of open plaza */}
-        {openPlaza && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="pointer-events-auto absolute left-1/2 top-[19%] flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-300/60 bg-stone-950/75 px-3 py-1 text-amber-100 shadow-lg backdrop-blur-xs sm:gap-2 sm:px-4 sm:py-1.5"
-            style={{ zIndex: 28 }}
-          >
-            <span className="whitespace-nowrap text-[10px] font-black text-amber-300 sm:text-xs">
-              {nyCountdown.totalSec <= 0
-                ? '🎆 2027 新年快樂！'
-                : nyCountdown.days > 0
-                  ? `距 2027 台灣跨年 ${nyCountdown.days}天 ${nyCountdown.hours}:${nyCountdown.minutes}:${nyCountdown.seconds}`
-                  : `跨年倒數 ${nyCountdown.hours}:${nyCountdown.minutes}:${nyCountdown.seconds}`}
-            </span>
-            {isCurrentHost && onStartTrialCountdown && (
-              <button
-                type="button"
-                onClick={() => {
-                  sfx.click();
-                  onStartTrialCountdown();
-                }}
-                className="cursor-pointer whitespace-nowrap rounded-full bg-gradient-to-r from-amber-400 to-rose-500 px-2 py-0.5 text-[9px] font-black text-stone-950 shadow-xs transition hover:brightness-110 active:scale-95 sm:text-[10px]"
-              >
-                試放 10s
-              </button>
-            )}
-          </div>
-        )}
-
         {/* Happy New Year 2027 Celebration Banner on Countdown Zero */}
         <AnimatePresence>
           {showNyCelebrateBanner && (
@@ -2422,15 +2878,42 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           <>
             <NewYearHotpotCenter
               carriedIngredient={myCarriedIngredient}
-              totalCount={hotpotTotalCount}
-              counts={hotpotCounts}
-              logs={hotpotLogs}
+              collectedDreamIds={collectedDreamIds}
+              commonCount={commonCount}
+              commonCounts={commonCounts}
+              specialLogs={specialLogs}
               splashTick={hotpotSplashTick}
               onDrop={handleDropIngredient}
+              onDrinkSoup={handleDrinkSoup}
             />
-            <HotpotToastStack logs={hotpotLogs} />
+            <HotpotToastStack logs={hotpotToasts} />
           </>
         )}
+
+        {/* Full-Room Mine Broadcast Banner */}
+        <AnimatePresence>
+          {openPlaza && mineBroadcast && (
+            <motion.div
+              key={mineBroadcast.id}
+              initial={{ opacity: 0, scale: 0.85, y: -12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: -8 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+              className="pointer-events-none absolute inset-x-4 top-[30%] flex justify-center"
+              style={{ zIndex: 330 }}
+            >
+              <div className="rounded-2xl border-2 border-rose-200 bg-gradient-to-r from-rose-700 via-red-600 to-stone-900 px-5 py-2.5 text-center text-white shadow-[0_0_28px_rgba(244,63,94,0.8)]">
+                <div className="text-sm font-black tracking-wide sm:text-base">
+                  💣 地雷警報！鍋底全部清空！
+                </div>
+                <div className="mt-0.5 text-[11px] font-bold text-rose-100 sm:text-xs">
+                  {mineBroadcast.playerName} 投入了 {mineBroadcast.ingredientEmoji}{' '}
+                  {mineBroadcast.ingredientName}，所有已收集的夢幻食材已重置！
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* New Year Open Plaza: Backyard Garden & Fishing Overlay */}
         {openPlaza && localRoom === 'garden' && (
@@ -2442,7 +2925,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             gardenPlots={gardenPlots}
             getNow={getNow}
             onGardenPlotAction={onGardenPlotAction}
+            collectedDreamIds={collectedDreamIds}
             onAcquireIngredient={handleAcquireIngredient}
+            onDiscardIngredient={handleDiscardIngredient}
             onReturnToPlaza={() => handleSwitchRoom('plaza')}
             onWalkTo={(xPct, yPct) => {
               if (!isWaiting || hostStarting || isCurrentDead || !onMovePose) return;
@@ -2802,7 +3287,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       className="ml-0.5 inline-flex items-center rounded bg-amber-100/95 px-0.5 text-[10px] leading-none text-stone-900 ring-1 ring-amber-300/80"
                       title={`帶著 ${carried.name}`}
                     >
-                      {carried.emoji}
+                      <IngredientIcon id={carried.id} emoji={carried.emoji} />
                     </span>
                   );
                 })()}
@@ -2835,7 +3320,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         : 'drop-shadow-[0_2px_4px_rgba(0,0,0,0.45)]'
                     }`}
                   >
-                    {carried.emoji}
+                    <IngredientIcon
+                      id={carried.id}
+                      emoji={carried.emoji}
+                      className="inline-block h-6 w-6 sm:h-7 sm:w-7"
+                    />
                   </span>
                 </div>
               );
@@ -2975,10 +3464,18 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onTriggerNewYearAction?.('fortune')}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-yellow-300/45 bg-yellow-400/15 px-2.5 py-1.5 text-[11px] font-black text-yellow-100 transition hover:bg-yellow-400/30 active:scale-95"
+                disabled={clockNow < fortuneCooldownUntil}
+                onClick={() => {
+                  const now = getNowRef.current();
+                  if (now < fortuneCooldownUntil) return;
+                  setFortuneCooldownUntil(now + FORTUNE_COOLDOWN_MS);
+                  onTriggerNewYearAction?.('fortune');
+                }}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-yellow-300/45 bg-yellow-400/15 px-2.5 py-1.5 text-[11px] font-black text-yellow-100 transition hover:bg-yellow-400/30 active:scale-95 disabled:cursor-not-allowed disabled:opacity-55"
               >
-                🧧 抽籤 (-{FORTUNE_COST_PTS})
+                {clockNow < fortuneCooldownUntil
+                  ? `🧧 冷卻 ${Math.max(1, Math.ceil((fortuneCooldownUntil - clockNow) / 1000))}s`
+                  : '🧧 抽籤'}
               </button>
               <button
                 type="button"
@@ -3072,6 +3569,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         ownedOutfits={currentPlayer?.nyOutfits ?? []}
         equippedOutfit={currentPlayer?.nyOutfit ?? null}
         hasCarriedIngredient={Boolean(myCarriedIngredient)}
+        collectedDreamIds={collectedDreamIds}
         onPullResult={(reward: GachaponReward, costPts: number) => {
           const bonusPts = reward.kind === 'ingredient' ? (reward.bonusPts ?? 0) : 0;
           const ptsDelta = bonusPts - costPts;

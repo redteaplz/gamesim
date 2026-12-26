@@ -8,7 +8,8 @@ import {
   type NyRareOutfitDef,
 } from './NewYearDecor';
 import {
-  getGachaIngredients,
+  IngredientIcon,
+  pickGachaIngredient,
   type HotpotIngredientDef,
 } from './NewYearHotpot';
 
@@ -23,6 +24,7 @@ interface NewYearGachaponModalProps {
   ownedOutfits: string[];
   equippedOutfit: string | null;
   hasCarriedIngredient: boolean;
+  collectedDreamIds?: string[];
   onPullResult: (reward: GachaponReward, costPts: number) => void;
   onEquipOutfit: (outfitId: string | null) => void;
 }
@@ -34,10 +36,12 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
   ownedOutfits,
   equippedOutfit,
   hasCarriedIngredient,
+  collectedDreamIds = [],
   onPullResult,
   onEquipOutfit,
 }) => {
   const [rolling, setRolling] = useState(false);
+  const [pulledThisOpen, setPulledThisOpen] = useState(false);
   const [lastReward, setLastReward] = useState<GachaponReward | null>(null);
   const rollTimerRef = useRef<number | null>(null);
 
@@ -52,20 +56,23 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
     if (!open) {
       clearRollTimer();
       setRolling(false);
+      setPulledThisOpen(false);
     }
     return clearRollTimer;
   }, [open]);
 
   const canAfford = points >= GACHAPON_COST_PTS;
+  const pullBlocked = rolling || !canAfford || hasCarriedIngredient || pulledThisOpen;
 
   const handleClose = () => {
     clearRollTimer();
     setRolling(false);
+    setPulledThisOpen(false);
     onClose();
   };
 
   const handlePull = () => {
-    if (rolling || !canAfford) return;
+    if (pullBlocked) return;
     clearRollTimer();
     sfx.click();
     setRolling(true);
@@ -75,24 +82,28 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
       rollTimerRef.current = null;
       const ownedSet = new Set(ownedOutfits);
       const unownedOutfits = NY_RARE_OUTFITS.filter((o) => !ownedSet.has(o.id));
-      const gachaIngredients = getGachaIngredients();
 
       let reward: GachaponReward;
-      // 55% chance for rare outfit if any remain unowned; otherwise ultra-rare ingredient
-      if (unownedOutfits.length > 0 && Math.random() < 0.55) {
+      // 20% outfit (if unowned), 15% dream ingredient (if uncollected), 25% cat_food, 40% common ingredient (incl. pork)
+      const roll = Math.random();
+      if (roll < 0.2 && unownedOutfits.length > 0) {
         const picked =
           unownedOutfits[Math.floor(Math.random() * unownedOutfits.length)];
         reward = { kind: 'outfit', outfit: picked, isNew: true };
+      } else if (roll < 0.35) {
+        const picked = pickGachaIngredient(collectedDreamIds, 'dream');
+        reward = { kind: 'ingredient', ingredient: picked };
+      } else if (roll < 0.6) {
+        const picked = pickGachaIngredient(collectedDreamIds, 'mine');
+        reward = { kind: 'ingredient', ingredient: picked };
       } else {
-        const picked =
-          gachaIngredients[Math.floor(Math.random() * gachaIngredients.length)];
-        reward = hasCarriedIngredient
-          ? { kind: 'ingredient', ingredient: picked, bonusPts: 60 }
-          : { kind: 'ingredient', ingredient: picked };
+        const picked = pickGachaIngredient(collectedDreamIds, 'common');
+        reward = { kind: 'ingredient', ingredient: picked };
       }
 
       sfx.newyearFanfare();
       setLastReward(reward);
+      setPulledThisOpen(true);
       setRolling(false);
       onPullResult(reward, GACHAPON_COST_PTS);
     }, 820);
@@ -162,16 +173,28 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                       transition={{ type: 'spring', stiffness: 320, damping: 18 }}
                       className="flex flex-col items-center gap-1.5"
                     >
-                      <div className="inline-flex items-center gap-1 rounded-full bg-amber-400/90 px-2.5 py-0.5 text-[10px] font-black text-stone-950 shadow-xs">
+                      <div
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow-xs ${
+                          lastReward.kind === 'outfit'
+                            ? 'bg-amber-400/90 text-stone-950'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
                         <Sparkles className="h-3 w-3" />
                         {lastReward.kind === 'outfit'
                           ? '獲得稀有衣服！'
-                          : '獲得超稀有食材！'}
+                          : '獲得食材！'}
                       </div>
                       <div className="text-4xl leading-none drop-shadow">
-                        {lastReward.kind === 'outfit'
-                          ? lastReward.outfit.emoji
-                          : lastReward.ingredient.emoji}
+                        {lastReward.kind === 'outfit' ? (
+                          lastReward.outfit.emoji
+                        ) : (
+                          <IngredientIcon
+                            id={lastReward.ingredient.id}
+                            emoji={lastReward.ingredient.emoji}
+                            className="inline-block h-10 w-10"
+                          />
+                        )}
                       </div>
                       <div className="text-sm font-black text-stone-900">
                         {lastReward.kind === 'outfit'
@@ -179,13 +202,11 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                           : lastReward.ingredient.name}
                       </div>
                       <div className="text-[11px] font-bold text-stone-600">
-                        {lastReward.kind === 'outfit' ? (
-                          `${lastReward.outfit.desc}（已收入角色衣櫥）`
-                        ) : lastReward.bonusPts ? (
-                          `手上已有食材，已折抵 +${lastReward.bonusPts} 積分！`
-                        ) : (
-                          `已拿到手上！回中央下鍋可獲 +${lastReward.ingredient.points ?? 120} 積分`
-                        )}
+                        {lastReward.kind === 'outfit'
+                          ? `${lastReward.outfit.desc}（已收入角色衣櫥）`
+                          : lastReward.bonusPts
+                            ? `手上已有食材，已折抵 +${lastReward.bonusPts} 積分！`
+                            : '已拿到手上！回中央下鍋試試看～'}
                       </div>
                       {lastReward.kind === 'outfit' && (
                         <button
@@ -210,11 +231,10 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                     <div className="flex flex-col items-center gap-1 text-stone-600">
                       <div className="text-5xl">🎰</div>
                       <p className="text-xs font-extrabold">
-                        有機會抽中 <span className="text-rose-600">稀有衣服</span> 或{' '}
-                        <span className="text-amber-700">超稀有火鍋食材</span>！
+                        投幣轉一轉，看看會掉出什麼神秘驚喜！
                       </p>
                       <p className="text-[10px] font-semibold text-stone-500">
-                        已獲得的稀有衣服可至「衣櫥換裝」隨時穿戴
+                        內容完全保密，全憑今天的手氣～
                       </p>
                     </div>
                   )}
@@ -223,58 +243,26 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                 {/* Pull Button */}
                 <button
                   type="button"
-                  disabled={rolling || !canAfford}
+                  disabled={pullBlocked}
                   onClick={handlePull}
                   className={`w-full rounded-2xl py-3 text-sm font-black shadow-md transition active:scale-[0.98] ${
                     rolling
                       ? 'cursor-wait bg-amber-400 text-stone-950'
-                      : canAfford
+                      : !pullBlocked
                         ? 'cursor-pointer bg-gradient-to-r from-rose-500 via-red-500 to-amber-500 text-white hover:brightness-110'
                         : 'cursor-not-allowed bg-stone-200 text-stone-500'
                   }`}
                 >
                   {rolling
                     ? '轉蛋滾動中...'
-                    : canAfford
-                      ? `轉一次（消耗 ${GACHAPON_COST_PTS} 積分）`
-                      : `積分不足（需 ${GACHAPON_COST_PTS} 積分）`}
+                    : pulledThisOpen
+                      ? '本次已抽完（請關閉後再來）'
+                      : hasCarriedIngredient
+                        ? '手上已有食材（請先下鍋或丟棄）'
+                        : canAfford
+                          ? `轉一次（消耗 ${GACHAPON_COST_PTS} 積分）`
+                          : `積分不足（需 ${GACHAPON_COST_PTS} 積分）`}
                 </button>
-
-                {/* Prize Pool Preview */}
-                <div className="w-full rounded-2xl border border-stone-100 bg-stone-50 p-3 text-left">
-                  <div className="mb-1.5 flex items-center justify-between text-[10px] font-black text-stone-500">
-                    <span>轉蛋內容預覽</span>
-                    <span className="text-rose-600">
-                      稀有衣服 {ownedOutfits.length}/{NY_RARE_OUTFITS.length}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {getGachaIngredients().map((ing) => (
-                      <span
-                        key={ing.id}
-                        className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900"
-                      >
-                        {ing.emoji} {ing.name}
-                      </span>
-                    ))}
-                    {NY_RARE_OUTFITS.map((o) => {
-                      const owned = ownedOutfits.includes(o.id);
-                      return (
-                        <span
-                          key={o.id}
-                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                            owned
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                              : 'border-rose-200 bg-rose-50 text-rose-800'
-                          }`}
-                        >
-                          {o.emoji} {o.name}
-                          {owned && <Check className="h-2.5 w-2.5" />}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
               </div>
             </div>
           </motion.div>

@@ -5,6 +5,7 @@ import type { GardenPlotVisual, GardenVisualState } from './types';
 export const GARDEN_LAYOUT = {
   pond: { cx: 0.24, cy: 0.58, rxPct: 0.148, ryPct: 0.19 },
   bed: { cx: 0.59, cy: 0.62, wPct: 0.275, hPct: 0.295 },
+  trash: { cx: 0.87, cy: 0.61 },
 } as const;
 
 /**
@@ -302,6 +303,50 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
     .stroke({ color: 0x6b4f2a, width: 1.4 });
   g.rect(sackX - 5, sackY - 7, 10, 3).fill(0x9a6b3e);
   g.circle(sackX, sackY + 2, 3.2).fill(0x4ade80);
+
+  // --- 5b. Garden Trash Can (right side, for discarding unwanted ingredients) ---
+  const trX = w * GARDEN_LAYOUT.trash.cx;
+  const trY = h * GARDEN_LAYOUT.trash.cy;
+  // Stone pad under trash can
+  g.ellipse(trX, trY + 21, 26, 9).fill({ color: 0x102518, alpha: 0.5 });
+  g.ellipse(trX, trY + 19, 23, 7.5)
+    .fill(0x9ca3af)
+    .stroke({ color: 0x4b5563, width: 1.4 });
+  // Can tapered metal body
+  g.poly([
+    trX - 15, trY - 12,
+    trX + 15, trY - 12,
+    trX + 12, trY + 18,
+    trX - 12, trY + 18,
+  ])
+    .fill(0x64748b)
+    .stroke({ color: 0x1e293b, width: 2 });
+  // Subtle left metallic sheen
+  g.poly([
+    trX - 12, trY - 10,
+    trX - 6, trY - 10,
+    trX - 5, trY + 16,
+    trX - 9.5, trY + 16,
+  ]).fill({ color: 0xe2e8f0, alpha: 0.3 });
+  // Vertical ribs
+  for (const rx of [-5, 0, 5]) {
+    g.moveTo(trX + rx, trY - 7)
+      .lineTo(trX + rx * 0.85, trY + 14)
+      .stroke({ color: 0x334155, width: 1.5, cap: 'round' });
+  }
+  // Rim collar
+  g.roundRect(trX - 17, trY - 15, 34, 5, 2.5)
+    .fill(0x94a3b8)
+    .stroke({ color: 0x1e293b, width: 1.8 });
+  // Domed lid + handle
+  g.roundRect(trX - 16, trY - 22, 32, 8, 4)
+    .fill(0x475569)
+    .stroke({ color: 0x1e293b, width: 1.8 });
+  g.roundRect(trX - 5.5, trY - 26, 11, 4.5, 2)
+    .fill(0xcbd5e1)
+    .stroke({ color: 0x1e293b, width: 1.4 });
+  // Top highlight on lid
+  g.roundRect(trX - 11, trY - 20.5, 16, 2.2, 1.1).fill({ color: 0xf1f5f9, alpha: 0.4 });
 
   // --- 6. Scattered Wildflower Clusters & Grass Blades ---
   const tufts: Array<[number, number, number]> = [

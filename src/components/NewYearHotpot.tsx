@@ -1,46 +1,307 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, Check, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Bomb, Check, Sparkles, X } from 'lucide-react';
 import type {
   GardenPlotActionResult,
   GardenPlotRecord,
   NyBuffState,
   PlayerState,
+  SoupEffectId,
 } from '../platform/types';
 import { sfx } from '../platform/utils';
 import { GARDEN_LAYOUT, getGardenPlotRects } from '../stage/pixi/drawGarden';
 import type { GardenVisualState } from '../stage/pixi/types';
 
+export type IngredientTier = 'dream' | 'mine' | 'common';
+
 export interface HotpotIngredientDef {
   id: string;
   name: string;
   emoji: string;
-  source: 'fish' | 'garden' | 'box' | 'gacha';
+  tier: IngredientTier;
+  source: 'fish' | 'garden' | 'gacha' | 'cat' | 'cat_trade';
+  sourceLabel?: string;
+  effectId?: SoupEffectId;
+  effectLabel?: string;
   rare?: boolean;
   points?: number;
 }
 
+export const DREAM_INGREDIENT_COUNT = 8;
+
 export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
-  // Fishing pool
-  { id: 'fish', name: '鮮魚', emoji: '🐟', source: 'fish', points: 10 },
-  { id: 'shrimp', name: '鮮蝦', emoji: '🦐', source: 'fish', points: 10 },
-  { id: 'meatball', name: '貢丸', emoji: '🍢', source: 'fish', points: 10 },
-  { id: 'lobster', name: '巨大龍蝦', emoji: '🦞', source: 'fish', rare: true, points: 50 },
-  // Garden farm plots
-  { id: 'cabbage', name: '高麗菜', emoji: '🥬', source: 'garden', points: 10 },
-  { id: 'mushroom', name: '金針菇', emoji: '🍄', source: 'garden', points: 10 },
-  { id: 'corn', name: '玉米', emoji: '🌽', source: 'garden', points: 10 },
-  { id: 'gold_cabbage', name: '黃金高麗菜', emoji: '✨🥬', source: 'garden', rare: true, points: 50 },
-  // Gachapon ultra-rare ingredients
-  { id: 'king_crab', name: '帝王蟹', emoji: '🦀', source: 'gacha', rare: true, points: 120 },
-  { id: 'truffle_wagyu', name: '松露和牛', emoji: '🥩✨', source: 'gacha', rare: true, points: 120 },
-  { id: 'golden_fish', name: '黃金鯉魚', emoji: '🐠✨', source: 'gacha', rare: true, points: 120 },
-  // Freezer box (legacy log support)
-  { id: 'wagyu', name: '和牛', emoji: '🥩', source: 'box', points: 20 },
-  { id: 'noodles', name: '王子麵', emoji: '🍜', source: 'box', points: 10 },
-  { id: 'dumpling', name: '蛋餃', emoji: '🥟', source: 'box', points: 10 },
+  // === 8 Dream (Rare) Ingredients ===
+  {
+    id: 'ise_lobster',
+    name: '伊勢龍蝦',
+    emoji: '🦞',
+    tier: 'dream',
+    rare: true,
+    source: 'fish',
+    sourceLabel: '釣魚機率釣到',
+    effectId: 'chest_lobster',
+    effectLabel: '胸前有隻龍蝦',
+    points: 60,
+  },
+  {
+    id: 'sake',
+    name: '高級燒酒',
+    emoji: '🍶',
+    tier: 'dream',
+    rare: true,
+    source: 'gacha',
+    sourceLabel: '扭蛋機',
+    effectId: 'wobble',
+    effectLabel: '走路搖晃',
+    points: 60,
+  },
+  {
+    id: 'wagyu',
+    name: '黑毛和牛',
+    emoji: '🥩',
+    tier: 'dream',
+    rare: true,
+    source: 'gacha',
+    sourceLabel: '扭蛋機',
+    effectId: 'giant',
+    effectLabel: '變大',
+    points: 60,
+  },
+  {
+    id: 'gold_cabbage',
+    name: '黃金高麗菜',
+    emoji: '✨🥬',
+    tier: 'dream',
+    rare: true,
+    source: 'garden',
+    sourceLabel: '菜園機率種出',
+    effectId: 'glow',
+    effectLabel: '發光',
+    points: 60,
+  },
+  {
+    id: 'matsutake',
+    name: '松茸',
+    emoji: '🍄‍🟫',
+    tier: 'dream',
+    rare: true,
+    source: 'garden',
+    sourceLabel: 'debuff 下菜園機率出',
+    effectId: 'death_chance',
+    effectLabel: '機率死亡',
+    points: 60,
+  },
+  {
+    id: 'kombu',
+    name: '頂級昆布',
+    emoji: '🌿',
+    tier: 'dream',
+    rare: true,
+    source: 'cat',
+    sourceLabel: '互動貓咪機率獲得',
+    effectId: 'tentacles',
+    effectLabel: '長出觸手',
+    points: 60,
+  },
+  {
+    id: 'magikarp',
+    name: '超級鯉魚王',
+    emoji: '🐠',
+    tier: 'dream',
+    rare: true,
+    source: 'fish',
+    sourceLabel: 'buff 下釣魚機率獲得',
+    effectId: 'bounce',
+    effectLabel: '彈跳',
+    points: 60,
+  },
+  {
+    id: 'king_crab',
+    name: '帝王蟹',
+    emoji: '🦀',
+    tier: 'dream',
+    rare: true,
+    source: 'cat_trade',
+    sourceLabel: '送貓咪超級鯉魚王獲得',
+    effectId: 'cat_form',
+    effectLabel: '變成貓咪',
+    points: 80,
+  },
+
+  // === 4 Mine Ingredients (clears all collected dream ingredients + full-room broadcast) ===
+  {
+    id: 'taro',
+    name: '芋頭',
+    emoji: '🍠',
+    tier: 'mine',
+    source: 'garden',
+    sourceLabel: '種菜機率出',
+    points: 0,
+  },
+  {
+    id: 'cat_food',
+    name: '貓飼料',
+    emoji: '🥫',
+    tier: 'mine',
+    source: 'gacha',
+    sourceLabel: '扭蛋機出',
+    points: 0,
+  },
+  {
+    id: 'poison_potato',
+    name: '有毒馬鈴薯',
+    emoji: '🥔',
+    tier: 'mine',
+    source: 'garden',
+    sourceLabel: '種菜機率出',
+    points: 0,
+  },
+  {
+    id: 'pufferfish',
+    name: '河豚',
+    emoji: '🐡',
+    tier: 'mine',
+    source: 'fish',
+    sourceLabel: '釣魚機率出',
+    points: 0,
+  },
+
+  // === 7 Common Ingredients (points only, counted in total) ===
+  { id: 'cabbage', name: '高麗菜', emoji: '🥬', tier: 'common', source: 'garden', points: 10 },
+  { id: 'mushroom', name: '金針菇', emoji: '🍄', tier: 'common', source: 'garden', points: 10 },
+  { id: 'corn', name: '玉米', emoji: '🌽', tier: 'common', source: 'garden', points: 10 },
+  { id: 'pork', name: '梅花豬', emoji: '🥓', tier: 'common', source: 'gacha', points: 10 },
+  { id: 'hotpot_mix', name: '火鍋料', emoji: '🍢', tier: 'common', source: 'garden', points: 10 },
+  { id: 'sea_bream', name: '鯛魚', emoji: '🐟', tier: 'common', source: 'fish', points: 10 },
+  { id: 'shrimp', name: '蝦子', emoji: '🦐', tier: 'common', source: 'fish', points: 10 },
 ];
+
+export const DREAM_INGREDIENTS: HotpotIngredientDef[] = HOTPOT_INGREDIENTS.filter(
+  (item) => item.tier === 'dream'
+);
+
+export const MINE_INGREDIENTS: HotpotIngredientDef[] = HOTPOT_INGREDIENTS.filter(
+  (item) => item.tier === 'mine'
+);
+
+export const COMMON_INGREDIENTS: HotpotIngredientDef[] = HOTPOT_INGREDIENTS.filter(
+  (item) => item.tier === 'common'
+);
+
+/**
+ * Renders an ingredient icon: custom SVG artwork for taro, poison_potato, and mushroom (enoki)
+ * (cleanly replacing plain emojis), emoji for all others.
+ */
+export const IngredientIcon: React.FC<{
+  id: string;
+  emoji: string;
+  className?: string;
+}> = ({ id, emoji, className = 'inline-block h-[1.15em] w-[1.15em] align-[-0.18em]' }) => {
+  if (id === 'taro') {
+    return (
+      <svg
+        viewBox="0 0 32 32"
+        className={className}
+        aria-hidden="true"
+      >
+        {/* Little green taro sprout */}
+        <path d="M16 9 C13 4, 8 4, 9 8 C11 10, 14 10, 16 9 Z" fill="#4ade80" stroke="#166534" strokeWidth="1.2" />
+        <path d="M16 9 C19 3, 24 4, 23 8 C21 10, 18 10, 16 9 Z" fill="#22c55e" stroke="#166534" strokeWidth="1.2" />
+        {/* Plump taro tuber body */}
+        <ellipse cx="16" cy="19.5" rx="9.5" ry="10.5" fill="#7c5678" stroke="#3b233a" strokeWidth="1.8" />
+        {/* Horizontal fibrous taro rings */}
+        <path d="M8 15.5 Q16 17.5 24 15.5" fill="none" stroke="#4f304c" strokeWidth="1.2" strokeLinecap="round" opacity="0.7" />
+        <path d="M7.5 20 Q16 22 24.5 20" fill="none" stroke="#4f304c" strokeWidth="1.2" strokeLinecap="round" opacity="0.7" />
+        <path d="M9.5 24.5 Q16 26 22.5 24.5" fill="none" stroke="#4f304c" strokeWidth="1.1" strokeLinecap="round" opacity="0.6" />
+        {/* Creamy lavender cut flesh slice */}
+        <ellipse cx="12.5" cy="19" rx="4.2" ry="5.2" fill="#e9d5ff" stroke="#6b21a8" strokeWidth="1.2" />
+        {/* Taro purple speckles inside flesh */}
+        <circle cx="11.5" cy="17.2" r="0.7" fill="#7e22ce" opacity="0.75" />
+        <circle cx="13.5" cy="19.2" r="0.75" fill="#7e22ce" opacity="0.75" />
+        <circle cx="12" cy="21.5" r="0.65" fill="#7e22ce" opacity="0.65" />
+      </svg>
+    );
+  }
+  if (id === 'poison_potato') {
+    return (
+      <svg
+        viewBox="0 0 32 32"
+        className={className}
+        aria-hidden="true"
+      >
+        {/* Toxic curved sprout */}
+        <path d="M16 9 Q15 4 19 3.5" fill="none" stroke="#84cc16" strokeWidth="2" strokeLinecap="round" />
+        <circle cx="19.5" cy="3.5" r="1.5" fill="#a3e635" stroke="#3f6212" strokeWidth="0.9" />
+        {/* Lumpy greenish-olive potato body */}
+        <path
+          d="M11 10 C17 7.5, 25 10.5, 25.5 18 C26 24.5, 21 28.5, 14.5 28 C8.5 27.5, 5.5 23, 6.5 16.5 C7 13, 8.5 11, 11 10 Z"
+          fill="#a3b14d"
+          stroke="#365314"
+          strokeWidth="1.8"
+        />
+        {/* Soft highlight */}
+        <ellipse cx="12.5" cy="14" rx="3.2" ry="1.8" transform="rotate(-20 12.5 14)" fill="#d9f99d" opacity="0.55" />
+        {/* Dark toxic blotches / eyes */}
+        <circle cx="18.5" cy="16" r="2.2" fill="#581c87" opacity="0.82" />
+        <circle cx="12" cy="22.5" r="2.4" fill="#3f6212" opacity="0.85" />
+        <circle cx="20.5" cy="23.5" r="1.5" fill="#6b21a8" opacity="0.78" />
+        <circle cx="14.8" cy="18.5" r="1.1" fill="#4d7c0f" opacity="0.9" />
+      </svg>
+    );
+  }
+  if (id === 'mushroom') {
+    return (
+      <svg
+        viewBox="0 0 32 32"
+        className={className}
+        aria-hidden="true"
+      >
+        {/* Root base clump */}
+        <path
+          d="M10.5 24 C10.5 27.8, 12.2 29, 16 29 C19.8 29, 21.5 27.8, 21.5 24 C21.5 22.8, 19.5 22, 16 22 C12.5 22, 10.5 22.8, 10.5 24 Z"
+          fill="#e7d3b7"
+          stroke="#785a3a"
+          strokeWidth="1.5"
+        />
+        {/* Subtle shading at bottom of clump */}
+        <path d="M12.5 26.8 Q16 27.9 19.5 26.8" fill="none" stroke="#9c7a54" strokeWidth="1" strokeLinecap="round" opacity="0.65" />
+        {/* Slender fanning white enoki stems */}
+        <path d="M13 24 C11.8 18.5, 9.8 14, 7.6 10.2" fill="none" stroke="#785a3a" strokeWidth="3.6" strokeLinecap="round" />
+        <path d="M13 24 C11.8 18.5, 9.8 14, 7.6 10.2" fill="none" stroke="#fffdf7" strokeWidth="2" strokeLinecap="round" />
+
+        <path d="M14.4 24 C13.5 17.5, 12.3 12.5, 11.4 7.8" fill="none" stroke="#785a3a" strokeWidth="3.6" strokeLinecap="round" />
+        <path d="M14.4 24 C13.5 17.5, 12.3 12.5, 11.4 7.8" fill="none" stroke="#fefce8" strokeWidth="2" strokeLinecap="round" />
+
+        <path d="M16 24 C16 17.5, 15.8 11.5, 16 6.2" fill="none" stroke="#785a3a" strokeWidth="3.8" strokeLinecap="round" />
+        <path d="M16 24 C16 17.5, 15.8 11.5, 16 6.2" fill="none" stroke="#ffffff" strokeWidth="2.1" strokeLinecap="round" />
+
+        <path d="M17.6 24 C18.5 17.5, 19.7 12.5, 20.6 7.8" fill="none" stroke="#785a3a" strokeWidth="3.6" strokeLinecap="round" />
+        <path d="M17.6 24 C18.5 17.5, 19.7 12.5, 20.6 7.8" fill="none" stroke="#fefce8" strokeWidth="2" strokeLinecap="round" />
+
+        <path d="M19 24 C20.2 18.5, 22.2 14, 24.4 10.2" fill="none" stroke="#785a3a" strokeWidth="3.6" strokeLinecap="round" />
+        <path d="M19 24 C20.2 18.5, 22.2 14, 24.4 10.2" fill="none" stroke="#fffdf7" strokeWidth="2" strokeLinecap="round" />
+
+        {/* Small front shorter stem */}
+        <path d="M15.2 24.2 C14.6 19.8, 14 16.5, 13.7 13.5" fill="none" stroke="#785a3a" strokeWidth="3.2" strokeLinecap="round" />
+        <path d="M15.2 24.2 C14.6 19.8, 14 16.5, 13.7 13.5" fill="none" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" />
+
+        <path d="M17 24.2 C17.8 20.2, 18.5 17, 18.8 14.2" fill="none" stroke="#785a3a" strokeWidth="3.2" strokeLinecap="round" />
+        <path d="M17 24.2 C17.8 20.2, 18.5 17, 18.8 14.2" fill="none" stroke="#fefce8" strokeWidth="1.8" strokeLinecap="round" />
+
+        {/* Tiny cute round creamy-tan enoki caps */}
+        <ellipse cx="7.4" cy="9.6" rx="2.5" ry="2" fill="#f5e6c8" stroke="#785a3a" strokeWidth="1.2" />
+        <ellipse cx="11.3" cy="7.2" rx="2.6" ry="2.1" fill="#faefd9" stroke="#785a3a" strokeWidth="1.2" />
+        <ellipse cx="16" cy="5.5" rx="2.9" ry="2.3" fill="#fffaf0" stroke="#785a3a" strokeWidth="1.3" />
+        <ellipse cx="20.7" cy="7.2" rx="2.6" ry="2.1" fill="#faefd9" stroke="#785a3a" strokeWidth="1.2" />
+        <ellipse cx="24.6" cy="9.6" rx="2.5" ry="2" fill="#f5e6c8" stroke="#785a3a" strokeWidth="1.2" />
+        <ellipse cx="13.7" cy="12.9" rx="2.2" ry="1.8" fill="#fffaf0" stroke="#785a3a" strokeWidth="1.1" />
+        <ellipse cx="18.9" cy="13.6" rx="2.2" ry="1.8" fill="#f5e6c8" stroke="#785a3a" strokeWidth="1.1" />
+      </svg>
+    );
+  }
+  return <>{emoji}</>;
+};
 
 export function getIngredientById(id: string | null | undefined): HotpotIngredientDef | null {
   if (!id) return null;
@@ -50,28 +311,98 @@ export function getIngredientById(id: string | null | undefined): HotpotIngredie
 export function getIngredientPoints(ingredient: HotpotIngredientDef | null | undefined): number {
   if (!ingredient) return 0;
   if (typeof ingredient.points === 'number') return ingredient.points;
-  return ingredient.rare ? 50 : 10;
+  return ingredient.tier === 'dream' ? 60 : ingredient.tier === 'mine' ? 0 : 10;
 }
 
 export function getGachaIngredients(): HotpotIngredientDef[] {
   return HOTPOT_INGREDIENTS.filter((item) => item.source === 'gacha');
 }
 
+export function pickGachaIngredient(
+  collectedDreamIds?: string[],
+  preferredTier?: 'dream' | 'common' | 'mine'
+): HotpotIngredientDef {
+  const collected = new Set(collectedDreamIds ?? []);
+  const commons = HOTPOT_INGREDIENTS.filter((i) => i.tier === 'common');
+  const uncollectedDreams = HOTPOT_INGREDIENTS.filter(
+    (i) => i.source === 'gacha' && i.tier === 'dream' && !collected.has(i.id)
+  );
+  const catFood = getIngredientById('cat_food')!;
+
+  if (preferredTier === 'mine') {
+    return catFood;
+  }
+  if (preferredTier === 'dream') {
+    if (uncollectedDreams.length > 0) {
+      return uncollectedDreams[Math.floor(Math.random() * uncollectedDreams.length)];
+    }
+    return commons[Math.floor(Math.random() * commons.length)];
+  }
+  if (preferredTier === 'common') {
+    return commons[Math.floor(Math.random() * commons.length)];
+  }
+
+  // Default weighted roll: 5% dream, 35% cat_food, 60% common (when outfit roll already handled)
+  const r = Math.random();
+  if (r < 0.05 && uncollectedDreams.length > 0) {
+    return uncollectedDreams[Math.floor(Math.random() * uncollectedDreams.length)];
+  }
+  if (r < 0.4) {
+    return catFood;
+  }
+  return commons[Math.floor(Math.random() * commons.length)];
+}
+
 export function pickIngredientBySource(
   source: 'fish' | 'garden' | 'box',
-  buffKind?: 'good' | 'bad' | null
+  buffKind?: 'good' | 'bad' | null,
+  collectedDreamIds?: string[]
 ): HotpotIngredientDef {
-  const pool = HOTPOT_INGREDIENTS.filter((item) => item.source === source);
-  const rare = pool.find((item) => item.rare);
-  const commons = pool.filter((item) => !item.rare);
-  const rareChance =
-    buffKind === 'bad'
-      ? 0
-      : (source === 'fish' || source === 'garden') && buffKind === 'good'
-        ? 0.42
-        : 0.08;
-  if (rare && Math.random() < rareChance) return rare;
-  return commons[Math.floor(Math.random() * commons.length)] || pool[0];
+  const collected = new Set(collectedDreamIds ?? []);
+  const r = Math.random();
+  if (source === 'fish') {
+    const commons = HOTPOT_INGREDIENTS.filter(
+      (i) => i.source === 'fish' && i.tier === 'common'
+    );
+    const hasLobster = collected.has('ise_lobster');
+    const hasMagikarp = collected.has('magikarp');
+    if (buffKind === 'bad') {
+      // 小凶 debuff: fishing catches nothing (handled in handleFishClick)
+      return commons[Math.floor(Math.random() * commons.length)];
+    }
+    if (buffKind === 'good') {
+      if (!hasMagikarp && r < 0.28) return getIngredientById('magikarp')!;
+      if (!hasLobster && r < 0.5) return getIngredientById('ise_lobster')!;
+      if (r < 0.62) return getIngredientById('pufferfish')!;
+      return commons[Math.floor(Math.random() * commons.length)];
+    }
+    if (!hasLobster && r < 0.16) return getIngredientById('ise_lobster')!;
+    if (r < 0.3) return getIngredientById('pufferfish')!;
+    return commons[Math.floor(Math.random() * commons.length)];
+  }
+
+  // Garden farm plots
+  const commons = HOTPOT_INGREDIENTS.filter(
+    (i) => i.source === 'garden' && i.tier === 'common'
+  );
+  const gardenMines = HOTPOT_INGREDIENTS.filter(
+    (i) => i.source === 'garden' && i.tier === 'mine'
+  );
+  const hasGoldCabbage = collected.has('gold_cabbage');
+  const hasMatsutake = collected.has('matsutake');
+  if (buffKind === 'bad') {
+    if (!hasMatsutake && r < 0.35) return getIngredientById('matsutake')!;
+    if (r < 0.65) return gardenMines[Math.floor(Math.random() * gardenMines.length)];
+    return commons[Math.floor(Math.random() * commons.length)];
+  }
+  if (buffKind === 'good') {
+    if (!hasGoldCabbage && r < 0.32) return getIngredientById('gold_cabbage')!;
+    if (r < 0.42) return gardenMines[Math.floor(Math.random() * gardenMines.length)];
+    return commons[Math.floor(Math.random() * commons.length)];
+  }
+  if (!hasGoldCabbage && r < 0.14) return getIngredientById('gold_cabbage')!;
+  if (r < 0.3) return gardenMines[Math.floor(Math.random() * gardenMines.length)];
+  return commons[Math.floor(Math.random() * commons.length)];
 }
 
 export interface HotpotLogEntry {
@@ -83,31 +414,39 @@ export interface HotpotLogEntry {
 
 interface NewYearHotpotCenterProps {
   carriedIngredient: HotpotIngredientDef | null;
-  totalCount: number;
-  counts: Record<string, number>;
-  logs: HotpotLogEntry[];
+  collectedDreamIds: string[];
+  commonCount: number;
+  commonCounts?: Record<string, number>;
+  specialLogs: HotpotLogEntry[];
   splashTick: number;
   onDrop: () => void;
+  onDrinkSoup: () => void;
 }
 
 export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
   carriedIngredient,
-  totalCount,
-  counts,
-  logs,
+  collectedDreamIds,
+  commonCount,
+  commonCounts = {},
+  specialLogs,
   splashTick,
   onDrop,
+  onDrinkSoup,
 }) => {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [activeDrop, setActiveDrop] = useState<{
     key: string;
     ingredient: HotpotIngredientDef;
   } | null>(null);
-  const lastLogIdRef = useRef<string | null>(logs[0]?.id ?? null);
+  const lastLogIdRef = useRef<string | null>(specialLogs[0]?.id ?? null);
 
-  // Trigger drop-in splash animation whenever a new ingredient arrives (self or others)
+  const collectedSet = useMemo(() => new Set(collectedDreamIds), [collectedDreamIds]);
+  const dreamCount = collectedSet.size;
+  const isGoldenPot = dreamCount >= DREAM_INGREDIENT_COUNT;
+
+  // Trigger drop-in splash animation whenever a new dream/mine ingredient arrives
   useEffect(() => {
-    const latest = logs[0];
+    const latest = specialLogs[0];
     if (!latest || latest.id === lastLogIdRef.current) return;
     lastLogIdRef.current = latest.id;
     setActiveDrop({ key: latest.id, ingredient: latest.ingredient });
@@ -115,15 +454,12 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
       setActiveDrop((cur) => (cur?.key === latest.id ? null : cur));
     }, 950);
     return () => window.clearTimeout(timer);
-  }, [logs]);
+  }, [specialLogs]);
 
-  // Subtle soup color enrichment as more ingredients are dropped in
-  const soupPalette =
-    totalCount >= 18
-      ? { top: '#fb923c', mid: '#ea580c', deep: '#991b1b', highlight: '#fed7aa' }
-      : totalCount >= 8
-        ? { top: '#fbbf24', mid: '#f59e0b', deep: '#b45309', highlight: '#fef3c7' }
-        : { top: '#fde68a', mid: '#fbbf24', deep: '#d97706', highlight: '#fef9c3' };
+  // Normal warm broth by default; turns radiant GOLDEN once all 8 dream ingredients are collected
+  const soupPalette = isGoldenPot
+    ? { top: '#fde047', mid: '#f59e0b', deep: '#b45309', highlight: '#fefce8' }
+    : { top: '#fdba74', mid: '#ea580c', deep: '#9a3412', highlight: '#ffedd5' };
 
   const handlePotClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -154,7 +490,7 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
               onClick={handlePotClick}
               className="mb-1.5 cursor-pointer whitespace-nowrap rounded-full border border-amber-200 bg-gradient-to-r from-amber-500 to-rose-500 px-3 py-0.5 text-[10px] font-black text-white shadow-lg ring-2 ring-amber-200/70 sm:text-xs"
             >
-              點我下鍋：{carriedIngredient.emoji} {carriedIngredient.name}
+              點我下鍋：<IngredientIcon id={carriedIngredient.id} emoji={carriedIngredient.emoji} /> {carriedIngredient.name}
             </motion.button>
           )}
         </AnimatePresence>
@@ -163,17 +499,23 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
         <button
           type="button"
           onClick={handlePotClick}
-          title={carriedIngredient ? `丟入 ${carriedIngredient.name}` : '查看火鍋紀錄'}
-          aria-label={carriedIngredient ? `丟入 ${carriedIngredient.name}` : '查看火鍋紀錄'}
+          title={carriedIngredient ? `丟入 ${carriedIngredient.name}` : '查看夢幻火鍋進度'}
+          aria-label={carriedIngredient ? `丟入 ${carriedIngredient.name}` : '查看夢幻火鍋進度'}
           className={`group relative flex h-32 w-40 cursor-pointer items-center justify-center transition-transform duration-200 hover:scale-[1.04] active:scale-95 sm:h-40 sm:w-48 ${
-            carriedIngredient ? 'drop-shadow-[0_0_24px_rgba(251,191,36,0.85)]' : ''
+            isGoldenPot
+              ? 'drop-shadow-[0_0_28px_rgba(250,204,21,0.95)]'
+              : carriedIngredient
+                ? 'drop-shadow-[0_0_24px_rgba(251,191,36,0.85)]'
+                : ''
           }`}
         >
           {/* Ambient Hearth Firelight Glow on Floor */}
           <motion.div
-            animate={{ scale: [0.96, 1.06, 0.96], opacity: [0.42, 0.62, 0.42] }}
+            animate={{ scale: [0.96, 1.06, 0.96], opacity: isGoldenPot ? [0.65, 0.9, 0.65] : [0.42, 0.62, 0.42] }}
             transition={{ repeat: Infinity, duration: 2.2, ease: 'easeInOut' }}
-            className="pointer-events-none absolute bottom-1 h-12 w-36 rounded-[50%] bg-orange-500/50 blur-lg sm:h-14 sm:w-44"
+            className={`pointer-events-none absolute bottom-1 h-12 w-36 rounded-[50%] blur-lg sm:h-14 sm:w-44 ${
+              isGoldenPot ? 'bg-yellow-400/75' : 'bg-orange-500/50'
+            }`}
           />
 
           {/* Curved Rising Steam Plumes */}
@@ -193,7 +535,9 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                   delay: idx * 0.45,
                   ease: 'easeOut',
                 }}
-                className="block h-7 w-2.5 rounded-full bg-amber-50/75 blur-[2.5px] sm:h-9 sm:w-3.5"
+                className={`block h-7 w-2.5 rounded-full blur-[2.5px] sm:h-9 sm:w-3.5 ${
+                  isGoldenPot ? 'bg-yellow-200/90' : 'bg-amber-50/75'
+                }`}
               />
             ))}
           </div>
@@ -206,7 +550,7 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
             transition={{ type: 'spring', stiffness: 420, damping: 15 }}
             className="relative h-full w-full"
           >
-            {/* Finely Illustrated 2.5D Earthen Cast-Iron Hotpot (SVG) */}
+            {/* Finely Illustrated 2.5D Silver Cast-Iron Hotpot (SVG) */}
             <svg
               viewBox="0 0 220 170"
               className="h-full w-full overflow-visible drop-shadow-[0_10px_18px_rgba(0,0,0,0.52)]"
@@ -257,20 +601,17 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                 </linearGradient>
               </defs>
 
-              {/* Wooden Table Mat / Bamboo Coaster */}
               <ellipse cx="110" cy="144" rx="92" ry="20" fill="url(#nyWoodMat)" stroke="#2c1509" strokeWidth="2.5" />
               <ellipse cx="110" cy="142" rx="84" ry="15" fill="none" stroke="#c28d5b" strokeWidth="1" opacity="0.32" />
 
-              {/* Brushed Iron Stove Burner Base with Glowing Charcoal Slits */}
               <path
                 d="M44 128 C44 146, 176 146, 176 128 L170 112 L50 112 Z"
                 fill="#1e293b"
                 stroke="#0f172a"
                 strokeWidth="2.4"
               />
-              {/* Glowing ember vents */}
               {[68, 92, 116, 140].map((vx) => (
-                <rect key={vx} x={vx} y="124" width="12" height="6" rx="3" fill="#f97316" opacity="0.9">
+                <rect key={vx} x={vx} y="124" width="12" height="6" rx="3" fill={isGoldenPot ? '#facc15' : '#f97316'} opacity="0.9">
                   <animate
                     attributeName="opacity"
                     values="0.55;1;0.65;0.95;0.55"
@@ -281,76 +622,24 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                 </rect>
               ))}
 
-              {/* Twin Riveted Silver Steel Loop Handles */}
               <g>
-                <path
-                  d="M36 74 C12 72, 10 98, 38 98"
-                  fill="none"
-                  stroke="#334155"
-                  strokeWidth="12"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M36 74 C12 72, 10 98, 38 98"
-                  fill="none"
-                  stroke="url(#nySteelRim)"
-                  strokeWidth="7.5"
-                  strokeLinecap="round"
-                />
+                <path d="M36 74 C12 72, 10 98, 38 98" fill="none" stroke="#334155" strokeWidth="12" strokeLinecap="round" />
+                <path d="M36 74 C12 72, 10 98, 38 98" fill="none" stroke="url(#nySteelRim)" strokeWidth="7.5" strokeLinecap="round" />
                 <circle cx="38" cy="75" r="3.2" fill="#f1f5f9" stroke="#334155" strokeWidth="1" />
                 <circle cx="40" cy="96" r="3.2" fill="#f1f5f9" stroke="#334155" strokeWidth="1" />
               </g>
               <g>
-                <path
-                  d="M184 74 C208 72, 210 98, 182 98"
-                  fill="none"
-                  stroke="#334155"
-                  strokeWidth="12"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M184 74 C208 72, 210 98, 182 98"
-                  fill="none"
-                  stroke="url(#nySteelRim)"
-                  strokeWidth="7.5"
-                  strokeLinecap="round"
-                />
+                <path d="M184 74 C208 72, 210 98, 182 98" fill="none" stroke="#334155" strokeWidth="12" strokeLinecap="round" />
+                <path d="M184 74 C208 72, 210 98, 182 98" fill="none" stroke="url(#nySteelRim)" strokeWidth="7.5" strokeLinecap="round" />
                 <circle cx="182" cy="75" r="3.2" fill="#f1f5f9" stroke="#334155" strokeWidth="1" />
                 <circle cx="180" cy="96" r="3.2" fill="#f1f5f9" stroke="#334155" strokeWidth="1" />
               </g>
 
-              {/* Sculpted Brushed Silver Iron Pot Belly */}
-              <path
-                d="M32 68 C26 116, 56 132, 110 132 C164 132, 194 116, 188 68 Z"
-                fill="url(#nyPotBody)"
-                stroke="#0f172a"
-                strokeWidth="2.6"
-              />
-              {/* Vertical depth shading overlay for rounded iron volume */}
-              <path
-                d="M32 68 C26 116, 56 132, 110 132 C164 132, 194 116, 188 68 Z"
-                fill="url(#nyPotShade)"
-              />
-              {/* Recessed Brushed Steel Waistband with Metallic Rivets */}
-              <path
-                d="M35 89 Q110 112 185 89 L182 101 Q110 123 38 101 Z"
-                fill="url(#nyBand)"
-                opacity="0.82"
-              />
-              <path
-                d="M35 89 Q110 112 185 89"
-                fill="none"
-                stroke="#f8fafc"
-                strokeWidth="1.4"
-                opacity="0.85"
-              />
-              <path
-                d="M38 101 Q110 123 182 101"
-                fill="none"
-                stroke="#334155"
-                strokeWidth="1.3"
-                opacity="0.7"
-              />
+              <path d="M32 68 C26 116, 56 132, 110 132 C164 132, 194 116, 188 68 Z" fill="url(#nyPotBody)" stroke="#0f172a" strokeWidth="2.6" />
+              <path d="M32 68 C26 116, 56 132, 110 132 C164 132, 194 116, 188 68 Z" fill="url(#nyPotShade)" />
+              <path d="M35 89 Q110 112 185 89 L182 101 Q110 123 38 101 Z" fill="url(#nyBand)" opacity="0.82" />
+              <path d="M35 89 Q110 112 185 89" fill="none" stroke="#f8fafc" strokeWidth="1.4" opacity="0.85" />
+              <path d="M38 101 Q110 123 182 101" fill="none" stroke="#334155" strokeWidth="1.3" opacity="0.7" />
               {[56, 82, 110, 138, 164].map((rx) => (
                 <circle
                   key={rx}
@@ -363,66 +652,28 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                   opacity="0.9"
                 />
               ))}
-              {/* Crisp Brushed Iron Specular Sheen */}
-              <path
-                d="M54 78 C50 100, 60 114, 74 120"
-                fill="none"
-                stroke="#ffffff"
-                strokeWidth="4.8"
-                strokeLinecap="round"
-                opacity="0.34"
-              />
-              <path
-                d="M84 82 C82 101, 86 115, 92 123"
-                fill="none"
-                stroke="#ffffff"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                opacity="0.24"
-              />
+              <path d="M54 78 C50 100, 60 114, 74 120" fill="none" stroke="#ffffff" strokeWidth="4.8" strokeLinecap="round" opacity="0.34" />
+              <path d="M84 82 C82 101, 86 115, 92 123" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" opacity="0.24" />
 
-              {/* Stainless Steel Serving Ladle Resting on Upper-Right Rim */}
               <g transform="rotate(28 164 46)">
-                <rect
-                  x="156"
-                  y="14"
-                  width="8"
-                  height="56"
-                  rx="4"
-                  fill="url(#nyLadle)"
-                  stroke="#334155"
-                  strokeWidth="1.5"
-                />
+                <rect x="156" y="14" width="8" height="56" rx="4" fill="url(#nyLadle)" stroke="#334155" strokeWidth="1.5" />
                 <circle cx="160" cy="18" r="2.2" fill="#1e293b" />
               </g>
 
-              {/* Outer Bevelled Polished Silver Rim Lip */}
+              <ellipse cx="110" cy="66" rx="82" ry="38" fill="#1e293b" stroke="url(#nySteelRim)" strokeWidth="5.8" />
+              <ellipse cx="110" cy="66" rx="75" ry="33" fill="#0f172a" />
+              <ellipse cx="110" cy="67" rx="72" ry="30.5" fill="url(#nyBroth)" />
+              <path d="M56 58 Q110 38 164 58" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" opacity="0.32" />
               <ellipse
                 cx="110"
-                cy="66"
-                rx="82"
-                ry="38"
-                fill="#1e293b"
-                stroke="url(#nySteelRim)"
-                strokeWidth="5.8"
-              />
-
-              {/* Inner Brushed Steel Rim Shadow */}
-              <ellipse cx="110" cy="66" rx="75" ry="33" fill="#0f172a" />
-
-              {/* Rich Simmering Broth Surface */}
-              <ellipse cx="110" cy="67" rx="72" ry="30.5" fill="url(#nyBroth)" />
-
-              {/* Glossy Soup Surface Highlight Arcs */}
-              <path
-                d="M56 58 Q110 38 164 58"
+                cy="67"
+                rx="56"
+                ry="22"
                 fill="none"
-                stroke="#ffffff"
-                strokeWidth="2"
-                strokeLinecap="round"
-                opacity="0.32"
+                stroke={isGoldenPot ? '#fef08a' : '#ffffff'}
+                strokeWidth={isGoldenPot ? '2' : '1'}
+                opacity={isGoldenPot ? '0.68' : '0.22'}
               />
-              <ellipse cx="110" cy="67" rx="56" ry="22" fill="none" stroke="#ffffff" strokeWidth="1" opacity="0.22" />
             </svg>
 
             {/* Simmer Bubbles Positioned Inside Soup Surface */}
@@ -437,7 +688,9 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                   key={i}
                   animate={{ scale: [0.5, 1.35, 0.5], opacity: [0.3, 0.92, 0.3] }}
                   transition={{ repeat: Infinity, duration: 1.45, delay: b.d }}
-                  className="pointer-events-none absolute h-2 w-2 rounded-full bg-amber-50/85 shadow-xs"
+                  className={`pointer-events-none absolute h-2 w-2 rounded-full shadow-xs ${
+                    isGoldenPot ? 'bg-yellow-100' : 'bg-amber-50/85'
+                  }`}
                   style={{ left: b.left, top: b.top }}
                 />
               ))}
@@ -450,7 +703,6 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                   key={activeDrop.key}
                   className="pointer-events-none absolute inset-0 flex items-center justify-center"
                 >
-                  {/* Dropping Ingredient Arcing into the Broth */}
                   <motion.span
                     initial={{ y: -76, scale: 1.35, rotate: -26, opacity: 1 }}
                     animate={{
@@ -460,64 +712,29 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                       opacity: [1, 1, 0.95, 0],
                     }}
                     transition={{ duration: 0.62, times: [0, 0.42, 0.65, 1], ease: 'easeIn' }}
-                    className={`absolute top-[36%] text-3xl leading-none sm:text-4xl ${
-                      activeDrop.ingredient.rare
-                        ? 'drop-shadow-[0_0_16px_rgba(251,191,36,1)]'
-                        : 'drop-shadow-[0_4px_8px_rgba(0,0,0,0.55)]'
-                    }`}
+                    className="absolute top-[36%] text-3xl leading-none drop-shadow-[0_0_16px_rgba(251,191,36,1)] sm:text-4xl"
                   >
-                    {activeDrop.ingredient.emoji}
+                    <IngredientIcon
+                      id={activeDrop.ingredient.id}
+                      emoji={activeDrop.ingredient.emoji}
+                      className="inline-block h-9 w-9 sm:h-10 sm:w-10"
+                    />
                   </motion.span>
-
-                  {/* Expanding Broth Ripple Rings on Splash */}
                   <motion.span
                     initial={{ scale: 0.3, opacity: 0 }}
                     animate={{ scale: [0.3, 1.65], opacity: [0, 0.95, 0] }}
                     transition={{ duration: 0.65, delay: 0.22, ease: 'easeOut' }}
                     className={`absolute top-[39%] h-8 w-20 -translate-y-1/2 rounded-[50%] border-2 sm:h-10 sm:w-28 ${
-                      activeDrop.ingredient.rare ? 'border-amber-200' : 'border-white/90'
+                      activeDrop.ingredient.tier === 'mine' ? 'border-rose-400' : 'border-amber-200'
                     }`}
                   />
-                  <motion.span
-                    initial={{ scale: 0.2, opacity: 0 }}
-                    animate={{ scale: [0.2, 1.25], opacity: [0, 0.75, 0] }}
-                    transition={{ duration: 0.55, delay: 0.3, ease: 'easeOut' }}
-                    className="absolute top-[39%] h-6 w-14 -translate-y-1/2 rounded-[50%] border border-amber-100/90 sm:h-8 sm:w-20"
-                  />
-
-                  {/* Flying Broth Splash Droplets */}
-                  {[
-                    { x: -34, y: -32 },
-                    { x: -22, y: -44 },
-                    { x: -10, y: -38 },
-                    { x: 12, y: -40 },
-                    { x: 24, y: -46 },
-                    { x: 36, y: -30 },
-                  ].map((d, i) => (
-                    <motion.span
-                      key={i}
-                      initial={{ x: 0, y: 0, scale: 0, opacity: 0 }}
-                      animate={{
-                        x: [0, d.x * 0.65, d.x],
-                        y: [0, d.y, d.y * 0.45 + 14],
-                        scale: [0, 1.1, 0.4],
-                        opacity: [0, 1, 0],
-                      }}
-                      transition={{ duration: 0.58, delay: 0.22, ease: 'easeOut' }}
-                      className={`absolute top-[36%] h-2 w-2 rounded-full ${
-                        activeDrop.ingredient.rare
-                          ? 'bg-amber-200 shadow-[0_0_6px_rgba(251,191,36,0.9)]'
-                          : 'bg-amber-100'
-                      }`}
-                    />
-                  ))}
                 </div>
               )}
             </AnimatePresence>
           </motion.div>
         </button>
 
-        {/* Bottom Counter Pill */}
+        {/* Bottom Progress Pill */}
         <button
           type="button"
           onClick={(e) => {
@@ -525,13 +742,19 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
             sfx.click();
             setSummaryOpen(true);
           }}
-          className="mt-0.5 cursor-pointer whitespace-nowrap rounded-full border border-amber-300/60 bg-stone-950/80 px-2.5 py-0.5 text-[9px] font-black text-amber-200 shadow-sm backdrop-blur-xs transition hover:bg-stone-900 sm:text-[10px]"
+          className={`mt-0.5 cursor-pointer whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[9px] font-black shadow-sm backdrop-blur-xs transition sm:text-[10px] ${
+            isGoldenPot
+              ? 'border-yellow-200 bg-gradient-to-r from-amber-500 to-yellow-500 text-stone-950 shadow-yellow-400/50'
+              : 'border-amber-300/60 bg-stone-950/80 text-amber-200 hover:bg-stone-900'
+          }`}
         >
-          🍲 跨年圍爐鍋・已煮 {totalCount} 樣
+          {isGoldenPot
+            ? '✨ 金色夢幻鍋 8/8・點擊喝湯！'
+            : `🍲 夢幻食材 ${dreamCount}/${DREAM_INGREDIENT_COUNT}・一般 ×${commonCount}`}
         </button>
       </div>
 
-      {/* Hotpot Summary Modal (portaled above stage stacking context) */}
+      {/* Hotpot Content & Drink Soup Modal */}
       {typeof document !== 'undefined' &&
         createPortal(
           <AnimatePresence>
@@ -549,15 +772,27 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                   exit={{ opacity: 0, scale: 0.95, y: 8 }}
                   transition={{ type: 'spring', stiffness: 360, damping: 28 }}
                   onClick={(e) => e.stopPropagation()}
-                  className="flex max-h-[82vh] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-amber-300/60 bg-white shadow-2xl"
+                  className={`flex max-h-[86vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border bg-white shadow-2xl ${
+                    isGoldenPot ? 'border-yellow-400 ring-2 ring-yellow-200/80' : 'border-amber-300/60'
+                  }`}
                 >
-                  <div className="flex items-center justify-between border-b border-amber-100 bg-gradient-to-r from-amber-50 to-rose-50 px-5 py-3.5">
+                  <div
+                    className={`flex items-center justify-between border-b px-5 py-3.5 ${
+                      isGoldenPot
+                        ? 'border-yellow-200 bg-gradient-to-r from-yellow-100 via-amber-100 to-yellow-50'
+                        : 'border-amber-100 bg-gradient-to-r from-amber-50 to-rose-50'
+                    }`}
+                  >
                     <div>
                       <h3 className="text-base font-black text-stone-900">
-                        🍲 跨年圍爐鍋紀錄
+                        {isGoldenPot ? '✨ 金色夢幻圍爐鍋' : '🍲 夢幻圍爐鍋進度'}
                       </h3>
-                      <p className="text-[11px] font-semibold text-stone-500">
-                        今晚累計已下鍋 <strong className="text-amber-700">{totalCount}</strong> 樣食材
+                      <p className="text-[11px] font-semibold text-stone-600">
+                        已收集夢幻食材{' '}
+                        <strong className="text-amber-700">
+                          {dreamCount}/{DREAM_INGREDIENT_COUNT}
+                        </strong>
+                        {' · '}一般食材共 <strong className="text-stone-800">{commonCount}</strong> 份
                       </p>
                     </div>
                     <button
@@ -571,70 +806,150 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                   </div>
 
                   <div className="flex-1 space-y-4 overflow-y-auto p-4">
+                    {/* Drink Soup Action Button */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDrinkSoup();
+                        setSummaryOpen(false);
+                      }}
+                      className={`w-full cursor-pointer rounded-2xl py-2.5 text-sm font-black shadow-md transition active:scale-[0.98] ${
+                        isGoldenPot
+                          ? 'bg-gradient-to-r from-yellow-400 via-amber-500 to-orange-500 text-stone-950 hover:brightness-105'
+                          : dreamCount > 0
+                            ? 'bg-gradient-to-r from-amber-500 to-rose-500 text-white hover:brightness-105'
+                            : 'bg-stone-800 text-amber-100 hover:bg-stone-700'
+                      }`}
+                    >
+                      {dreamCount === 0
+                        ? '🥣 喝一口湯（一般湯頭）'
+                        : `🥣 喝湯觸發 ${dreamCount} 種夢幻特效！`}
+                    </button>
+
+                    {/* 8 Dream Ingredients Checklist */}
                     <div>
-                      <div className="mb-2 text-xs font-black text-stone-700">
-                        鍋內食材統計
+                      <div className="mb-2 flex items-center justify-between text-xs font-black text-stone-700">
+                        <span>夢幻食材清單（集齊 8 種變金鍋！）</span>
+                        <span className="font-mono text-amber-700">
+                          {dreamCount}/{DREAM_INGREDIENT_COUNT}
+                        </span>
                       </div>
-                      {totalCount === 0 ? (
-                        <div className="rounded-2xl border border-dashed border-stone-200 bg-stone-50 p-4 text-center text-xs font-bold text-stone-400">
-                          鍋裡還空空的～<br />從右邊門去後院釣魚種菜吧！
-                        </div>
-                      ) : (
-                        <div className="flex flex-wrap gap-1.5">
-                          {HOTPOT_INGREDIENTS.filter((ing) => (counts[ing.id] || 0) > 0).map(
-                            (ing) => (
-                              <span
-                                key={ing.id}
-                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-extrabold ${
-                                  ing.rare
-                                    ? 'border-amber-400 bg-amber-50 text-amber-900'
-                                    : 'border-stone-200 bg-stone-50 text-stone-800'
-                                }`}
-                              >
-                                <span>{ing.emoji}</span>
-                                <span>{ing.name}</span>
-                                <span className="font-mono text-[11px] font-black text-rose-600">
-                                  ×{counts[ing.id]}
-                                </span>
-                              </span>
-                            )
-                          )}
-                        </div>
-                      )}
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {DREAM_INGREDIENTS.map((ing) => {
+                          const has = collectedSet.has(ing.id);
+                          return (
+                            <div
+                              key={ing.id}
+                              className={`flex flex-col rounded-xl border px-2.5 py-2 text-left transition ${
+                                has
+                                  ? 'border-amber-400 bg-amber-50/90 text-amber-950 shadow-xs'
+                                  : 'items-center justify-center border-dashed border-stone-200 bg-stone-50/70 text-stone-400'
+                              }`}
+                            >
+                              {has ? (
+                                <>
+                                  <div className="flex items-center justify-between gap-1 text-xs font-black">
+                                    <span className="truncate">
+                                      <span>{ing.emoji}</span> {ing.name}
+                                    </span>
+                                    <Check className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                  </div>
+                                  <div className="mt-0.5 text-[10px] font-semibold leading-tight text-stone-500">
+                                    {ing.effectLabel} · {ing.sourceLabel}
+                                  </div>
+                                </>
+                              ) : (
+                                <div className="flex min-h-[34px] items-center justify-center text-base font-black text-stone-400">
+                                  ?
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
 
-                    {logs.length > 0 && (
-                      <div>
-                        <div className="mb-2 text-xs font-black text-stone-700">
-                          最近下鍋動態
-                        </div>
-                        <div className="space-y-1.5">
-                          {logs.slice(0, 12).map((entry) => (
+                    {/* Common Ingredients Quantity Breakdown */}
+                    <div>
+                      <div className="mb-2 flex items-center justify-between text-xs font-black text-stone-700">
+                        <span>一般食材數量</span>
+                        <span className="font-mono text-stone-600">
+                          共 {commonCount} 份
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
+                        {COMMON_INGREDIENTS.map((ing) => {
+                          const qty = commonCounts[ing.id] ?? 0;
+                          return (
                             <div
-                              key={entry.id}
-                              className={`flex items-center justify-between rounded-xl border px-3 py-1.5 text-xs font-bold ${
-                                entry.ingredient.rare
-                                  ? 'border-amber-300 bg-amber-50/90 text-amber-950'
-                                  : 'border-stone-100 bg-stone-50/80 text-stone-700'
+                              key={ing.id}
+                              className={`flex items-center justify-between rounded-xl border px-2 py-1.5 text-[11px] font-bold ${
+                                qty > 0
+                                  ? 'border-stone-300 bg-white text-stone-800 shadow-2xs'
+                                  : 'border-dashed border-stone-200 bg-stone-50/70 text-stone-400'
                               }`}
                             >
                               <span className="truncate">
-                                <strong className="text-stone-900">
-                                  {entry.playerName}
-                                </strong>{' '}
-                                丟進了{' '}
-                                <span className="text-rose-600">
-                                  {entry.ingredient.emoji} {entry.ingredient.name}
-                                </span>
+                                <IngredientIcon id={ing.id} emoji={ing.emoji} /> {ing.name}
                               </span>
-                              {entry.ingredient.rare && (
-                                <Sparkles className="ml-1.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
-                              )}
+                              <span className="ml-1 shrink-0 font-mono text-[10px] font-black tabular-nums">
+                                ×{qty}
+                              </span>
                             </div>
-                          ))}
-                        </div>
+                          );
+                        })}
                       </div>
-                    )}
+                    </div>
+
+                    {/* Dream & Mine Logs only (no common spam) */}
+                    <div>
+                      <div className="mb-2 text-xs font-black text-stone-700">
+                        夢幻／地雷投放紀錄
+                      </div>
+                      {specialLogs.length === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-stone-200 bg-stone-50 p-3 text-center text-xs font-bold text-stone-400">
+                          尚未有人投入夢幻或地雷食材～
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {specialLogs.slice(0, 15).map((entry) => {
+                            const isMine = entry.ingredient.tier === 'mine';
+                            return (
+                              <div
+                                key={entry.id}
+                                className={`flex items-center justify-between rounded-xl border px-3 py-1.5 text-xs font-bold ${
+                                  isMine
+                                    ? 'border-rose-300 bg-rose-50 text-rose-900'
+                                    : 'border-amber-300 bg-amber-50/90 text-amber-950'
+                                }`}
+                              >
+                                <span className="truncate">
+                                  <strong className="text-stone-900">{entry.playerName}</strong>{' '}
+                                  放進了{' '}
+                                  <span className={isMine ? 'text-rose-700' : 'text-amber-700'}>
+                                    <IngredientIcon
+                                      id={entry.ingredient.id}
+                                      emoji={entry.ingredient.emoji}
+                                    />{' '}
+                                    {entry.ingredient.name}
+                                  </span>
+                                  {isMine && (
+                                    <span className="ml-1 text-[10px] font-black text-rose-600">
+                                      （清空重置）
+                                    </span>
+                                  )}
+                                </span>
+                                {isMine ? (
+                                  <Bomb className="ml-1.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                                ) : (
+                                  <Sparkles className="ml-1.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </motion.div>
               </motion.div>
@@ -646,9 +961,7 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
   );
 };
 
-export const HotpotToastStack: React.FC<{ logs: HotpotLogEntry[] }> = ({
-  logs,
-}) => {
+export const HotpotToastStack: React.FC<{ logs: HotpotLogEntry[] }> = ({ logs }) => {
   const recent = logs.slice(0, 3);
   if (recent.length === 0) return null;
   return (
@@ -657,23 +970,35 @@ export const HotpotToastStack: React.FC<{ logs: HotpotLogEntry[] }> = ({
       style={{ zIndex: 290 }}
     >
       <AnimatePresence>
-        {recent.map((entry) => (
-          <motion.div
-            key={entry.id}
-            initial={{ opacity: 0, y: 8, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8, scale: 0.92 }}
-            transition={{ duration: 0.22 }}
-            className={`whitespace-nowrap rounded-full border px-3 py-0.5 text-[10px] font-black shadow-md sm:text-xs ${
-              entry.ingredient.rare
-                ? 'border-amber-200 bg-gradient-to-r from-amber-500 to-rose-500 text-white ring-2 ring-amber-200/80'
-                : 'border-amber-200/80 bg-stone-950/85 text-amber-100'
-            }`}
-          >
-            {entry.ingredient.rare ? '🌟 ' : '🍲 '}
-            {entry.playerName} 丟進了 {entry.ingredient.emoji} {entry.ingredient.name}！
-          </motion.div>
-        ))}
+        {recent.map((entry) => {
+          const isMine = entry.ingredient.tier === 'mine';
+          const isDream = entry.ingredient.tier === 'dream';
+          return (
+            <motion.div
+              key={entry.id}
+              initial={{ opacity: 0, y: 8, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.92 }}
+              transition={{ duration: 0.22 }}
+              className={`whitespace-nowrap rounded-full border px-3 py-0.5 text-[10px] font-black shadow-md sm:text-xs ${
+                isMine
+                  ? 'border-rose-200 bg-rose-700 text-white ring-2 ring-rose-300/80'
+                  : isDream
+                    ? 'border-amber-200 bg-gradient-to-r from-amber-500 to-rose-500 text-white ring-2 ring-amber-200/80'
+                    : 'border-amber-200/80 bg-stone-950/85 text-amber-100'
+              }`}
+            >
+              {isMine ? '💣 ' : isDream ? '🌟 ' : '🍲 '}
+              {entry.playerName} 丟進了{' '}
+              <IngredientIcon
+                id={entry.ingredient.id}
+                emoji={entry.ingredient.emoji}
+              />{' '}
+              {entry.ingredient.name}
+              {isMine ? '（鍋底清空！）' : '！'}
+            </motion.div>
+          );
+        })}
       </AnimatePresence>
     </div>
   );
@@ -686,6 +1011,7 @@ interface NewYearGardenOverlayProps {
   playersInGarden: PlayerState[];
   currentUserId: string;
   carriedIngredient: HotpotIngredientDef | null;
+  collectedDreamIds?: string[];
   nyBuff?: NyBuffState | null;
   gardenPlots?: Record<string, GardenPlotRecord | null> | null;
   getNow?: () => number;
@@ -694,7 +1020,11 @@ interface NewYearGardenOverlayProps {
     action: 'plant' | 'water' | 'harvest',
     options?: { cropId?: string; growMs?: number; waterBoostMs?: number }
   ) => Promise<GardenPlotActionResult>;
-  onAcquireIngredient: (ingredient: HotpotIngredientDef) => void;
+  onAcquireIngredient: (
+    ingredient: HotpotIngredientDef,
+    pos?: { x: number; y: number }
+  ) => void;
+  onDiscardIngredient?: () => void;
   onReturnToPlaza: () => void;
   onWalkTo?: (xPct: number, yPct: number) => void;
   walkCancelTick?: number;
@@ -711,11 +1041,13 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   playersInGarden,
   currentUserId,
   carriedIngredient,
+  collectedDreamIds = [],
   nyBuff = null,
   gardenPlots = null,
   getNow,
   onGardenPlotAction,
   onAcquireIngredient,
+  onDiscardIngredient,
   onReturnToPlaza,
   onWalkTo,
   walkCancelTick = 0,
@@ -735,10 +1067,14 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   const prevPlotsRef = useRef<Array<GardenPlotRecord | null>>([null, null, null, null]);
   const initializedPlotsRef = useRef(false);
   const getNowRef = useRef<() => number>(getNow ?? Date.now);
+  const collectedDreamIdsRef = useRef<string[]>(collectedDreamIds);
   const lastGardenEmitKeyRef = useRef<string>('');
   useEffect(() => {
     getNowRef.current = getNow ?? Date.now;
   }, [getNow]);
+  useEffect(() => {
+    collectedDreamIdsRef.current = collectedDreamIds;
+  }, [collectedDreamIds]);
 
   const cancelPendingWalkAction = () => {
     if (pendingActionTimerRef.current !== null) {
@@ -753,7 +1089,6 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     }
   }, [walkCancelTick]);
 
-  // Derive the 4 shared plot states directly from synced room.meta.gardenPlots
   const plots = useMemo(() => {
     return Array.from({ length: 4 }, (_, idx) => {
       const rec = gardenPlots?.[String(idx)] ?? null;
@@ -777,7 +1112,6 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     });
   }, [gardenPlots, nowMs]);
 
-  // Trigger PixiJS plot animations only for real transitions after initial mount
   useEffect(() => {
     if (!initializedPlotsRef.current) {
       for (let idx = 0; idx < 4; idx++) {
@@ -836,7 +1170,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   const showNotice = (msg: string) => {
     setNotice(msg);
     if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-    noticeTimerRef.current = window.setTimeout(() => setNotice(''), 2200);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(''), 2400);
   };
 
   const runAfterWalk = (
@@ -931,7 +1265,11 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     const executePlotAction = async () => {
       if (plot.status === 'empty') {
         const curBuff = nyBuff && nyBuff.until > getNowRef.current() ? nyBuff : null;
-        const nextCrop = pickIngredientBySource('garden', curBuff?.kind ?? null);
+        const nextCrop = pickIngredientBySource(
+          'garden',
+          curBuff?.kind ?? null,
+          collectedDreamIdsRef.current
+        );
         setPendingPlotIdx(idx);
         try {
           const res = await onGardenPlotAction(idx, 'plant', {
@@ -944,13 +1282,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
             return;
           }
           sfx.click();
-          showNotice(
-            nextCrop.rare
-              ? `🌟 好運發芽！種下了稀有 ${nextCrop.emoji} ${nextCrop.name}！`
-              : curBuff?.kind === 'bad'
-                ? '💀 壞籤影響，這次只種出普通菜苗～'
-                : '🌱 已播種！大家都能幫忙澆水加速喔～'
-          );
+          showNotice('🌱 已播種！成熟後採收才會揭曉是什麼食材喔～');
         } finally {
           setPendingPlotIdx(null);
         }
@@ -963,9 +1295,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           const res = await onGardenPlotAction(idx, 'water', {
             waterBoostMs: GARDEN_WATER_BOOST_MS,
           });
-          if (!res.ok) {
-            return;
-          }
+          if (!res.ok) return;
           sfx.click();
           const nextReadyAt = res.plot?.readyAt ?? plot.readyAt;
           const remain = Math.max(1, Math.ceil((nextReadyAt - getNowRef.current()) / 1000));
@@ -976,7 +1306,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         return;
       }
 
-      if (plot.status === 'ready' && plot.crop) {
+      if (plot.status === 'ready') {
         if (carriedIngredient) {
           sfx.wrong();
           showNotice(`手上已拿著「${carriedIngredient.name}」，先回廣場下鍋吧！`);
@@ -994,18 +1324,23 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
             );
             return;
           }
-          const wonCrop =
-            getIngredientById(res.harvestedCropId) ??
-            plot.crop ??
-            pickIngredientBySource('garden');
-          sfx.powerup();
-          onAcquireIngredient(wonCrop);
-          onGardenPlotAnim?.(idx, 'harvest', wonCrop.id);
-          showNotice(
-            wonCrop.rare
-              ? `🌟 超歐！採收到稀有 ${wonCrop.emoji} ${wonCrop.name}！`
-              : `採收了 ${wonCrop.emoji} ${wonCrop.name}！快回廣場下鍋吧`
+          // Roll crop at harvest time using the harvester's current buff/debuff
+          const curBuff = nyBuff && nyBuff.until > getNowRef.current() ? nyBuff : null;
+          const wonCrop = pickIngredientBySource(
+            'garden',
+            curBuff?.kind ?? null,
+            collectedDreamIdsRef.current
           );
+          sfx.powerup();
+          onAcquireIngredient(wonCrop, { x: targetX, y: targetY });
+          onGardenPlotAnim?.(idx, 'harvest', wonCrop.id);
+          if (wonCrop.tier === 'mine') {
+            showNotice(`💣 小心！採收到地雷食材 ${wonCrop.emoji} ${wonCrop.name}！`);
+          } else if (wonCrop.tier === 'dream') {
+            showNotice(`🌟 超歐！採收到夢幻食材 ${wonCrop.emoji} ${wonCrop.name}！`);
+          } else {
+            showNotice(`採收了 ${wonCrop.emoji} ${wonCrop.name}！快回廣場下鍋吧`);
+          }
         } finally {
           setPendingPlotIdx(null);
         }
@@ -1054,20 +1389,51 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       if (curBuff?.kind === 'bad') {
         setFishState('idle');
         sfx.wrong();
-        showNotice('💀 壞籤發威中…這次什麼都沒釣到！');
+        onGardenBurst?.(GARDEN_LAYOUT.pond.cx * 100, GARDEN_LAYOUT.pond.cy * 100, 'fish');
+        showNotice('💀 小凶水逆中！釣竿晃了半天什麼都沒釣到（但種菜有機會出松茸喔！）');
         return;
       }
-      const catchItem = pickIngredientBySource('fish', curBuff?.kind ?? null);
+      const catchItem = pickIngredientBySource(
+        'fish',
+        curBuff?.kind ?? null,
+        collectedDreamIdsRef.current
+      );
+      const pondX = Math.min(92, GARDEN_LAYOUT.pond.cx * 100 + 16);
+      const pondY = Math.min(88, GARDEN_LAYOUT.pond.cy * 100 + 4);
       setFishState('idle');
       sfx.powerup();
       onGardenBurst?.(GARDEN_LAYOUT.pond.cx * 100, GARDEN_LAYOUT.pond.cy * 100, 'fish');
-      onAcquireIngredient(catchItem);
-      showNotice(
-        catchItem.rare
-          ? `🌟 超歐！釣到稀有 ${catchItem.emoji} ${catchItem.name}！`
-          : `🎣 釣到了 ${catchItem.emoji} ${catchItem.name}！快回廣場下鍋吧`
-      );
+      onAcquireIngredient(catchItem, { x: pondX, y: pondY });
+      if (catchItem.tier === 'mine') {
+        showNotice(`💣 釣到地雷食材 ${catchItem.emoji} ${catchItem.name}！小心下鍋～`);
+      } else if (catchItem.tier === 'dream') {
+        showNotice(`🌟 超歐！釣到夢幻食材 ${catchItem.emoji} ${catchItem.name}！`);
+      } else {
+        showNotice(`🎣 釣到了 ${catchItem.emoji} ${catchItem.name}！快回廣場下鍋吧`);
+      }
     }
+  };
+
+  const handleTrashClick = () => {
+    if (!carriedIngredient) {
+      sfx.click();
+      showNotice('🗑️ 垃圾桶：手上拿著不要的食材時點我就能丟棄喔！');
+      return;
+    }
+    const trashX = Math.max(6, Math.min(94, GARDEN_LAYOUT.trash.cx * 100 - 4));
+    const trashY = Math.max(24, Math.min(90, GARDEN_LAYOUT.trash.cy * 100 + 4));
+    const discarded = carriedIngredient;
+    runAfterWalk(
+      trashX,
+      trashY,
+      () => {
+        sfx.click();
+        onGardenBurst?.(GARDEN_LAYOUT.trash.cx * 100, GARDEN_LAYOUT.trash.cy * 100, 'box');
+        onDiscardIngredient?.();
+        showNotice(`🗑️ 已丟棄 ${discarded.emoji} ${discarded.name}`);
+      },
+      '🚶 走去垃圾桶丟棄食材...'
+    );
   };
 
   const activeBuff = nyBuff && nyBuff.until > nowMs ? nyBuff : null;
@@ -1081,7 +1447,6 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       className="pointer-events-none absolute inset-0 overflow-hidden"
       style={{ zIndex: 25 }}
     >
-      {/* Transient Notice at top-center over the lawn */}
       <div className="pointer-events-none absolute inset-x-0 top-[20%] flex justify-center px-3">
         <AnimatePresence mode="wait">
           {notice && (
@@ -1098,7 +1463,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         </AnimatePresence>
       </div>
 
-      {/* 1. Fish Pond Transparent Hitbox (PixiJS renders koi, lotus, ripples & bobber) */}
+      {/* 1. Fish Pond Hitbox */}
       <button
         type="button"
         onClick={(e) => {
@@ -1133,7 +1498,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         </span>
       </button>
 
-      {/* 2. 4 Shared Garden Plot Transparent Hitboxes (pixel-aligned to drawGarden.ts getGardenPlotRects) */}
+      {/* 2. 4 Shared Garden Plot Hitboxes */}
       {plotRects.map((rect, idx) => {
         const plot = plots[idx];
         const remain = Math.max(1, Math.ceil((plot.readyAt - nowMs) / 1000));
@@ -1189,10 +1554,43 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         style={{ left: '59%', top: '79.5%' }}
         className="pointer-events-none absolute -translate-x-1/2 rounded-full bg-stone-950/65 px-2.5 py-0.5 text-[10px] font-black text-amber-200 shadow-xs backdrop-blur-[2px]"
       >
-        🌱 跨年共用菜圃（先採先贏）
+        🌱 跨年共用菜圃（採收揭曉）
       </span>
 
-      {/* Compact Floating Bottom Bar: Carried Ingredient + Buff + Return to Plaza + Count */}
+      {/* 3. Garden Trash Can Hitbox */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          handleTrashClick();
+        }}
+        style={{
+          left: `${GARDEN_LAYOUT.trash.cx * 100}%`,
+          top: `${GARDEN_LAYOUT.trash.cy * 100}%`,
+        }}
+        className={`pointer-events-auto group absolute flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center justify-end rounded-2xl transition active:scale-95 ${
+          carriedIngredient
+            ? 'hover:ring-2 hover:ring-rose-300/80'
+            : 'hover:ring-2 hover:ring-stone-300/50'
+        }`}
+        title={
+          carriedIngredient
+            ? `丟棄「${carriedIngredient.name}」`
+            : '垃圾桶：手上拿著不要的食材時點我丟棄'
+        }
+      >
+        <span
+          className={`translate-y-5 whitespace-nowrap rounded-full px-2 py-0.5 text-[9px] font-black shadow-xs backdrop-blur-[2px] sm:text-[10px] ${
+            carriedIngredient
+              ? 'bg-rose-600/90 text-white group-hover:bg-rose-500'
+              : 'bg-stone-950/65 text-stone-200 group-hover:bg-stone-950/85'
+          }`}
+        >
+          {carriedIngredient ? '🗑️ 丟棄' : '🗑️ 垃圾桶'}
+        </span>
+      </button>
+
+      {/* Compact Floating Bottom Bar */}
       <div className="pointer-events-none absolute inset-x-0 bottom-2.5 flex flex-wrap items-center justify-center gap-2 px-3">
         <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-emerald-200/40 bg-stone-950/75 px-3 py-1 text-[11px] font-black text-emerald-100 shadow-lg backdrop-blur-xs">
           <span>🌿 後院 {playersInGarden.length} 人</span>
@@ -1200,7 +1598,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           {carriedIngredient ? (
             <span className="inline-flex items-center gap-1 text-amber-200">
               <span>拿著</span>
-              <span>{carriedIngredient.emoji}</span>
+              <IngredientIcon id={carriedIngredient.id} emoji={carriedIngredient.emoji} />
               <span>{carriedIngredient.name}</span>
               <Check className="h-3.5 w-3.5 text-emerald-400" />
             </span>
