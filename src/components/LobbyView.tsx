@@ -342,15 +342,15 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   <input
                     type="range"
                     min={2}
-                    max={16}
+                    max={30}
                     value={maxPlayers}
                     onChange={(e) => setMaxPlayers(Number(e.target.value))}
                     className="w-full accent-rose-600"
                   />
                   <div className="mt-0.5 flex justify-between text-[10px] font-semibold text-stone-400">
                     <span>2 人</span>
-                    <span>8 人</span>
                     <span>16 人</span>
+                    <span>30 人</span>
                   </div>
                 </div>
               </motion.div>

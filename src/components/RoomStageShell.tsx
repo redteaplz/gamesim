@@ -28,6 +28,9 @@ export interface WaitingStageState {
   codeCopied: boolean;
   inviteCopied: boolean;
   canNativeShare: boolean;
+  isCurrentReady?: boolean;
+  nyCountdownTargetAt?: number | null;
+  wishCount?: number;
 }
 
 export interface WaitingStageHandlers {
@@ -42,6 +45,10 @@ export interface WaitingStageHandlers {
   onNativeShare: () => void;
   onLeaveClick: () => void;
   onPlayerClick: (player: PlayerState) => void;
+  onToggleReady?: () => void;
+  onStartTrialCountdown?: () => void;
+  onTriggerNewYearAction?: (action: 'firework' | 'cheers' | 'hotpot' | 'fortune') => void;
+  onOpenWishWall?: () => void;
 }
 
 interface RoomStageShellProps {
@@ -206,7 +213,10 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           prev.gameTitle === next.gameTitle &&
           prev.codeCopied === next.codeCopied &&
           prev.inviteCopied === next.inviteCopied &&
-          prev.canNativeShare === next.canNativeShare
+          prev.canNativeShare === next.canNativeShare &&
+          prev.isCurrentReady === next.isCurrentReady &&
+          prev.nyCountdownTargetAt === next.nyCountdownTargetAt &&
+          prev.wishCount === next.wishCount
         ) {
           return prev;
         }
@@ -456,6 +466,13 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
       onPlayerClick: (player: PlayerState) =>
         waitingHandlersRef.current?.onPlayerClick(player),
       onNextAction: () => nextActionRef.current?.(),
+      onToggleReady: () => waitingHandlersRef.current?.onToggleReady?.(),
+      onStartTrialCountdown: () =>
+        waitingHandlersRef.current?.onStartTrialCountdown?.(),
+      onTriggerNewYearAction: (
+        action: 'firework' | 'cheers' | 'hotpot' | 'fortune'
+      ) => waitingHandlersRef.current?.onTriggerNewYearAction?.(action),
+      onOpenWishWall: () => waitingHandlersRef.current?.onOpenWishWall?.(),
     }),
     []
   );
@@ -536,6 +553,13 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           nextWaitingText={playingStageProps?.nextWaitingText ?? null}
           onNextAction={stageCallbacks.onNextAction}
           theme={theme}
+          isCurrentReady={waitingState?.isCurrentReady ?? false}
+          onToggleReady={stageCallbacks.onToggleReady}
+          nyCountdownTargetAt={waitingState?.nyCountdownTargetAt ?? null}
+          onStartTrialCountdown={stageCallbacks.onStartTrialCountdown}
+          onTriggerNewYearAction={stageCallbacks.onTriggerNewYearAction}
+          onOpenWishWall={stageCallbacks.onOpenWishWall}
+          wishCount={waitingState?.wishCount ?? 0}
         />
       )}
 
@@ -556,6 +580,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           secretBankEnabled={secretBankEnabled}
           onSecretBankEnabledChange={onSecretBankEnabledChange}
           onHostQuestionOrderChange={setHostQuestionOrder}
+          theme={theme}
         />
       ) : isMusicQuiz ? (
         <MusicQuizView

@@ -191,7 +191,7 @@ export class LocalRoomAdapter implements RoomAdapter {
       code = generateRoomCode(4);
     }
 
-    const clampedMax = Math.min(16, Math.max(2, Math.round(maxPlayers)));
+    const clampedMax = Math.min(30, Math.max(2, Math.round(maxPlayers)));
     const now = this.getServerNow();
     const spawn = randomFloorSpot();
     const assignedColor = pickRandomUnusedColor([]);

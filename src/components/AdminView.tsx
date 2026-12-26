@@ -716,7 +716,7 @@ export const AdminView: React.FC = () => {
                   }`}
                 >
                   <Palette className="h-3.5 w-3.5" />
-                  佈景主題（{appTheme === 'christmas' ? '🎄 聖誕' : '🎉 預設'}）
+                  佈景主題（{appTheme === 'christmas' ? '🎄 聖誕' : appTheme === 'newyear' ? '🎆 跨年' : '🎉 預設'}）
                 </button>
               </div>
 

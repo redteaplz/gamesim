@@ -136,7 +136,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     options?: { strictHost?: boolean }
   ): Promise<RoomData> {
     const user = await this.ensureUser(profile);
-    const clampedMax = Math.min(16, Math.max(2, Math.round(maxPlayers)));
+    const clampedMax = Math.min(30, Math.max(2, Math.round(maxPlayers)));
     const now = this.getServerNow();
     const spawn = randomFloorSpot();
     const assignedColor = pickRandomUnusedColor([]);

@@ -554,6 +554,63 @@ const HAT_GRAPHICS: Record<string, HatGraphicDef> = {
       </svg>
     ),
   },
+  glasses_2027: {
+    topClass: '-top-3.5',
+    svg: (
+      <svg width="34" height="18" viewBox="0 0 34 18" fill="none">
+        <rect x="2" y="5" width="12" height="9.5" rx="3" fill="#1E1B4B" stroke="#FACC15" strokeWidth="2" />
+        <rect x="20" y="5" width="12" height="9.5" rx="3" fill="#1E1B4B" stroke="#FACC15" strokeWidth="2" />
+        <rect x="14" y="8.5" width="6" height="2.4" fill="#FACC15" />
+        <line x1="5" y1="12" x2="9" y2="7.5" stroke="#FEF08A" strokeWidth="1.5" strokeLinecap="round" />
+        <line x1="23" y1="12" x2="27" y2="7.5" stroke="#FEF08A" strokeWidth="1.5" strokeLinecap="round" />
+        <circle cx="17" cy="3.5" r="2.2" fill="#F43F5E" stroke="#FEF08A" strokeWidth="1" />
+      </svg>
+    ),
+  },
+  ingot_hat: {
+    topClass: '-top-4',
+    svg: (
+      <svg width="32" height="20" viewBox="0 0 32 20" fill="none">
+        <path
+          d="M2 13C3 18.5 29 18.5 30 13C27 9 22 12 21 8C19 3.5 13 3.5 11 8C10 12 5 9 2 13Z"
+          fill="#FACC15"
+          stroke="#B45309"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+        <ellipse cx="16" cy="8.5" rx="4.5" ry="2.4" fill="#FEF08A" stroke="#D97706" strokeWidth="0.9" />
+        <circle cx="16" cy="14" r="1.8" fill="#DC2626" />
+      </svg>
+    ),
+  },
+  gold_tiara: {
+    topClass: '-top-4.5',
+    svg: (
+      <svg width="30" height="22" viewBox="0 0 30 22" fill="none">
+        <path d="M4 19C6 12.5 24 12.5 26 19" stroke="#FACC15" strokeWidth="2.4" strokeLinecap="round" />
+        <line x1="9" y1="14" x2="7" y2="7" stroke="#FDE047" strokeWidth="1.6" />
+        <line x1="15" y1="13" x2="15" y2="4" stroke="#FDE047" strokeWidth="1.8" />
+        <line x1="21" y1="14" x2="23" y2="7" stroke="#FDE047" strokeWidth="1.6" />
+        <circle cx="7" cy="6.5" r="2.3" fill="#F43F5E" stroke="#FEF08A" strokeWidth="0.9" />
+        <circle cx="15" cy="3.8" r="2.8" fill="#FACC15" stroke="#FFFFFF" strokeWidth="1" />
+        <circle cx="23" cy="6.5" r="2.3" fill="#38BDF8" stroke="#FEF08A" strokeWidth="0.9" />
+      </svg>
+    ),
+  },
+  lantern_band: {
+    topClass: '-top-4.5',
+    svg: (
+      <svg width="32" height="22" viewBox="0 0 32 22" fill="none">
+        <path d="M5 19C7 13 25 13 27 19" stroke="#991B1B" strokeWidth="2.5" strokeLinecap="round" />
+        <line x1="10" y1="15" x2="7.5" y2="10" stroke="#FACC15" strokeWidth="1.5" />
+        <line x1="22" y1="15" x2="24.5" y2="10" stroke="#FACC15" strokeWidth="1.5" />
+        <ellipse cx="7.5" cy="8" rx="3.8" ry="4.4" fill="#EF4444" stroke="#FACC15" strokeWidth="1.1" />
+        <ellipse cx="24.5" cy="8" rx="3.8" ry="4.4" fill="#EF4444" stroke="#FACC15" strokeWidth="1.1" />
+        <rect x="5.7" y="2.6" width="3.6" height="1.5" fill="#FACC15" />
+        <rect x="22.7" y="2.6" width="3.6" height="1.5" fill="#FACC15" />
+      </svg>
+    ),
+  },
 };
 
 export function getHatGraphic(hatId: string | null | undefined): HatGraphicDef | null {

@@ -98,7 +98,7 @@
       "theme": {
         ".read": true,
         ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'YOUR_ADMIN_EMAIL@gmail.com'",
-        ".validate": "newData.val() === 'default' || newData.val() === 'christmas'"
+        ".validate": "newData.val() === 'default' || newData.val() === 'christmas' || newData.val() === 'newyear'"
       }
     },
     "secretBanks": {

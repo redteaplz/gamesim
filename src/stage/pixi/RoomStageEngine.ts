@@ -20,7 +20,9 @@ import {
   drawChristmasTreeProp,
   drawCoffeeProp,
   drawJukeboxProp,
+  drawOdenStallProp,
   drawRoomFloor,
+  drawShrineProp,
   drawWardrobeProp,
 } from './drawProps';
 import { LoungeChairEntity } from './LoungeChairEntity';
@@ -337,7 +339,7 @@ export class RoomStageEngine {
               st.sitAnim.startStandUp(st.x, st.y, hopX, hopY);
             } else {
               st.activeChairDef = null;
-              st.walkAnim.setWaypoints(st.x, st.y, p.targetX, p.targetY, true);
+              st.walkAnim.setWaypoints(st.x, st.y, p.targetX, p.targetY, !snap.openPlaza);
             }
           }
         } else if (seatChair && (chairMoved || snap.isPlayingStage)) {
@@ -365,7 +367,7 @@ export class RoomStageEngine {
             if (st.sitAnim.isActive()) {
               st.postStandTarget = { x: p.targetX, y: p.targetY };
             } else {
-              st.walkAnim.setWaypoints(st.x, st.y, p.targetX, p.targetY, true);
+              st.walkAnim.setWaypoints(st.x, st.y, p.targetX, p.targetY, !snap.openPlaza);
             }
           } else if (st.walkAnim.mode === 'idle' && !st.sitAnim.isActive()) {
             st.walkAnim.facing = p.facing;
@@ -479,6 +481,43 @@ export class RoomStageEngine {
     });
   }
 
+  public emitFireworkAt(xPct: number, yPct: number): void {
+    const px = (xPct / 100) * this.width;
+    const py = (yPct / 100) * this.height;
+    const palettes = [
+      [0xfacc15, 0xfb923c, 0xfef08a, 0xffffff],
+      [0xf43f5e, 0xfda4af, 0xfacc15, 0xf0abfc],
+      [0x38bdf8, 0xfacc15, 0x34d399, 0xffffff],
+    ];
+    const pal = palettes[Math.floor(Math.random() * palettes.length)];
+    this.particles.emitFireworkBurst(px, py, pal);
+  }
+
+  public emitFireworkShow(): void {
+    const spots = [
+      { x: 24, y: 30 },
+      { x: 50, y: 24 },
+      { x: 76, y: 31 },
+      { x: 35, y: 40 },
+      { x: 65, y: 38 },
+      { x: 50, y: 46 },
+    ];
+    spots.forEach((spot, idx) => {
+      window.setTimeout(() => {
+        if (!this.destroyed && this.ready) {
+          this.emitFireworkAt(
+            spot.x + (Math.random() - 0.5) * 6,
+            spot.y + (Math.random() - 0.5) * 5
+          );
+        }
+      }, idx * 240);
+    });
+  }
+
+  public emitCheersAt(xPct: number, yPct: number): void {
+    this.particles.emitCheersBurst((xPct / 100) * this.width, (yPct / 100) * this.height - 20);
+  }
+
   private emitStageTransitionBurst(): void {
     const cx = this.width * 0.5;
     const cy = this.height * 0.545;
@@ -569,15 +608,17 @@ export class RoomStageEngine {
       }
     }
 
-    // 3. Check chairs (available or own chair)
-    const occupiedSet = new Set(snap.occupiedChairIds);
-    for (const chair of snap.chairs) {
-      const canClick = !occupiedSet.has(chair.id) || snap.myChairId === chair.id;
-      if (!canClick) continue;
-      const cx = (chair.x / 100) * this.width;
-      const cy = (chair.y / 100) * this.height;
-      if (Math.hypot(x - cx, y - cy) <= 24) {
-        return { kind: 'chair', chair };
+    // 3. Check chairs (available or own chair, skipped in open-plaza mode)
+    if (!snap.openPlaza) {
+      const occupiedSet = new Set(snap.occupiedChairIds);
+      for (const chair of snap.chairs) {
+        const canClick = !occupiedSet.has(chair.id) || snap.myChairId === chair.id;
+        if (!canClick) continue;
+        const cx = (chair.x / 100) * this.width;
+        const cy = (chair.y / 100) * this.height;
+        if (Math.hypot(x - cx, y - cy) <= 24) {
+          return { kind: 'chair', chair };
+        }
       }
     }
 
@@ -655,6 +696,7 @@ export class RoomStageEngine {
 
     const snap = this.snapshot;
     const isXmas = snap.theme === 'christmas';
+    const isNewYear = snap.theme === 'newyear';
     const nowMs = Date.now() + snap.clockOffsetMs;
 
     // Smooth transition blends synchronized with the 500ms container height transition
@@ -684,11 +726,14 @@ export class RoomStageEngine {
       drawCentralTable(this.tableG, w, h, this.playingBlend, snap.theme);
     }
 
-    // 2. Sculpted lounge chairs gliding smoothly between waiting & playing rings
+    // 2. Sculpted lounge chairs (hidden during New Year open-plaza gathering)
+    this.chairsLayer.visible = !snap.openPlaza;
     const activeChairIds = new Set<number>();
     const occupiedSet = new Set(snap.occupiedChairIds);
     const targetChairScale =
-      Math.min(1.05, Math.max(0.76, w / 860)) * (1 - 0.08 * this.playingBlend);
+      Math.min(1.05, Math.max(0.76, w / 860)) *
+      (snap.chairs.length > 16 ? 0.86 : 1) *
+      (1 - 0.08 * this.playingBlend);
     const chairLerp = 1 - Math.exp(-dtSec * 9.5);
     for (const chair of snap.chairs) {
       activeChairIds.add(chair.id);
@@ -774,7 +819,10 @@ export class RoomStageEngine {
             }
           }
         } else if (prop.id === 'coffee') {
-          if (isActive) {
+          if (isNewYear) {
+            this.propStaticKey.delete(prop.id);
+            drawOdenStallProp(g, isActive, this.timeSec, s);
+          } else if (isActive) {
             this.propStaticKey.delete(prop.id);
             drawCoffeeProp(g, true, this.timeSec, s);
           } else {
@@ -785,7 +833,10 @@ export class RoomStageEngine {
             }
           }
         } else if (prop.id === 'jukebox') {
-          if (isActive) {
+          if (isNewYear) {
+            this.propStaticKey.delete(prop.id);
+            drawShrineProp(g, isActive, this.timeSec, s);
+          } else if (isActive) {
             this.propStaticKey.delete(prop.id);
             if (isXmas) {
               drawChristmasTreeProp(g, true, this.timeSec, s);
@@ -812,10 +863,10 @@ export class RoomStageEngine {
         if (this.ambientSpawnTimer >= 0.24) {
           this.ambientSpawnTimer = 0;
           const coffeeProp = ROOM_PROPS.find((p) => p.id === 'coffee');
-          if (coffeeProp && propSet.has('coffee')) {
+          if (coffeeProp && (propSet.has('coffee') || isNewYear)) {
             this.particles.emit({
               kind: 'steam',
-              x: (coffeeProp.x / 100) * w - 12 * basePropScale + (Math.random() - 0.5) * 6,
+              x: (coffeeProp.x / 100) * w - 10 * basePropScale + (Math.random() - 0.5) * 6,
               y: (coffeeProp.y / 100) * h - 14 * basePropScale,
               vx: (Math.random() - 0.5) * 8,
               vy: -22 - Math.random() * 14,
@@ -823,13 +874,13 @@ export class RoomStageEngine {
               endSize: 6.5,
               maxLife: 0.9,
               color: 0xffffff,
-              alpha: 0.55,
+              alpha: isNewYear ? 0.42 : 0.55,
               swayAmp: 3,
               swayFreq: 5,
             });
           }
           const jukeProp = ROOM_PROPS.find((p) => p.id === 'jukebox');
-          if (jukeProp && propSet.has('jukebox') && !isXmas) {
+          if (jukeProp && propSet.has('jukebox') && !isXmas && !isNewYear) {
             this.particles.emit({
               kind: 'note',
               x: (jukeProp.x / 100) * w + (Math.random() - 0.5) * 18,
@@ -849,7 +900,7 @@ export class RoomStageEngine {
       }
     }
 
-    // 4. Subtle indoor Christmas snow particles
+    // 4. Subtle indoor Christmas snow particles / New Year rising warm lantern embers
     if (isXmas) {
       this.snowSpawnTimer += dtSec;
       if (this.snowSpawnTimer >= 0.16) {
@@ -867,6 +918,25 @@ export class RoomStageEngine {
           alpha: 0.72,
           swayAmp: 8 + Math.random() * 10,
           swayFreq: 1.4 + Math.random() * 1.2,
+        });
+      }
+    } else if (isNewYear) {
+      this.snowSpawnTimer += dtSec;
+      if (this.snowSpawnTimer >= 0.28) {
+        this.snowSpawnTimer = 0;
+        this.particles.emit({
+          kind: Math.random() > 0.45 ? 'sparkle' : 'dust',
+          x: Math.random() * w,
+          y: h * 0.92,
+          vx: (Math.random() - 0.5) * 12,
+          vy: -22 - Math.random() * 20,
+          size: 2.2 + Math.random() * 2.2,
+          endSize: 0.4,
+          maxLife: 3.4 + Math.random() * 2,
+          color: Math.random() > 0.35 ? 0xfbbf24 : 0xfb7185,
+          alpha: 0.65,
+          swayAmp: 10 + Math.random() * 12,
+          swayFreq: 1.2 + Math.random() * 0.9,
         });
       }
     }
@@ -1017,7 +1087,11 @@ export class RoomStageEngine {
         st.effectTimer = 0;
         const px = (st.x / 100) * w;
         const py = (st.y / 100) * h;
-        if (p.isGlowing || p.activeGiftEffect === 'gift_star') {
+        if (
+          p.isGlowing ||
+          p.activeGiftEffect === 'gift_star' ||
+          p.activeGiftEffect === 'fortune_daji'
+        ) {
           this.particles.emit({
             kind: 'sparkle',
             x: px + (Math.random() - 0.5) * 34 * giantScale,
@@ -1026,8 +1100,37 @@ export class RoomStageEngine {
             size: 3 + Math.random() * 2,
             endSize: 0.4,
             maxLife: 0.65,
-            color: p.activeGiftEffect === 'gift_star' ? 0xfef08a : 0xfacc15,
+            color:
+              p.activeGiftEffect === 'gift_star' ||
+              p.activeGiftEffect === 'fortune_daji'
+                ? 0xfef08a
+                : 0xfacc15,
             alpha: 0.95,
+          });
+        } else if (p.activeGiftEffect === 'fortune_lucky') {
+          this.particles.emit({
+            kind: 'sparkle',
+            x: px + (Math.random() - 0.5) * 34,
+            y: py - 14 - Math.random() * 26,
+            vy: -20 - Math.random() * 12,
+            size: 3 + Math.random() * 2,
+            endSize: 0.4,
+            maxLife: 0.68,
+            color: Math.random() > 0.5 ? 0xc084fc : 0xfde047,
+            alpha: 0.95,
+          });
+        } else if (p.activeGiftEffect === 'fortune_chill') {
+          this.particles.emit({
+            kind: 'steam',
+            x: px + (Math.random() - 0.5) * 26,
+            y: py - 24,
+            vy: -22 - Math.random() * 12,
+            size: 3.2,
+            endSize: 6.2,
+            maxLife: 0.78,
+            color: 0xfdba74,
+            alpha: 0.7,
+            swayAmp: 5,
           });
         } else if (p.activeGiftEffect === 'gift_snow') {
           this.particles.emit({
@@ -1042,7 +1145,10 @@ export class RoomStageEngine {
             alpha: 0.9,
             swayAmp: 6,
           });
-        } else if (p.activeGiftEffect === 'gift_candy') {
+        } else if (
+          p.activeGiftEffect === 'gift_candy' ||
+          p.activeGiftEffect === 'fortune_love'
+        ) {
           this.particles.emit({
             kind: 'heart',
             x: px + (Math.random() - 0.5) * 32,

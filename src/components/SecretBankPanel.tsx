@@ -268,7 +268,7 @@ export const SecretBankPanel: React.FC<SecretBankPanelProps> = ({
             <input
               type="range"
               min={2}
-              max={16}
+              max={30}
               value={maxPlayers}
               onChange={(e) => setMaxPlayers(Number(e.target.value))}
               className="mt-2 w-full accent-amber-400"

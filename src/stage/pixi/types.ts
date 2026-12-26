@@ -1,5 +1,6 @@
 import type { AppThemeId } from '../../platform/theme';
 import type {
+  FortuneEffect,
   GiftEffect,
   KickEvent,
   PlayerPoseEffect,
@@ -41,7 +42,7 @@ export interface PixiPlayerSnapshot {
   effectType: PlayerPoseEffect | null;
   effectStartAt?: number;
   effectUntil?: number;
-  activeGiftEffect: GiftEffect | null;
+  activeGiftEffect: GiftEffect | FortuneEffect | null;
   activeProp: RoomPropId | null;
   isOffline: boolean;
   seatId: number | null;
@@ -60,6 +61,7 @@ export interface PixiKickSnapshot {
 
 export interface PixiStageSnapshot {
   theme: AppThemeId;
+  openPlaza?: boolean;
   stageMode: StageMode;
   isWaiting: boolean;
   isPlayingStage: boolean;

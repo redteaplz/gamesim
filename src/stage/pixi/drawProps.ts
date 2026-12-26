@@ -12,8 +12,57 @@ export function drawRoomFloor(
   theme: AppThemeId
 ): void {
   const isXmas = theme === 'christmas';
+  const isNewYear = theme === 'newyear';
   const t = Math.max(0, Math.min(1, playBlend));
   g.clear();
+
+  if (isNewYear) {
+    // Rich warm twilight courtyard plaza
+    g.rect(0, 0, w, h).fill(0x231932);
+    // Warm golden ambient center glow
+    const cx = w * 0.5;
+    const cy = h * (0.55 - 0.01 * t);
+    g.ellipse(cx, cy, w * 0.44, h * 0.39).fill({ color: 0x7c2d12, alpha: 0.24 });
+    g.ellipse(cx, cy, w * 0.28, h * 0.25).fill({ color: 0xd97706, alpha: 0.14 });
+
+    // Subtle stone courtyard tile grid
+    const step = Math.max(30, Math.min(44, Math.round(w * 0.044)));
+    for (let x = 0; x <= w; x += step) {
+      g.moveTo(x, 0).lineTo(x, h).stroke({ color: 0xfbbf24, width: 1, alpha: 0.065 });
+    }
+    for (let y = 0; y <= h; y += step) {
+      g.moveTo(0, y).lineTo(w, y).stroke({ color: 0xfb7185, width: 1, alpha: 0.055 });
+    }
+
+    // Flat walkable golden-red gathering circle motif (no obstacle!)
+    const ringRx = w * (0.31 + 0.04 * t);
+    const ringRy = h * (0.28 + 0.05 * t);
+    g.ellipse(cx, cy, ringRx, ringRy).fill({ color: 0x991b1b, alpha: 0.16 });
+    const segs = 48;
+    for (let i = 0; i < segs; i += 2) {
+      const a0 = (Math.PI * 2 * i) / segs;
+      const a1 = (Math.PI * 2 * (i + 1)) / segs;
+      g.moveTo(cx + Math.cos(a0) * ringRx, cy + Math.sin(a0) * ringRy)
+        .lineTo(cx + Math.cos(a1) * ringRx, cy + Math.sin(a1) * ringRy)
+        .stroke({ color: 0xfbbf24, width: 1.8, alpha: 0.32 });
+    }
+    // Delicate inner hearth pattern while open plaza is active
+    const motifAlpha = Math.max(0, 1 - t * 2);
+    if (motifAlpha > 0.02) {
+      g.ellipse(cx, cy, w * 0.11, h * 0.085)
+        .fill({ color: 0x450a0a, alpha: 0.25 * motifAlpha })
+        .stroke({ color: 0xf59e0b, width: 1.4, alpha: 0.34 * motifAlpha });
+      g.ellipse(cx, cy, w * 0.055, h * 0.042).stroke({
+        color: 0xfde68a,
+        width: 1.2,
+        alpha: 0.28 * motifAlpha,
+      });
+    }
+
+    const wallH = h * (0.165 - 0.03 * t);
+    g.rect(0, wallH, w, 18).fill({ color: 0x090510, alpha: 0.28 });
+    return;
+  }
 
   // Floor base
   g.rect(0, 0, w, h).fill(isXmas ? 0xf4efe7 : 0xf7efe6);
@@ -64,6 +113,7 @@ export function drawRoomFloor(
 
 /**
  * Draws the large central party table and its soft contact shadow.
+ * Skipped during New Year waiting mode so the courtyard stays completely open for up to 30 players.
  */
 export function drawCentralTable(
   g: Graphics,
@@ -73,8 +123,15 @@ export function drawCentralTable(
   theme: AppThemeId
 ): void {
   const isXmas = theme === 'christmas';
+  const isNewYear = theme === 'newyear';
   const t = Math.max(0, Math.min(1, playBlend));
   g.clear();
+
+  // No central table obstacle while gathering in New Year open plaza
+  if (isNewYear && t < 0.04) {
+    return;
+  }
+  const tableAlpha = isNewYear ? Math.min(1, (t - 0.04) / 0.7) : 1;
 
   const cx = w * 0.5;
   const cy = h * 0.545;
@@ -84,26 +141,34 @@ export function drawCentralTable(
   // Soft grounded shadow
   g.ellipse(cx, cy + h * 0.032, rx * 1.04, ry * 1.02).fill({
     color: 0x1c1917,
-    alpha: 0.16,
+    alpha: 0.16 * tableAlpha,
   });
 
   // 3D wooden rim thickness
   g.ellipse(cx, cy + 5, rx, ry)
-    .fill(isXmas ? 0x6b4226 : 0x8a5a36)
-    .stroke({ color: isXmas ? 0x452715 : 0x694225, width: 2 });
+    .fill({ color: isXmas ? 0x6b4226 : isNewYear ? 0x5c1a1b : 0x8a5a36, alpha: tableAlpha })
+    .stroke({
+      color: isXmas ? 0x452715 : isNewYear ? 0x2e0b0b : 0x694225,
+      width: 2,
+      alpha: tableAlpha,
+    });
 
   // Main wooden tabletop surface
   g.ellipse(cx, cy, rx, ry)
-    .fill(isXmas ? 0xc28b59 : 0xcf9762)
-    .stroke({ color: isXmas ? 0x7c4d27 : 0x9a6b43, width: 3.5 });
+    .fill({ color: isXmas ? 0xc28b59 : isNewYear ? 0x9c4221 : 0xcf9762, alpha: tableAlpha })
+    .stroke({
+      color: isXmas ? 0x7c4d27 : isNewYear ? 0xf59e0b : 0x9a6b43,
+      width: 3.5,
+      alpha: tableAlpha,
+    });
 
   // Warm upper highlight sheen
   g.ellipse(cx, cy - ry * 0.08, rx * 0.88, ry * 0.8)
-    .fill({ color: 0xe6be93, alpha: 0.42 })
-    .stroke({ color: 0xfef3c7, width: 1.3, alpha: 0.45 });
+    .fill({ color: isNewYear ? 0xfde68a : 0xe6be93, alpha: (isNewYear ? 0.2 : 0.42) * tableAlpha })
+    .stroke({ color: 0xfef3c7, width: 1.3, alpha: 0.45 * tableAlpha });
 
   // Decorative mini cup & popcorn silhouettes fade out smoothly when entering the game stage
-  const decoAlpha = Math.max(0, 1 - t * 2.4);
+  const decoAlpha = isNewYear ? 0 : Math.max(0, 1 - t * 2.4);
   if (decoAlpha > 0.02) {
     // Left mini soda cup
     const lx = cx - rx * 0.62;
@@ -390,4 +455,102 @@ export function drawChristmasTreeProp(
   g.rect(-14, 16, 2, 8).fill(0xfacc15);
   g.roundRect(8, 17, 11, 7.5, 1.5).fill(0x2563eb).stroke({ color: 0x1e3a8a, width: 1.1 });
   g.rect(12.5, 17, 2, 7.5).fill(0xfef08a);
+}
+
+/**
+ * New Year theme reskin for the coffee bar corner: warm steaming oden / hot drink stall.
+ */
+export function drawOdenStallProp(
+  g: Graphics,
+  isActive: boolean,
+  timeSec: number,
+  scale: number
+): void {
+  g.clear();
+  g.scale.set(scale);
+
+  if (isActive) {
+    const pulse = 1 + Math.sin(timeSec * 5.5) * 0.1;
+    g.ellipse(0, 0, 36 * pulse, 30 * pulse).fill({
+      color: 0xfb923c,
+      alpha: 0.26,
+    });
+  }
+  // Shadow
+  g.ellipse(0, 24, 31, 6.5).fill({ color: 0x090510, alpha: 0.35 });
+  // Back warm cloth panel
+  g.roundRect(-27, -18, 54, 22, 2).fill(0x451a03).stroke({ color: 0xf59e0b, width: 1.4 });
+  // Noren curtains (vermilion & gold)
+  for (let i = 0; i < 4; i++) {
+    const nx = -26 + i * 13.5;
+    g.roundRect(nx, -20, 12, 10, 1.5)
+      .fill(i % 2 === 0 ? 0xb91c1c : 0x991b1b)
+      .stroke({ color: 0xfde68a, width: 0.9 });
+  }
+  // Wooden roof beam
+  g.roundRect(-31, -26, 62, 6, 2).fill(0x78350f).stroke({ color: 0xfbbf24, width: 1.4 });
+  // Steaming hotpot / oden pot on counter
+  g.roundRect(-17, -4, 22, 9, 2).fill(0x57534e).stroke({ color: 0x292524, width: 1.5 });
+  g.ellipse(-6, -3.5, 9.5, 3).fill(0xfdba74);
+  // Little floating hotpot ingredients
+  g.circle(-10, -3.5, 1.8).fill(0xfef08a);
+  g.circle(-4, -4, 2).fill(0xef4444);
+  g.circle(-1.5, -2.5, 1.6).fill(0x22c55e);
+  // Warm side cups
+  g.roundRect(10, -2, 6, 6, 1.2).fill(0xfef3c7).stroke({ color: 0x92400e, width: 1 });
+  g.roundRect(17, -1, 5.5, 5, 1.2).fill(0xfca5a5).stroke({ color: 0x991b1b, width: 1 });
+  // Counter slab & front wood
+  g.roundRect(-29, 3, 58, 5.5, 2).fill(0xb45309).stroke({ color: 0xfde68a, width: 1.3 });
+  g.roundRect(-26, 8, 52, 14, 2).fill(0x78350f).stroke({ color: 0x451a03, width: 1.6 });
+  // Hanging glowing red lantern on left corner
+  const glow = 0.78 + Math.sin(timeSec * 4) * 0.22;
+  g.circle(-27, -10, 9).fill({ color: 0xf97316, alpha: 0.25 * glow });
+  g.ellipse(-27, -10, 5.5, 7).fill(0xef4444).stroke({ color: 0xfacc15, width: 1.3 });
+  g.rect(-29, -17.5, 4, 1.8).fill(0xfacc15);
+  g.rect(-29, -3.2, 4, 1.8).fill(0xfacc15);
+}
+
+/**
+ * New Year theme reskin for the jukebox corner: 2027 fortune shrine & firework rack.
+ */
+export function drawShrineProp(
+  g: Graphics,
+  isActive: boolean,
+  timeSec: number,
+  scale: number
+): void {
+  g.clear();
+  const wobble = isActive ? Math.sin(timeSec * 9) * 0.045 : 0;
+  g.scale.set(scale);
+  g.rotation = wobble;
+
+  if (isActive) {
+    g.circle(0, -4, 34 + Math.sin(timeSec * 6) * 4).fill({
+      color: 0xfacc15,
+      alpha: 0.24,
+    });
+  }
+  // Shadow
+  g.ellipse(0, 24, 24, 6.5).fill({ color: 0x090510, alpha: 0.35 });
+  // Mini torii-style festive frame
+  g.roundRect(-18, -14, 4.5, 36, 1).fill(0xdc2626).stroke({ color: 0x7f1d1d, width: 1.2 });
+  g.roundRect(13.5, -14, 4.5, 36, 1).fill(0xdc2626).stroke({ color: 0x7f1d1d, width: 1.2 });
+  g.roundRect(-24, -22, 48, 5, 2).fill(0xdc2626).stroke({ color: 0xfacc15, width: 1.4 });
+  g.roundRect(-20, -14, 40, 3.5, 1).fill(0xb91c1c).stroke({ color: 0xfacc15, width: 1 });
+  // Hanging golden plaque
+  g.roundRect(-5, -19, 10, 8, 1.5).fill(0x1e1b4b).stroke({ color: 0xfacc15, width: 1.4 });
+  g.circle(0, -15, 2).fill(0xfef08a);
+  // Fortune stick barrel (Omikuji)
+  g.roundRect(-11, 2, 22, 19, 3).fill(0xfef3c7).stroke({ color: 0xb45309, width: 1.8 });
+  g.rect(-11, 6, 22, 4).fill(0xdc2626);
+  // Wooden fortune sticks poking out
+  g.rect(-6, -5, 2.2, 8).fill(0xfbbf24);
+  g.rect(-2, -7, 2.2, 10).fill(0xfde047);
+  g.rect(2.5, -4, 2.2, 7).fill(0xf59e0b);
+  g.rect(6, -6, 2.2, 9).fill(0xef4444);
+  // Small glowing fireworks sparkle at top
+  const blink = 0.55 + Math.sin(timeSec * 6.5) * 0.45;
+  g.circle(0, -27, 4).fill({ color: 0xfacc15, alpha: 0.35 * blink });
+  g.circle(-18, -26, 2.2).fill({ color: 0xf43f5e, alpha: blink });
+  g.circle(18, -26, 2.2).fill({ color: 0x38bdf8, alpha: 1.2 - blink * 0.5 });
 }

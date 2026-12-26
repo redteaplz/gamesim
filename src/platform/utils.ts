@@ -54,6 +54,10 @@ export const HAT_OPTIONS: HatOption[] = [
   { id: 'elf_hat', name: '精靈尖帽', icon: '🧝' },
   { id: 'xmas_tree_hat', name: '聖誕樹帽', icon: '🎄' },
   { id: 'snowman_hat', name: '雪人禮帽', icon: '⛄' },
+  { id: 'glasses_2027', name: '2027 眼鏡', icon: '🥳' },
+  { id: 'ingot_hat', name: '招財元寶帽', icon: '🪙' },
+  { id: 'gold_tiara', name: '金星派對冠', icon: '✨' },
+  { id: 'lantern_band', name: '紅燈籠髮箍', icon: '🏮' },
 ];
 
 export function getHatOption(hatId: string | null | undefined): HatOption | null {
@@ -260,6 +264,31 @@ export const sfx = {
     playTone(293.66, 0.14, 'triangle', 0.055, 0);
     playTone(261.63, 0.16, 'triangle', 0.05, 0.12);
     playTone(220, 0.26, 'sawtooth', 0.032, 0.24);
+  },
+  firework: () => {
+    playTone(420, 0.12, 'sine', 0.04, 0);
+    playTone(760, 0.14, 'sine', 0.045, 0.05);
+    playTone(140, 0.22, 'sawtooth', 0.055, 0.1);
+    playTone(1180, 0.14, 'triangle', 0.04, 0.14);
+    playTone(1480, 0.18, 'sine', 0.035, 0.2);
+  },
+  cheers: () => {
+    playTone(1760, 0.14, 'sine', 0.045, 0);
+    playTone(2093, 0.22, 'sine', 0.04, 0.05);
+    playTone(1318.5, 0.16, 'triangle', 0.035, 0.12);
+  },
+  hotpot: () => {
+    playTone(300, 0.07, 'sine', 0.045, 0);
+    playTone(460, 0.09, 'sine', 0.05, 0.06);
+    playTone(620, 0.1, 'triangle', 0.04, 0.13);
+  },
+  newyearFanfare: () => {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+    notes.forEach((freq, i) => {
+      playTone(freq, 0.24, 'triangle', 0.065, i * 0.08);
+    });
+    playTone(130.81, 0.4, 'sawtooth', 0.055, 0.12);
+    playTone(196, 0.45, 'sawtooth', 0.045, 0.32);
   },
 };
 

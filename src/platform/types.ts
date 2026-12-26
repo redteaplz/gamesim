@@ -8,7 +8,13 @@ export type CoffeeEffect = 'glow' | 'giant' | 'dead';
 
 export type GiftEffect = 'gift_snow' | 'gift_candy' | 'gift_star' | 'gift_coal';
 
-export type PlayerPoseEffect = CoffeeEffect | GiftEffect;
+export type FortuneEffect =
+  | 'fortune_daji'
+  | 'fortune_love'
+  | 'fortune_lucky'
+  | 'fortune_chill';
+
+export type PlayerPoseEffect = CoffeeEffect | GiftEffect | FortuneEffect;
 
 export interface PlayerLobbyPose {
   x: number;

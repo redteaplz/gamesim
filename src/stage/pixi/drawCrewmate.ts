@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import type { GiftEffect } from '../../platform/types';
+import type { FortuneEffect, GiftEffect } from '../../platform/types';
 import { getSuitColor } from '../../platform/utils';
 import type { CrewmateRigPose } from './animations/types';
 import { drawHat } from './drawHat';
@@ -24,7 +24,7 @@ export interface CrewmateRigExtras {
   giantScale: number;
   isGlowing: boolean;
   isDead: boolean;
-  activeGiftEffect: GiftEffect | null;
+  activeGiftEffect: GiftEffect | FortuneEffect | null;
   isOffline: boolean;
   animOffsetX?: number;
   animOffsetY?: number;
@@ -483,7 +483,7 @@ export class CrewmateRig {
     timeSec: number,
     s: number,
     isGlowing: boolean,
-    giftEffect: GiftEffect | null
+    giftEffect: GiftEffect | FortuneEffect | null
   ): void {
     if (!isGlowing && !giftEffect) {
       if (this.auraHasContent) {
@@ -525,6 +525,7 @@ export class CrewmateRig {
         });
         break;
       case 'gift_candy':
+      case 'fortune_love':
         g.ellipse(0, -18 * s, 26 * s * pulse, 28 * s * pulse).fill({
           color: 0xfda4af,
           alpha: 0.25,
@@ -536,6 +537,7 @@ export class CrewmateRig {
         });
         break;
       case 'gift_star':
+      case 'fortune_daji':
         g.ellipse(0, -20 * s, 30 * s * pulse, 32 * s * pulse).fill({
           color: 0xfef08a,
           alpha: 0.3,
@@ -544,6 +546,28 @@ export class CrewmateRig {
           color: 0xf59e0b,
           width: 2.6,
           alpha: 0.78,
+        });
+        break;
+      case 'fortune_lucky':
+        g.ellipse(0, -19 * s, 29 * s * pulse, 30 * s * pulse).fill({
+          color: 0xc4b5fd,
+          alpha: 0.28,
+        });
+        g.ellipse(0, 1 * s, 27 * s * pulse, 10 * s * pulse).stroke({
+          color: 0xa855f7,
+          width: 2.4,
+          alpha: 0.72,
+        });
+        break;
+      case 'fortune_chill':
+        g.ellipse(0, -18 * s, 26 * s * pulse, 28 * s * pulse).fill({
+          color: 0xfdba74,
+          alpha: 0.26,
+        });
+        g.ellipse(0, 1 * s, 25 * s * pulse, 10 * s * pulse).stroke({
+          color: 0xf97316,
+          width: 2.2,
+          alpha: 0.68,
         });
         break;
       case 'gift_coal':

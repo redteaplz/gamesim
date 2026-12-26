@@ -16,6 +16,7 @@ interface WardrobeModalProps {
   open: boolean;
   me: PlayerState | undefined;
   players: PlayerState[];
+  maxPlayers?: number;
   currentUserId: string;
   onSelectColor: (colorId: string) => void;
   onSelectHat: (hatId: string | null) => void;
@@ -26,6 +27,7 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
   open,
   me,
   players,
+  maxPlayers = 8,
   currentUserId,
   onSelectColor,
   onSelectHat,
@@ -48,13 +50,22 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
   const currentSuit = getSuitColor(myColor, currentUserId);
   const currentHatOpt = getHatOption(myHat);
 
-  // Map colors and hats currently worn by OTHER players (cannot be duplicated!)
+  // Allow duplicates in large rooms (>16 max players) or when all options are exhausted
+  const allowDuplicateColors =
+    maxPlayers > SUIT_COLOR_OPTIONS.length ||
+    players.length > SUIT_COLOR_OPTIONS.length;
+  const allowDuplicateHats =
+    maxPlayers > HAT_OPTIONS.length || players.length > HAT_OPTIONS.length;
+
+  // Map colors and hats currently worn by OTHER players
   const takenColorOwners = new Map<string, PlayerState>();
   const takenHatOwners = new Map<string, PlayerState>();
   for (const p of players) {
     if (p.id === currentUserId) continue;
-    if (p.color) takenColorOwners.set(p.color, p);
-    if (p.hat && p.hat !== 'none') takenHatOwners.set(p.hat, p);
+    if (p.color && !allowDuplicateColors) takenColorOwners.set(p.color, p);
+    if (p.hat && p.hat !== 'none' && !allowDuplicateHats) {
+      takenHatOwners.set(p.hat, p);
+    }
   }
 
   return (
@@ -82,7 +93,9 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                   <span>🚪</span> 角色衣櫥
                 </h2>
                 <p className="text-[11px] font-semibold text-stone-500">
-                  每次限 1 位玩家使用・顏色與頭飾全房不可重複
+                  {allowDuplicateColors
+                    ? '每次限 1 位玩家使用・多人派對開放自由重複配色'
+                    : '每次限 1 位玩家使用・顏色與頭飾全房不可重複'}
                 </p>
               </div>
               <button
