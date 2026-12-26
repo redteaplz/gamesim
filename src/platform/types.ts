@@ -20,6 +20,7 @@ export interface NyBuffState {
   kind: 'good' | 'bad';
   label: string;
   until: number; // ms epoch
+  petShowAt?: number; // ms epoch when follower pet should appear (after fortune result is viewed)
 }
 
 export type PlayerPoseEffect = CoffeeEffect | GiftEffect | FortuneEffect;

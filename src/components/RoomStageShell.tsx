@@ -45,6 +45,7 @@ export interface WaitingStageHandlers {
   onChairClick: (chair: ChairDef) => void;
   onWardrobeClick: (prop: RoomPropDef) => void;
   onArcadeClick: (prop: RoomPropDef) => void;
+  onCancelPendingProp?: () => void;
   onStartGame: () => void;
   onCopyCode: () => void;
   onCopyInviteUrl: () => void;
@@ -478,6 +479,8 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         waitingHandlersRef.current?.onWardrobeClick(prop),
       onArcadeClick: (prop: RoomPropDef) =>
         waitingHandlersRef.current?.onArcadeClick(prop),
+      onCancelPendingProp: () =>
+        waitingHandlersRef.current?.onCancelPendingProp?.(),
       onStartGame: () => waitingHandlersRef.current?.onStartGame(),
       onCopyCode: () => waitingHandlersRef.current?.onCopyCode(),
       onCopyInviteUrl: () => waitingHandlersRef.current?.onCopyInviteUrl(),
@@ -560,6 +563,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           wardrobeLockOwner={isWaiting ? (waitingState?.wardrobeLockOwner ?? null) : null}
           onWardrobeClick={stageCallbacks.onWardrobeClick}
           onArcadeClick={stageCallbacks.onArcadeClick}
+          onCancelPendingProp={stageCallbacks.onCancelPendingProp}
           onPlayerClick={stageCallbacks.onPlayerClick}
           kickEvent={isWaiting ? (room.meta.kickEvent ?? null) : null}
           readyCount={isWaiting ? (waitingState?.readyCount ?? readyNonHostCount) : readyNonHostCount}

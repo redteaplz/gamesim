@@ -54,6 +54,7 @@ import {
 } from '../platform/gameHistory';
 import { getGameMeta } from '../platform/gameRegistry';
 import {
+  estimateWalkWaitMs,
   generateChairs,
   pickSeatForPlayer,
   pushOutsideObstacles,
@@ -79,6 +80,7 @@ import { CrewmateBody } from './CrewmateAvatar';
 import { LobbyRoomStage } from './LobbyRoomStage';
 import {
   FORTUNE_COOLDOWN_MS,
+  FORTUNE_PET_DELAY_MS,
   NEWYEAR_HOTPOT_INGREDIENTS,
   pickRandomBlessing,
   pickRandomFortune,
@@ -267,6 +269,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const settingsNoticeTimerRef = useRef<number | null>(null);
   const prevSettingsRef = useRef<Record<string, unknown> | null>(null);
   const wardrobeAcquiringRef = useRef(false);
+  const pendingWardrobeTimerRef = useRef<number | null>(null);
+  const pendingArcadeTimerRef = useRef<number | null>(null);
+  const pendingWardrobeLockHeldRef = useRef(false);
   const offlineSinceRef = useRef<Map<string, number>>(new Map());
   const autoKickingIdsRef = useRef<Set<string>>(new Set());
   const playersRef = useRef<PlayerState[]>(players);
@@ -817,10 +822,39 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
   };
 
+  const cancelPendingPropOpen = () => {
+    if (pendingWardrobeTimerRef.current !== null) {
+      window.clearTimeout(pendingWardrobeTimerRef.current);
+      pendingWardrobeTimerRef.current = null;
+      if (pendingWardrobeLockHeldRef.current) {
+        pendingWardrobeLockHeldRef.current = false;
+        void adapter.releaseWardrobeLock(room.meta.code, currentUserId).catch(() => {});
+      }
+    }
+    if (pendingArcadeTimerRef.current !== null) {
+      window.clearTimeout(pendingArcadeTimerRef.current);
+      pendingArcadeTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (pendingWardrobeTimerRef.current !== null) {
+        window.clearTimeout(pendingWardrobeTimerRef.current);
+        pendingWardrobeTimerRef.current = null;
+      }
+      if (pendingArcadeTimerRef.current !== null) {
+        window.clearTimeout(pendingArcadeTimerRef.current);
+        pendingArcadeTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const handleWardrobeClick = async (prop: RoomPropDef) => {
     if (hostStarting || wardrobeAcquiringRef.current) {
       return;
     }
+    cancelPendingPropOpen();
     wardrobeAcquiringRef.current = true;
     try {
       const res = await adapter.acquireWardrobeLock(
@@ -837,16 +871,43 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         return;
       }
 
+      const curX = me?.pos?.x ?? prop.standX;
+      const curY = me?.pos?.y ?? prop.standY;
+      const isSeated = !isNewYear && typeof me?.pos?.c === 'number' && me.pos.c >= 0;
+      const waitMs = estimateWalkWaitMs(curX, curY, prop.standX, prop.standY, {
+        openPlaza: isNewYear,
+        isSeated,
+      });
+
       sfx.click();
       handleMovePose({
         x: prop.standX,
         y: prop.standY,
         c: null,
         pr: 'wardrobe',
-        em: '👔 換裝中...',
+        em: waitMs > 0 ? null : '👔 換裝中...',
         t: adapter.getServerNow(),
       });
-      setWardrobeOpen(true);
+      if (waitMs === 0) {
+        pendingWardrobeLockHeldRef.current = false;
+        setWardrobeOpen(true);
+        return;
+      }
+      pendingWardrobeLockHeldRef.current = true;
+      showWardrobeNotice('🚶 走去衣櫥換裝...');
+      pendingWardrobeTimerRef.current = window.setTimeout(() => {
+        pendingWardrobeTimerRef.current = null;
+        pendingWardrobeLockHeldRef.current = false;
+        handleMovePose({
+          x: prop.standX,
+          y: prop.standY,
+          c: null,
+          pr: 'wardrobe',
+          em: '👔 換裝中...',
+          t: adapter.getServerNow(),
+        });
+        setWardrobeOpen(true);
+      }, waitMs);
     } catch {
       showWardrobeNotice('開啟衣櫥失敗，請再點一次試試');
     } finally {
@@ -855,6 +916,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   const handleCloseWardrobe = async () => {
+    cancelPendingPropOpen();
+    pendingWardrobeLockHeldRef.current = false;
     setWardrobeOpen(false);
     await adapter.releaseWardrobeLock(room.meta.code, currentUserId).catch(() => {});
     if (me?.pos?.pr === 'wardrobe') {
@@ -869,20 +932,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
   };
 
-  const handleArcadeClick = (prop: RoomPropDef) => {
-    if (hostStarting) return;
-    sfx.click();
-    // Host & unready players walk up to the arcade machine; ready non-host players stay seated and view settings
-    if (isHost || !myReady) {
-      handleMovePose({
-        x: prop.standX,
-        y: prop.standY,
-        c: null,
-        pr: 'arcade',
-        em: isHost ? '⚙️ 調整設定中...' : '👀 查看設定中...',
-        t: adapter.getServerNow(),
-      });
-    }
+  const openArcadeModalNow = () => {
     if (isHost) {
       if (isMusicQuiz) {
         setDraftMusicSettings({ ...musicSettings });
@@ -896,6 +946,42 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       setDraftMusicTracks(null);
     }
     setArcadeOpen(true);
+  };
+
+  const handleArcadeClick = (prop: RoomPropDef) => {
+    if (hostStarting) return;
+    cancelPendingPropOpen();
+    sfx.click();
+    // Ready non-host players stay seated and view settings immediately
+    if (!isHost && myReady && !isNewYear) {
+      openArcadeModalNow();
+      return;
+    }
+    // Host & unready players walk up to the arcade machine first before opening settings
+    const curX = me?.pos?.x ?? prop.standX;
+    const curY = me?.pos?.y ?? prop.standY;
+    const isSeated = !isNewYear && typeof me?.pos?.c === 'number' && me.pos.c >= 0;
+    const waitMs = estimateWalkWaitMs(curX, curY, prop.standX, prop.standY, {
+      openPlaza: isNewYear,
+      isSeated,
+    });
+    handleMovePose({
+      x: prop.standX,
+      y: prop.standY,
+      c: null,
+      pr: 'arcade',
+      em: isHost ? '⚙️ 調整設定中...' : '👀 查看設定中...',
+      t: adapter.getServerNow(),
+    });
+    if (waitMs === 0) {
+      openArcadeModalNow();
+      return;
+    }
+    showWardrobeNotice(isHost ? '🚶 走去遊戲機調整設定...' : '🚶 走去遊戲機查看設定...');
+    pendingArcadeTimerRef.current = window.setTimeout(() => {
+      pendingArcadeTimerRef.current = null;
+      openArcadeModalNow();
+    }, waitMs);
   };
 
   const resetArcadeDrafts = () => {
@@ -1832,6 +1918,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             kind: 'good',
             label: fortune.buffLabel,
             until: now + fortune.buffDurationMs,
+            petShowAt: now + FORTUNE_PET_DELAY_MS,
           },
           pos: {
             x: 80,
@@ -1846,13 +1933,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             t: now,
           },
         });
-        showWardrobeNotice(`✨ 抽到大吉！${fortune.buffLabel}（60 秒，小福神護體）`);
+        showWardrobeNotice(`✨ 抽到大吉！${fortune.buffLabel}（60 秒，小福神即將降臨！）`);
       } else if (fortune.buffKind === 'bad') {
         handleUpdatePlazaPlayer({
           nyBuff: {
             kind: 'bad',
             label: fortune.buffLabel,
             until: now + fortune.buffDurationMs,
+            petShowAt: now + FORTUNE_PET_DELAY_MS,
           },
           pos: {
             x: 80,
@@ -1867,7 +1955,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             t: now,
           },
         });
-        showWardrobeNotice('😈 抽到小凶！60 秒內釣魚釣不到東西，但菜園收穫有機會獲得松茸！');
+        showWardrobeNotice('😈 抽到小凶！小惡魔附身，水逆 Debuff 60 秒！');
       } else {
         const blessing = pickRandomBlessing();
         handleUpdatePlazaPlayer({
@@ -1992,6 +2080,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     onChairClick: () => {},
     onWardrobeClick: () => {},
     onArcadeClick: () => {},
+    onCancelPendingProp: () => {},
     onStartGame: () => {},
     onCopyCode: () => {},
     onCopyInviteUrl: () => {},
@@ -2013,6 +2102,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       onChairClick: handleChairClick,
       onWardrobeClick: (prop) => void handleWardrobeClick(prop),
       onArcadeClick: handleArcadeClick,
+      onCancelPendingProp: cancelPendingPropOpen,
       onStartGame: () => void handleStartGame(),
       onCopyCode: () => void handleCopyCode(),
       onCopyInviteUrl: () => void handleCopyInviteUrl(),
@@ -2066,6 +2156,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         onChairClick: (c) => handlersRef.current.onChairClick(c),
         onWardrobeClick: (p) => handlersRef.current.onWardrobeClick(p),
         onArcadeClick: (p) => handlersRef.current.onArcadeClick(p),
+        onCancelPendingProp: () => handlersRef.current.onCancelPendingProp?.(),
         onStartGame: () => handlersRef.current.onStartGame(),
         onCopyCode: () => handlersRef.current.onCopyCode(),
         onCopyInviteUrl: () => handlersRef.current.onCopyInviteUrl(),
@@ -2135,6 +2226,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             wardrobeLockOwner={wardrobeLockOwner}
             onWardrobeClick={(prop) => void handleWardrobeClick(prop)}
             onArcadeClick={handleArcadeClick}
+            onCancelPendingProp={cancelPendingPropOpen}
             onPlayerClick={handlePlayerClick}
             kickEvent={room.meta.kickEvent ?? null}
             readyCount={readyNonHostCount}

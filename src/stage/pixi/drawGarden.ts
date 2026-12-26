@@ -1,12 +1,66 @@
 import { Graphics } from 'pixi.js';
 import type { GardenPlotVisual, GardenVisualState } from './types';
 
-/** Shared layout anchors (in % of stage w/h) so PixiJS art and hitboxes align pixel-for-pixel. */
+/** Shared desktop layout anchors (in % of stage w/h) so PixiJS art and hitboxes align pixel-for-pixel. */
 export const GARDEN_LAYOUT = {
-  pond: { cx: 0.24, cy: 0.58, rxPct: 0.148, ryPct: 0.19 },
-  bed: { cx: 0.59, cy: 0.62, wPct: 0.275, hPct: 0.295 },
-  trash: { cx: 0.87, cy: 0.61 },
+  pond: { cx: 0.22, cy: 0.58, rxPct: 0.145, ryPct: 0.185 },
+  bed: { cx: 0.58, cy: 0.62, wPct: 0.28, hPct: 0.29 },
+  trash: { cx: 0.88, cy: 0.61 },
 } as const;
+
+export function getGardenPondMetrics(w: number, h: number): {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  isCompact: boolean;
+} {
+  const isCompact = w < 640;
+  if (isCompact) {
+    const rx = Math.max(54, Math.min(w * 0.215, 88));
+    const ry = Math.max(40, Math.min(h * 0.12, 58));
+    return { cx: w * 0.33, cy: h * 0.37, rx, ry, isCompact: true };
+  }
+  const rx = Math.max(58, Math.min(w * GARDEN_LAYOUT.pond.rxPct, 138));
+  const ry = Math.max(46, Math.min(h * GARDEN_LAYOUT.pond.ryPct, 112));
+  return { cx: w * GARDEN_LAYOUT.pond.cx, cy: h * GARDEN_LAYOUT.pond.cy, rx, ry, isCompact: false };
+}
+
+export function getGardenBedRect(w: number, h: number): {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+  isCompact: boolean;
+} {
+  const isCompact = w < 640;
+  if (isCompact) {
+    const bedW = Math.max(210, Math.min(w * 0.8, 300));
+    const bedH = Math.max(96, Math.min(h * 0.23, 126));
+    const cx = w * 0.5;
+    const cy = h * 0.67;
+    return { x: cx - bedW / 2, y: cy - bedH / 2, w: bedW, h: bedH, cx, cy, isCompact: true };
+  }
+  const bedW = Math.max(168, w * GARDEN_LAYOUT.bed.wPct);
+  const bedH = Math.max(114, h * GARDEN_LAYOUT.bed.hPct);
+  const cx = w * GARDEN_LAYOUT.bed.cx;
+  const cy = h * GARDEN_LAYOUT.bed.cy;
+  return { x: cx - bedW / 2, y: cy - bedH / 2, w: bedW, h: bedH, cx, cy, isCompact: false };
+}
+
+export function getGardenTrashPos(w: number, h: number): {
+  cx: number;
+  cy: number;
+  isCompact: boolean;
+} {
+  const isCompact = w < 640;
+  if (isCompact) {
+    return { cx: w * 0.8, cy: h * 0.39, isCompact: true };
+  }
+  return { cx: w * GARDEN_LAYOUT.trash.cx, cy: h * GARDEN_LAYOUT.trash.cy, isCompact: false };
+}
 
 /**
  * Returns the exact screen center (px) and size of the 4 garden plots inside the raised timber bed.
@@ -15,21 +69,18 @@ export function getGardenPlotRects(
   w: number,
   h: number
 ): Array<{ x: number; y: number; w: number; h: number; cx: number; cy: number }> {
-  const bedW = Math.max(182, w * GARDEN_LAYOUT.bed.wPct);
-  const bedH = Math.max(122, h * GARDEN_LAYOUT.bed.hPct);
-  const bedX = w * GARDEN_LAYOUT.bed.cx - bedW / 2;
-  const bedY = h * GARDEN_LAYOUT.bed.cy - bedH / 2;
-  const padX = Math.max(12, bedW * 0.055);
-  const padY = Math.max(12, bedH * 0.085);
-  const gapX = Math.max(8, bedW * 0.04);
-  const gapY = Math.max(8, bedH * 0.065);
-  const pw = (bedW - padX * 2 - gapX) / 2;
-  const ph = (bedH - padY * 2 - gapY) / 2;
+  const bed = getGardenBedRect(w, h);
+  const padX = Math.max(9, bed.w * 0.052);
+  const padY = Math.max(8, bed.h * 0.08);
+  const gapX = Math.max(6, bed.w * 0.036);
+  const gapY = Math.max(6, bed.h * 0.065);
+  const pw = (bed.w - padX * 2 - gapX) / 2;
+  const ph = (bed.h - padY * 2 - gapY) / 2;
   const rects = [];
   for (let row = 0; row < 2; row++) {
     for (let col = 0; col < 2; col++) {
-      const x = bedX + padX + col * (pw + gapX);
-      const y = bedY + padY + row * (ph + gapY);
+      const x = bed.x + padX + col * (pw + gapX);
+      const y = bed.y + padY + row * (ph + gapY);
       rects.push({ x, y, w: pw, h: ph, cx: x + pw / 2, cy: y + ph / 2 });
     }
   }
@@ -40,10 +91,14 @@ export function getGardenPlotRects(
  * Draws the detailed twilight backyard garden static background:
  * layered lawn, wildflowers, wooden fence with lantern posts, stepping-stone path,
  * fish pond basin & pier, raised timber vegetable bed with tilled furrows & garden tools,
- * and stone patio pad for the freezer chest.
+ * and stone patio pad for the trash can.
  */
 export function drawGardenStatic(g: Graphics, w: number, h: number): void {
   g.clear();
+  const pond = getGardenPondMetrics(w, h);
+  const bed = getGardenBedRect(w, h);
+  const trash = getGardenTrashPos(w, h);
+  const isCompact = pond.isCompact;
 
   // --- 1. Layered Evening Meadow Lawn ---
   g.rect(0, 0, w, h).fill(0x21442f);
@@ -54,10 +109,10 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
   // Subtle lawn horizon depth shading
   g.rect(0, h * 0.72, w, h * 0.28).fill({ color: 0x163122, alpha: 0.26 });
 
-  // Soft warm ambient pools
-  g.ellipse(w * 0.24, h * 0.58, w * 0.23, h * 0.27).fill({ color: 0x38bdf8, alpha: 0.1 });
-  g.ellipse(w * 0.59, h * 0.62, w * 0.25, h * 0.26).fill({ color: 0xf59e0b, alpha: 0.08 });
-  g.ellipse(w * 0.85, h * 0.55, w * 0.13, h * 0.19).fill({ color: 0x7dd3fc, alpha: 0.09 });
+  // Soft warm ambient pools aligned to actual responsive coordinates
+  g.ellipse(pond.cx, pond.cy, pond.rx * 1.45, pond.ry * 1.4).fill({ color: 0x38bdf8, alpha: 0.1 });
+  g.ellipse(bed.cx, bed.cy, bed.w * 0.78, bed.h * 0.86).fill({ color: 0xf59e0b, alpha: 0.08 });
+  g.ellipse(trash.cx, trash.cy, isCompact ? 42 : w * 0.08, isCompact ? 36 : h * 0.11).fill({ color: 0x7dd3fc, alpha: 0.08 });
 
   // --- 2. Timber Perimeter Fence & Garden Lantern Posts ---
   const fenceY = h * 0.18;
@@ -93,23 +148,36 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
   }
 
   // --- 3. Winding Cobblestone Stepping-Stone Path ---
-  const stones: Array<[number, number, number]> = [
-    [0.86, 0.34, 1],
-    [0.81, 0.38, 0.85],
-    [0.74, 0.41, 1.05],
-    [0.65, 0.42, 0.9],
-    [0.56, 0.43, 1.08],
-    [0.47, 0.44, 0.92],
-    [0.39, 0.47, 1.0],
-    [0.34, 0.52, 0.86],
-    [0.44, 0.79, 0.95],
-    [0.52, 0.83, 1.1],
-    [0.62, 0.84, 0.92],
-    [0.72, 0.81, 0.88],
-    [0.33, 0.77, 0.9],
-    [0.82, 0.69, 0.96],
-  ];
-  const stoneUnit = Math.max(12, Math.min(20, w * 0.02));
+  const stones: Array<[number, number, number]> = isCompact
+    ? [
+        [0.82, 0.25, 0.9],
+        [0.74, 0.29, 0.82],
+        [0.64, 0.31, 0.9],
+        [0.57, 0.45, 0.85],
+        [0.63, 0.51, 0.92],
+        [0.73, 0.50, 0.84],
+        [0.34, 0.53, 0.84],
+        [0.24, 0.55, 0.8],
+        [0.88, 0.62, 0.8],
+        [0.12, 0.64, 0.82],
+      ]
+    : [
+        [0.86, 0.34, 1],
+        [0.81, 0.38, 0.85],
+        [0.74, 0.41, 1.05],
+        [0.65, 0.42, 0.9],
+        [0.56, 0.43, 1.08],
+        [0.47, 0.44, 0.92],
+        [0.39, 0.47, 1.0],
+        [0.34, 0.52, 0.86],
+        [0.44, 0.79, 0.95],
+        [0.52, 0.83, 1.1],
+        [0.62, 0.84, 0.92],
+        [0.72, 0.81, 0.88],
+        [0.33, 0.77, 0.9],
+        [0.82, 0.69, 0.96],
+      ];
+  const stoneUnit = Math.max(9, Math.min(20, w * (isCompact ? 0.028 : 0.02)));
   for (let i = 0; i < stones.length; i++) {
     const [sx, sy, mult] = stones[i];
     const rx = stoneUnit * mult;
@@ -127,18 +195,19 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
     });
   }
 
-  // --- 4. Sculpted Fish Pond Basin & Wooden Pier (24%, 58%) ---
-  const pondX = w * GARDEN_LAYOUT.pond.cx;
-  const pondY = h * GARDEN_LAYOUT.pond.cy;
-  const pondRx = Math.max(78, w * GARDEN_LAYOUT.pond.rxPct);
-  const pondRy = Math.max(60, h * GARDEN_LAYOUT.pond.ryPct);
+  // --- 4. Sculpted Fish Pond Basin & Wooden Pier ---
+  const pondX = pond.cx;
+  const pondY = pond.cy;
+  const pondRx = pond.rx;
+  const pondRy = pond.ry;
+  const rimPad = isCompact ? 8 : 12;
 
   // Outer bank shadow
-  g.ellipse(pondX, pondY + 5, pondRx + 16, pondRy + 14).fill({ color: 0x12261a, alpha: 0.55 });
+  g.ellipse(pondX, pondY + 4, pondRx + rimPad + 4, pondRy + rimPad + 2).fill({ color: 0x12261a, alpha: 0.55 });
   // Sandy earth & gravel bank rim
-  g.ellipse(pondX, pondY, pondRx + 12, pondRy + 10)
+  g.ellipse(pondX, pondY, pondRx + rimPad, pondRy + rimPad - 2)
     .fill(0xa2937b)
-    .stroke({ color: 0x6b5f4c, width: 2.2 });
+    .stroke({ color: 0x6b5f4c, width: isCompact ? 1.8 : 2.2 });
   // Deep pond water
   g.ellipse(pondX, pondY, pondRx, pondRy).fill(0x164e63);
   // Inner lagoon depth gradient layers
@@ -150,6 +219,7 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
   });
 
   // Natural shoreline rocks & moss boulders
+  const rockScale = isCompact ? 0.72 : 1;
   const rocks: Array<[number, number, number, number]> = [
     [-0.96, -0.34, 12, 8.5],
     [-0.78, -0.78, 15, 10],
@@ -162,7 +232,9 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
     [-0.68, 0.8, 15, 10],
     [-0.98, 0.38, 10, 7.5],
   ];
-  for (const [rxp, ryp, rw, rh] of rocks) {
+  for (const [rxp, ryp, rw0, rh0] of rocks) {
+    const rw = rw0 * rockScale;
+    const rh = rh0 * rockScale;
     const rx = pondX + pondRx * rxp;
     const ry = pondY + pondRy * ryp;
     g.ellipse(rx + 1.5, ry + 2.5, rw, rh).fill({ color: 0x0f2418, alpha: 0.4 });
@@ -178,61 +250,64 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
   // Cattail reeds on the upper-left pond bank
   const reedBaseX = pondX - pondRx * 0.72;
   const reedBaseY = pondY - pondRy * 0.68;
+  const reedScale = isCompact ? 0.72 : 1;
   for (const [ox, height] of [
     [-10, 26],
     [-3, 32],
     [5, 24],
     [12, 29],
   ]) {
-    g.moveTo(reedBaseX + ox, reedBaseY)
-      .lineTo(reedBaseX + ox + 2, reedBaseY - height)
-      .stroke({ color: 0x4d7c0f, width: 2.2 });
-    g.roundRect(reedBaseX + ox - 0.5, reedBaseY - height + 3, 5, 10, 2.5).fill(0x78350f);
+    const rh = height * reedScale;
+    g.moveTo(reedBaseX + ox * reedScale, reedBaseY)
+      .lineTo(reedBaseX + (ox + 2) * reedScale, reedBaseY - rh)
+      .stroke({ color: 0x4d7c0f, width: 2.2 * reedScale });
+    g.roundRect(reedBaseX + (ox - 0.5) * reedScale, reedBaseY - rh + 2, 5 * reedScale, 10 * reedScale, 2.5 * reedScale).fill(0x78350f);
   }
 
   // Wooden fishing pier deck on the pond's right edge
-  const pierW = Math.max(38, w * 0.056);
-  const pierH = Math.max(24, h * 0.064);
-  const pierX = pondX + pondRx * 0.58;
+  const pierW = isCompact ? Math.max(26, w * 0.08) : Math.max(38, w * 0.056);
+  const pierH = isCompact ? Math.max(18, h * 0.048) : Math.max(24, h * 0.064);
+  const pierX = pondX + pondRx * 0.6;
   const pierY = pondY - pierH * 0.5;
   // Pier shadow in water
-  g.roundRect(pierX - 1, pierY + 6, pierW + 2, pierH, 4).fill({ color: 0x0c2d3d, alpha: 0.45 });
+  g.roundRect(pierX - 1, pierY + 5, pierW + 2, pierH, 4).fill({ color: 0x0c2d3d, alpha: 0.45 });
   // Support pilings
-  g.circle(pierX + 4, pierY + pierH + 2, 4).fill(0x523117);
-  g.circle(pierX + pierW - 6, pierY + pierH + 2, 4).fill(0x523117);
+  g.circle(pierX + 4, pierY + pierH + 2, isCompact ? 3 : 4).fill(0x523117);
+  g.circle(pierX + pierW - 5, pierY + pierH + 2, isCompact ? 3 : 4).fill(0x523117);
   // Planks
   g.roundRect(pierX, pierY, pierW, pierH, 4)
     .fill(0xa06d42)
-    .stroke({ color: 0x4f2e15, width: 1.8 });
-  const plankCount = 5;
+    .stroke({ color: 0x4f2e15, width: 1.6 });
+  const plankCount = isCompact ? 4 : 5;
   for (let i = 1; i < plankCount; i++) {
     const px = pierX + (pierW / plankCount) * i;
     g.moveTo(px, pierY + 2).lineTo(px, pierY + pierH - 2).stroke({ color: 0x5c371c, width: 1.2 });
   }
   // Corner bollards
-  g.circle(pierX + 4, pierY + 2, 3.8).fill(0x7c4d27).stroke({ color: 0x3b210e, width: 1 });
-  g.circle(pierX + 4, pierY + pierH - 2, 3.8).fill(0x7c4d27).stroke({ color: 0x3b210e, width: 1 });
+  g.circle(pierX + 4, pierY + 2, isCompact ? 2.8 : 3.8).fill(0x7c4d27).stroke({ color: 0x3b210e, width: 1 });
+  g.circle(pierX + 4, pierY + pierH - 2, isCompact ? 2.8 : 3.8).fill(0x7c4d27).stroke({ color: 0x3b210e, width: 1 });
 
-  // --- 5. Raised Timber Vegetable Bed with Tilled Soil Furrows (59%, 62%) ---
-  const bedW = Math.max(182, w * GARDEN_LAYOUT.bed.wPct);
-  const bedH = Math.max(122, h * GARDEN_LAYOUT.bed.hPct);
-  const bedX = w * GARDEN_LAYOUT.bed.cx - bedW / 2;
-  const bedY = h * GARDEN_LAYOUT.bed.cy - bedH / 2;
+  // --- 5. Raised Timber Vegetable Bed with Tilled Soil Furrows ---
+  const bedW = bed.w;
+  const bedH = bed.h;
+  const bedX = bed.x;
+  const bedY = bed.y;
 
   // Bed drop shadow
-  g.roundRect(bedX + 4, bedY + 8, bedW, bedH, 16).fill({ color: 0x0f2216, alpha: 0.55 });
+  g.roundRect(bedX + 4, bedY + 7, bedW, bedH, isCompact ? 12 : 16).fill({ color: 0x0f2216, alpha: 0.55 });
   // Outer thick timber box frame
-  g.roundRect(bedX, bedY, bedW, bedH, 14)
+  g.roundRect(bedX, bedY, bedW, bedH, isCompact ? 11 : 14)
     .fill(0x8e5b31)
-    .stroke({ color: 0x462812, width: 2.8 });
+    .stroke({ color: 0x462812, width: isCompact ? 2.2 : 2.8 });
   // Top timber bevel highlight
-  g.roundRect(bedX + 3, bedY + 3, bedW - 6, bedH - 6, 11).stroke({
+  g.roundRect(bedX + 3, bedY + 3, bedW - 6, bedH - 6, isCompact ? 9 : 11).stroke({
     color: 0xc28d5b,
     width: 1.4,
     alpha: 0.5,
   });
   // Dark rich garden soil base
-  g.roundRect(bedX + 9, bedY + 9, bedW - 18, bedH - 18, 9)
+  const frameInset = isCompact ? 6.5 : 9;
+  g.roundRect(bedX + frameInset, bedY + frameInset, bedW - frameInset * 2, bedH - frameInset * 2, isCompact ? 7 : 9)
     .fill(0x3f2414)
     .stroke({ color: 0x261409, width: 1.6 });
 
@@ -243,17 +318,18 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
     [bedX + 5, bedY + bedH - 5],
     [bedX + bedW - 5, bedY + bedH - 5],
   ]) {
-    g.circle(cx, cy, 4.5).fill(0x6b401e).stroke({ color: 0x3b200b, width: 1.2 });
-    g.circle(cx, cy, 1.4).fill(0xd6d3d1);
+    g.circle(cx, cy, isCompact ? 3.5 : 4.5).fill(0x6b401e).stroke({ color: 0x3b200b, width: 1.2 });
+    g.circle(cx, cy, 1.2).fill(0xd6d3d1);
   }
 
   // Bamboo trellis poles standing behind the back edge of the bed
   const trellisY = bedY - 1;
+  const trellisH = isCompact ? 14 : 22;
   for (let i = 0; i < 4; i++) {
     const tx = bedX + bedW * (0.16 + i * 0.22);
-    g.rect(tx - 2, trellisY - 22, 4, 24).fill(0xb5a642).stroke({ color: 0x5c521b, width: 1 });
+    g.rect(tx - 1.8, trellisY - trellisH, 3.6, trellisH + 2).fill(0xb5a642).stroke({ color: 0x5c521b, width: 1 });
   }
-  g.rect(bedX + bedW * 0.14, trellisY - 15, bedW * 0.72, 3)
+  g.rect(bedX + bedW * 0.14, trellisY - trellisH * 0.68, bedW * 0.72, 2.6)
     .fill(0xc9b94f)
     .stroke({ color: 0x5c521b, width: 0.8 });
 
@@ -261,92 +337,94 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
   const plotRects = getGardenPlotRects(w, h);
   for (const r of plotRects) {
     // Plot recessed frame border
-    g.roundRect(r.x, r.y, r.w, r.h, 8)
+    g.roundRect(r.x, r.y, r.w, r.h, isCompact ? 6 : 8)
       .fill(0x4f2e19)
-      .stroke({ color: 0x6b4126, width: 1.4 });
+      .stroke({ color: 0x6b4126, width: 1.3 });
     // Horizontal tilled soil ridges
-    const rows = 4;
-    const ridgeH = (r.h - 14) / rows;
+    const rows = isCompact ? 3 : 4;
+    const ridgeH = (r.h - 10) / rows;
     for (let j = 0; j < rows; j++) {
-      const ry = r.y + 7 + j * ridgeH;
+      const ry = r.y + 5 + j * ridgeH;
       // Dark furrow trough
-      g.roundRect(r.x + 6, ry + ridgeH * 0.45, r.w - 12, ridgeH * 0.42, 3).fill(0x2e190d);
+      g.roundRect(r.x + 5, ry + ridgeH * 0.45, r.w - 10, ridgeH * 0.42, 2.5).fill(0x2e190d);
       // Warm sunlit ridge crest
-      g.roundRect(r.x + 6, ry + 1, r.w - 12, ridgeH * 0.48, 3).fill(0x633b21);
+      g.roundRect(r.x + 5, ry + 1, r.w - 10, ridgeH * 0.48, 2.5).fill(0x633b21);
     }
     // Tiny wood corner marker pegs
-    g.circle(r.x + 3, r.y + 3, 2).fill(0x9a6b3e);
-    g.circle(r.x + r.w - 3, r.y + 3, 2).fill(0x9a6b3e);
+    g.circle(r.x + 3, r.y + 3, 1.8).fill(0x9a6b3e);
+    g.circle(r.x + r.w - 3, r.y + 3, 1.8).fill(0x9a6b3e);
   }
 
-  // Cute gardening props next to the raised bed: Watering Can (bottom-left) + Seed Sack (top-right)
-  const wcX = bedX - 24;
-  const wcY = bedY + bedH - 18;
-  g.ellipse(wcX, wcY + 10, 14, 5).fill({ color: 0x102518, alpha: 0.45 });
-  // Spout
-  g.moveTo(wcX + 7, wcY + 2).lineTo(wcX + 18, wcY - 6).stroke({ color: 0x15803d, width: 3.5 });
-  g.circle(wcX + 18.5, wcY - 6.5, 3).fill(0x86efac);
-  // Handle
-  g.circle(wcX - 8, wcY - 2, 5.5).stroke({ color: 0x166534, width: 2.5 });
-  // Body
-  g.roundRect(wcX - 7, wcY - 4, 16, 13, 4)
-    .fill(0x22c55e)
-    .stroke({ color: 0x14532d, width: 1.4 });
-  g.roundRect(wcX - 5, wcY - 2, 10, 3, 1.5).fill({ color: 0x86efac, alpha: 0.65 });
+  // Cute gardening props next to the raised bed (tucked neatly on compact screens)
+  if (!isCompact || bedX > 28) {
+    const wcX = bedX - (isCompact ? 16 : 24);
+    const wcY = bedY + bedH - (isCompact ? 12 : 18);
+    g.ellipse(wcX, wcY + 8, isCompact ? 10 : 14, isCompact ? 3.5 : 5).fill({ color: 0x102518, alpha: 0.45 });
+    g.moveTo(wcX + 5, wcY + 1).lineTo(wcX + (isCompact ? 13 : 18), wcY - 5).stroke({ color: 0x15803d, width: isCompact ? 2.6 : 3.5 });
+    g.circle(wcX + (isCompact ? 13.5 : 18.5), wcY - 5.5, isCompact ? 2.2 : 3).fill(0x86efac);
+    g.circle(wcX - 6, wcY - 2, isCompact ? 4 : 5.5).stroke({ color: 0x166534, width: isCompact ? 2 : 2.5 });
+    g.roundRect(wcX - 5.5, wcY - 3.5, isCompact ? 12 : 16, isCompact ? 10 : 13, 3.5)
+      .fill(0x22c55e)
+      .stroke({ color: 0x14532d, width: 1.3 });
+    g.roundRect(wcX - 4, wcY - 2, isCompact ? 7 : 10, 2.5, 1.2).fill({ color: 0x86efac, alpha: 0.65 });
+  }
 
   // Little burlap seed sack resting on top-right corner of the bed
-  const sackX = bedX + bedW + 18;
-  const sackY = bedY + 20;
-  g.ellipse(sackX, sackY + 10, 10, 4).fill({ color: 0x102518, alpha: 0.45 });
-  g.roundRect(sackX - 8, sackY - 6, 16, 15, 5)
-    .fill(0xc8a97e)
-    .stroke({ color: 0x6b4f2a, width: 1.4 });
-  g.rect(sackX - 5, sackY - 7, 10, 3).fill(0x9a6b3e);
-  g.circle(sackX, sackY + 2, 3.2).fill(0x4ade80);
+  if (!isCompact || w - (bedX + bedW) > 26) {
+    const sackX = bedX + bedW + (isCompact ? 14 : 18);
+    const sackY = bedY + (isCompact ? 14 : 20);
+    g.ellipse(sackX, sackY + 8, isCompact ? 7.5 : 10, isCompact ? 3 : 4).fill({ color: 0x102518, alpha: 0.45 });
+    g.roundRect(sackX - (isCompact ? 6 : 8), sackY - 5, isCompact ? 12 : 16, isCompact ? 12 : 15, 4)
+      .fill(0xc8a97e)
+      .stroke({ color: 0x6b4f2a, width: 1.3 });
+    g.rect(sackX - 4, sackY - 6, 8, 2.5).fill(0x9a6b3e);
+    g.circle(sackX, sackY + 2, isCompact ? 2.5 : 3.2).fill(0x4ade80);
+  }
 
-  // --- 5b. Garden Trash Can (right side, for discarding unwanted ingredients) ---
-  const trX = w * GARDEN_LAYOUT.trash.cx;
-  const trY = h * GARDEN_LAYOUT.trash.cy;
+  // --- 5b. Garden Trash Can (for discarding unwanted ingredients) ---
+  const trX = trash.cx;
+  const trY = trash.cy;
+  const ts = isCompact ? 0.88 : 1;
   // Stone pad under trash can
-  g.ellipse(trX, trY + 21, 26, 9).fill({ color: 0x102518, alpha: 0.5 });
-  g.ellipse(trX, trY + 19, 23, 7.5)
+  g.ellipse(trX, trY + 21 * ts, 26 * ts, 9 * ts).fill({ color: 0x102518, alpha: 0.5 });
+  g.ellipse(trX, trY + 19 * ts, 23 * ts, 7.5 * ts)
     .fill(0x9ca3af)
     .stroke({ color: 0x4b5563, width: 1.4 });
   // Can tapered metal body
   g.poly([
-    trX - 15, trY - 12,
-    trX + 15, trY - 12,
-    trX + 12, trY + 18,
-    trX - 12, trY + 18,
+    trX - 15 * ts, trY - 12 * ts,
+    trX + 15 * ts, trY - 12 * ts,
+    trX + 12 * ts, trY + 18 * ts,
+    trX - 12 * ts, trY + 18 * ts,
   ])
     .fill(0x64748b)
-    .stroke({ color: 0x1e293b, width: 2 });
+    .stroke({ color: 0x1e293b, width: 2 * ts });
   // Subtle left metallic sheen
   g.poly([
-    trX - 12, trY - 10,
-    trX - 6, trY - 10,
-    trX - 5, trY + 16,
-    trX - 9.5, trY + 16,
+    trX - 12 * ts, trY - 10 * ts,
+    trX - 6 * ts, trY - 10 * ts,
+    trX - 5 * ts, trY + 16 * ts,
+    trX - 9.5 * ts, trY + 16 * ts,
   ]).fill({ color: 0xe2e8f0, alpha: 0.3 });
   // Vertical ribs
   for (const rx of [-5, 0, 5]) {
-    g.moveTo(trX + rx, trY - 7)
-      .lineTo(trX + rx * 0.85, trY + 14)
-      .stroke({ color: 0x334155, width: 1.5, cap: 'round' });
+    g.moveTo(trX + rx * ts, trY - 7 * ts)
+      .lineTo(trX + rx * 0.85 * ts, trY + 14 * ts)
+      .stroke({ color: 0x334155, width: 1.5 * ts, cap: 'round' });
   }
   // Rim collar
-  g.roundRect(trX - 17, trY - 15, 34, 5, 2.5)
+  g.roundRect(trX - 17 * ts, trY - 15 * ts, 34 * ts, 5 * ts, 2.5 * ts)
     .fill(0x94a3b8)
-    .stroke({ color: 0x1e293b, width: 1.8 });
+    .stroke({ color: 0x1e293b, width: 1.8 * ts });
   // Domed lid + handle
-  g.roundRect(trX - 16, trY - 22, 32, 8, 4)
+  g.roundRect(trX - 16 * ts, trY - 22 * ts, 32 * ts, 8 * ts, 4 * ts)
     .fill(0x475569)
-    .stroke({ color: 0x1e293b, width: 1.8 });
-  g.roundRect(trX - 5.5, trY - 26, 11, 4.5, 2)
+    .stroke({ color: 0x1e293b, width: 1.8 * ts });
+  g.roundRect(trX - 5.5 * ts, trY - 26 * ts, 11 * ts, 4.5 * ts, 2 * ts)
     .fill(0xcbd5e1)
-    .stroke({ color: 0x1e293b, width: 1.4 });
+    .stroke({ color: 0x1e293b, width: 1.4 * ts });
   // Top highlight on lid
-  g.roundRect(trX - 11, trY - 20.5, 16, 2.2, 1.1).fill({ color: 0xf1f5f9, alpha: 0.4 });
+  g.roundRect(trX - 11 * ts, trY - 20.5 * ts, 16 * ts, 2.2 * ts, 1.1 * ts).fill({ color: 0xf1f5f9, alpha: 0.4 });
 
   // --- 6. Scattered Wildflower Clusters & Grass Blades ---
   const tufts: Array<[number, number, number]> = [
@@ -530,10 +608,11 @@ export function drawGardenDynamic(
   }
 
   // --- 2. Fish Pond Live Life (Swimming Fish, Lily Pads, Ripples, Bobber) ---
-  const pondX = w * GARDEN_LAYOUT.pond.cx;
-  const pondY = h * GARDEN_LAYOUT.pond.cy;
-  const pondRx = Math.max(78, w * GARDEN_LAYOUT.pond.rxPct);
-  const pondRy = Math.max(60, h * GARDEN_LAYOUT.pond.ryPct);
+  const pond = getGardenPondMetrics(w, h);
+  const pondX = pond.cx;
+  const pondY = pond.cy;
+  const pondRx = pond.rx;
+  const pondRy = pond.ry;
   const fishState = state?.fishState ?? 'idle';
 
   // Swimming koi / fish silhouettes gently cruising beneath the surface

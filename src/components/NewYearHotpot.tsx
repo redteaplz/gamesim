@@ -9,8 +9,14 @@ import type {
   PlayerState,
   SoupEffectId,
 } from '../platform/types';
+import { estimateWalkWaitMs } from '../platform/roomGeometry';
 import { sfx } from '../platform/utils';
-import { GARDEN_LAYOUT, getGardenPlotRects } from '../stage/pixi/drawGarden';
+import {
+  getGardenBedRect,
+  getGardenPlotRects,
+  getGardenPondMetrics,
+  getGardenTrashPos,
+} from '../stage/pixi/drawGarden';
 import type { GardenVisualState } from '../stage/pixi/types';
 
 export type IngredientTier = 'dream' | 'mine' | 'common';
@@ -21,7 +27,6 @@ export interface HotpotIngredientDef {
   emoji: string;
   tier: IngredientTier;
   source: 'fish' | 'garden' | 'gacha' | 'cat' | 'cat_trade';
-  sourceLabel?: string;
   effectId?: SoupEffectId;
   effectLabel?: string;
   rare?: boolean;
@@ -39,7 +44,6 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     tier: 'dream',
     rare: true,
     source: 'fish',
-    sourceLabel: '釣魚機率釣到',
     effectId: 'chest_lobster',
     effectLabel: '胸前有隻龍蝦',
     points: 60,
@@ -51,7 +55,6 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     tier: 'dream',
     rare: true,
     source: 'gacha',
-    sourceLabel: '扭蛋機',
     effectId: 'wobble',
     effectLabel: '走路搖晃',
     points: 60,
@@ -63,7 +66,6 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     tier: 'dream',
     rare: true,
     source: 'gacha',
-    sourceLabel: '扭蛋機',
     effectId: 'giant',
     effectLabel: '變大',
     points: 60,
@@ -75,7 +77,6 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     tier: 'dream',
     rare: true,
     source: 'garden',
-    sourceLabel: '菜園機率種出',
     effectId: 'glow',
     effectLabel: '發光',
     points: 60,
@@ -87,7 +88,6 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     tier: 'dream',
     rare: true,
     source: 'garden',
-    sourceLabel: 'debuff 下菜園機率出',
     effectId: 'death_chance',
     effectLabel: '機率死亡',
     points: 60,
@@ -99,7 +99,6 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     tier: 'dream',
     rare: true,
     source: 'cat',
-    sourceLabel: '互動貓咪機率獲得',
     effectId: 'tentacles',
     effectLabel: '長出觸手',
     points: 60,
@@ -111,7 +110,6 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     tier: 'dream',
     rare: true,
     source: 'fish',
-    sourceLabel: 'buff 下釣魚機率獲得',
     effectId: 'bounce',
     effectLabel: '彈跳',
     points: 60,
@@ -123,7 +121,6 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     tier: 'dream',
     rare: true,
     source: 'cat_trade',
-    sourceLabel: '送貓咪超級鯉魚王獲得',
     effectId: 'cat_form',
     effectLabel: '變成貓咪',
     points: 80,
@@ -136,7 +133,6 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     emoji: '🍠',
     tier: 'mine',
     source: 'garden',
-    sourceLabel: '種菜機率出',
     points: 0,
   },
   {
@@ -145,7 +141,6 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     emoji: '🥫',
     tier: 'mine',
     source: 'gacha',
-    sourceLabel: '扭蛋機出',
     points: 0,
   },
   {
@@ -154,7 +149,6 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     emoji: '🥔',
     tier: 'mine',
     source: 'garden',
-    sourceLabel: '種菜機率出',
     points: 0,
   },
   {
@@ -163,7 +157,6 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     emoji: '🐡',
     tier: 'mine',
     source: 'fish',
-    sourceLabel: '釣魚機率出',
     points: 0,
   },
 
@@ -495,17 +488,17 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Big Sculpted Shared Hotpot */}
+        {/* Compact Sculpted Shared Hotpot (sized to leave generous walking space for up to 30 players) */}
         <button
           type="button"
           onClick={handlePotClick}
           title={carriedIngredient ? `丟入 ${carriedIngredient.name}` : '查看夢幻火鍋進度'}
           aria-label={carriedIngredient ? `丟入 ${carriedIngredient.name}` : '查看夢幻火鍋進度'}
-          className={`group relative flex h-32 w-40 cursor-pointer items-center justify-center transition-transform duration-200 hover:scale-[1.04] active:scale-95 sm:h-40 sm:w-48 ${
+          className={`group relative flex h-20 w-24 cursor-pointer items-center justify-center transition-transform duration-200 hover:scale-[1.05] active:scale-95 sm:h-24 sm:w-[120px] ${
             isGoldenPot
-              ? 'drop-shadow-[0_0_28px_rgba(250,204,21,0.95)]'
+              ? 'drop-shadow-[0_0_22px_rgba(250,204,21,0.95)]'
               : carriedIngredient
-                ? 'drop-shadow-[0_0_24px_rgba(251,191,36,0.85)]'
+                ? 'drop-shadow-[0_0_18px_rgba(251,191,36,0.85)]'
                 : ''
           }`}
         >
@@ -513,21 +506,21 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
           <motion.div
             animate={{ scale: [0.96, 1.06, 0.96], opacity: isGoldenPot ? [0.65, 0.9, 0.65] : [0.42, 0.62, 0.42] }}
             transition={{ repeat: Infinity, duration: 2.2, ease: 'easeInOut' }}
-            className={`pointer-events-none absolute bottom-1 h-12 w-36 rounded-[50%] blur-lg sm:h-14 sm:w-44 ${
+            className={`pointer-events-none absolute bottom-0.5 h-8 w-22 rounded-[50%] blur-md sm:h-10 sm:w-28 ${
               isGoldenPot ? 'bg-yellow-400/75' : 'bg-orange-500/50'
             }`}
           />
 
           {/* Curved Rising Steam Plumes */}
-          <div className="pointer-events-none absolute -top-6 inset-x-0 flex justify-center gap-3 sm:-top-9">
+          <div className="pointer-events-none absolute -top-4 inset-x-0 flex justify-center gap-2 sm:-top-5">
             {[0, 1, 2, 3].map((idx) => (
               <motion.span
                 key={idx}
                 animate={{
-                  y: [8, -20],
-                  x: [0, idx % 2 === 0 ? 5 : -5, 0],
-                  opacity: [0, activeDrop ? 0.85 : 0.65, 0],
-                  scale: [0.75, activeDrop ? 1.5 : 1.25],
+                  y: [6, -14],
+                  x: [0, idx % 2 === 0 ? 3.5 : -3.5, 0],
+                  opacity: [0, activeDrop ? 0.85 : 0.62, 0],
+                  scale: [0.7, activeDrop ? 1.35 : 1.15],
                 }}
                 transition={{
                   repeat: Infinity,
@@ -535,7 +528,7 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                   delay: idx * 0.45,
                   ease: 'easeOut',
                 }}
-                className={`block h-7 w-2.5 rounded-full blur-[2.5px] sm:h-9 sm:w-3.5 ${
+                className={`block h-5 w-2 rounded-full blur-[2px] sm:h-6 sm:w-2.5 ${
                   isGoldenPot ? 'bg-yellow-200/90' : 'bg-amber-50/75'
                 }`}
               />
@@ -704,27 +697,27 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                   className="pointer-events-none absolute inset-0 flex items-center justify-center"
                 >
                   <motion.span
-                    initial={{ y: -76, scale: 1.35, rotate: -26, opacity: 1 }}
+                    initial={{ y: -52, scale: 1.2, rotate: -26, opacity: 1 }}
                     animate={{
-                      y: [-76, -8, -22, -6],
-                      scale: [1.35, 1.05, 0.9, 0.2],
+                      y: [-52, -6, -16, -4],
+                      scale: [1.2, 0.95, 0.8, 0.2],
                       rotate: [-26, 6, 12, 18],
                       opacity: [1, 1, 0.95, 0],
                     }}
                     transition={{ duration: 0.62, times: [0, 0.42, 0.65, 1], ease: 'easeIn' }}
-                    className="absolute top-[36%] text-3xl leading-none drop-shadow-[0_0_16px_rgba(251,191,36,1)] sm:text-4xl"
+                    className="absolute top-[36%] text-2xl leading-none drop-shadow-[0_0_12px_rgba(251,191,36,1)] sm:text-3xl"
                   >
                     <IngredientIcon
                       id={activeDrop.ingredient.id}
                       emoji={activeDrop.ingredient.emoji}
-                      className="inline-block h-9 w-9 sm:h-10 sm:w-10"
+                      className="inline-block h-6 w-6 sm:h-7 sm:w-7"
                     />
                   </motion.span>
                   <motion.span
                     initial={{ scale: 0.3, opacity: 0 }}
-                    animate={{ scale: [0.3, 1.65], opacity: [0, 0.95, 0] }}
+                    animate={{ scale: [0.3, 1.5], opacity: [0, 0.95, 0] }}
                     transition={{ duration: 0.65, delay: 0.22, ease: 'easeOut' }}
-                    className={`absolute top-[39%] h-8 w-20 -translate-y-1/2 rounded-[50%] border-2 sm:h-10 sm:w-28 ${
+                    className={`absolute top-[39%] h-5 w-12 -translate-y-1/2 rounded-[50%] border-2 sm:h-6 sm:w-16 ${
                       activeDrop.ingredient.tier === 'mine' ? 'border-rose-400' : 'border-amber-200'
                     }`}
                   />
@@ -742,7 +735,7 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
             sfx.click();
             setSummaryOpen(true);
           }}
-          className={`mt-0.5 cursor-pointer whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[9px] font-black shadow-sm backdrop-blur-xs transition sm:text-[10px] ${
+          className={`mt-0.5 cursor-pointer whitespace-nowrap rounded-full border px-2 py-0.5 text-[8.5px] font-black shadow-sm backdrop-blur-xs transition sm:text-[9.5px] ${
             isGoldenPot
               ? 'border-yellow-200 bg-gradient-to-r from-amber-500 to-yellow-500 text-stone-950 shadow-yellow-400/50'
               : 'border-amber-300/60 bg-stone-950/80 text-amber-200 hover:bg-stone-900'
@@ -855,7 +848,7 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                                     <Check className="h-3.5 w-3.5 shrink-0 text-amber-600" />
                                   </div>
                                   <div className="mt-0.5 text-[10px] font-semibold leading-tight text-stone-500">
-                                    {ing.effectLabel} · {ing.sourceLabel}
+                                    {ing.effectLabel}
                                   </div>
                                 </>
                               ) : (
@@ -1112,6 +1105,23 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     });
   }, [gardenPlots, nowMs]);
 
+  const pondMetrics = useMemo(
+    () => getGardenPondMetrics(stageSize.w, stageSize.h),
+    [stageSize.w, stageSize.h]
+  );
+  const bedRect = useMemo(
+    () => getGardenBedRect(stageSize.w, stageSize.h),
+    [stageSize.w, stageSize.h]
+  );
+  const trashPos = useMemo(
+    () => getGardenTrashPos(stageSize.w, stageSize.h),
+    [stageSize.w, stageSize.h]
+  );
+  const plotRects = useMemo(
+    () => getGardenPlotRects(stageSize.w, stageSize.h),
+    [stageSize.w, stageSize.h]
+  );
+
   useEffect(() => {
     if (!initializedPlotsRef.current) {
       for (let idx = 0; idx < 4; idx++) {
@@ -1126,8 +1136,9 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       const cur = gardenPlots?.[String(idx)] ?? null;
       if (!cur || cur.t === prev?.t) continue;
 
-      const plotXPct = GARDEN_LAYOUT.bed.cx * 100 + (idx % 2 === 0 ? -6 : 6);
-      const plotYPct = GARDEN_LAYOUT.bed.cy * 100 + (idx < 2 ? -6 : 6);
+      const r = plotRects[idx];
+      const plotXPct = r ? (r.cx / stageSize.w) * 100 : (bedRect.cx / stageSize.w) * 100;
+      const plotYPct = r ? (r.cy / stageSize.h) * 100 : (bedRect.cy / stageSize.h) * 100;
 
       if ((!prev || prev.status === 'empty') && cur.status === 'growing') {
         onGardenBurst?.(plotXPct, plotYPct, 'plant');
@@ -1146,7 +1157,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       }
       prevPlotsRef.current[idx] = cur;
     }
-  }, [gardenPlots, onGardenBurst, onGardenPlotAnim]);
+  }, [gardenPlots, plotRects, bedRect, stageSize.w, stageSize.h, onGardenBurst, onGardenPlotAnim]);
 
   useEffect(() => {
     const el = overlayRef.current;
@@ -1161,11 +1172,6 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-
-  const plotRects = useMemo(
-    () => getGardenPlotRects(stageSize.w, stageSize.h),
-    [stageSize.w, stageSize.h]
-  );
 
   const showNotice = (msg: string) => {
     setNotice(msg);
@@ -1183,16 +1189,17 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     const me = playersInGarden.find((p) => p.id === currentUserId);
     const curX = me?.pos?.x ?? targetX;
     const curY = me?.pos?.y ?? targetY;
-    const dist = Math.hypot(targetX - curX, targetY - curY);
+    const waitMs = onWalkTo
+      ? estimateWalkWaitMs(curX, curY, targetX, targetY, { openPlaza: true })
+      : 0;
 
-    if (!onWalkTo || dist < 8) {
+    if (!onWalkTo || waitMs === 0) {
       void action();
       return;
     }
 
     onWalkTo(targetX, targetY);
     if (walkHint) showNotice(walkHint);
-    const waitMs = Math.min(2000, Math.max(300, Math.round((dist / 31) * 1000)));
     pendingActionTimerRef.current = window.setTimeout(() => {
       pendingActionTimerRef.current = null;
       void action();
@@ -1250,10 +1257,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     const rect = plotRects[idx];
     const targetX = rect
       ? Math.max(6, Math.min(94, ((rect.x + rect.w / 2) / stageSize.w) * 100))
-      : GARDEN_LAYOUT.bed.cx * 100 + (idx % 2 === 0 ? -6 : 6);
+      : Math.max(6, Math.min(94, (bedRect.cx / stageSize.w) * 100 + (idx % 2 === 0 ? -8 : 8)));
     const targetY = rect
       ? Math.max(24, Math.min(90, ((rect.y + rect.h) / stageSize.h) * 100 + 4))
-      : GARDEN_LAYOUT.bed.cy * 100 + (idx < 2 ? -6 : 6);
+      : Math.max(24, Math.min(90, (bedRect.cy / stageSize.h) * 100 + (idx < 2 ? -6 : 6)));
 
     const walkHint =
       plot.status === 'empty'
@@ -1334,13 +1341,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           sfx.powerup();
           onAcquireIngredient(wonCrop, { x: targetX, y: targetY });
           onGardenPlotAnim?.(idx, 'harvest', wonCrop.id);
-          if (wonCrop.tier === 'mine') {
-            showNotice(`💣 小心！採收到地雷食材 ${wonCrop.emoji} ${wonCrop.name}！`);
-          } else if (wonCrop.tier === 'dream') {
-            showNotice(`🌟 超歐！採收到夢幻食材 ${wonCrop.emoji} ${wonCrop.name}！`);
-          } else {
-            showNotice(`採收了 ${wonCrop.emoji} ${wonCrop.name}！快回廣場下鍋吧`);
-          }
+          showNotice(`採收了 ${wonCrop.emoji} ${wonCrop.name}！快回廣場下鍋吧`);
         } finally {
           setPendingPlotIdx(null);
         }
@@ -1350,6 +1351,13 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     runAfterWalk(targetX, targetY, executePlotAction, walkHint);
   };
 
+  const pondCenterXPct = (pondMetrics.cx / stageSize.w) * 100;
+  const pondCenterYPct = (pondMetrics.cy / stageSize.h) * 100;
+  const pondStandXPct = Math.min(92, ((pondMetrics.cx + pondMetrics.rx * 0.92 + 12) / stageSize.w) * 100);
+  const pondStandYPct = Math.min(88, pondCenterYPct + 4);
+  const trashCenterXPct = (trashPos.cx / stageSize.w) * 100;
+  const trashCenterYPct = (trashPos.cy / stageSize.h) * 100;
+
   const handleFishClick = () => {
     if (fishState === 'idle') {
       if (carriedIngredient) {
@@ -1357,14 +1365,12 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         showNotice(`手上已拿著「${carriedIngredient.name}」，先回廣場下鍋吧！`);
         return;
       }
-      const pondX = Math.min(92, GARDEN_LAYOUT.pond.cx * 100 + 16);
-      const pondY = Math.min(88, GARDEN_LAYOUT.pond.cy * 100 + 4);
       runAfterWalk(
-        pondX,
-        pondY,
+        pondStandXPct,
+        pondStandYPct,
         () => {
           sfx.click();
-          onGardenBurst?.(GARDEN_LAYOUT.pond.cx * 100, GARDEN_LAYOUT.pond.cy * 100, 'fish');
+          onGardenBurst?.(pondCenterXPct, pondCenterYPct, 'fish');
           setFishState('waiting');
           showNotice('🎣 拋竿中... 看到驚嘆號就點一下收竿！');
           const delay = 1400 + Math.random() * 1400;
@@ -1389,8 +1395,8 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       if (curBuff?.kind === 'bad') {
         setFishState('idle');
         sfx.wrong();
-        onGardenBurst?.(GARDEN_LAYOUT.pond.cx * 100, GARDEN_LAYOUT.pond.cy * 100, 'fish');
-        showNotice('💀 小凶水逆中！釣竿晃了半天什麼都沒釣到（但種菜有機會出松茸喔！）');
+        onGardenBurst?.(pondCenterXPct, pondCenterYPct, 'fish');
+        showNotice('💀 小凶水逆中！釣竿晃了半天什麼都沒釣到…');
         return;
       }
       const catchItem = pickIngredientBySource(
@@ -1398,19 +1404,11 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         curBuff?.kind ?? null,
         collectedDreamIdsRef.current
       );
-      const pondX = Math.min(92, GARDEN_LAYOUT.pond.cx * 100 + 16);
-      const pondY = Math.min(88, GARDEN_LAYOUT.pond.cy * 100 + 4);
       setFishState('idle');
       sfx.powerup();
-      onGardenBurst?.(GARDEN_LAYOUT.pond.cx * 100, GARDEN_LAYOUT.pond.cy * 100, 'fish');
-      onAcquireIngredient(catchItem, { x: pondX, y: pondY });
-      if (catchItem.tier === 'mine') {
-        showNotice(`💣 釣到地雷食材 ${catchItem.emoji} ${catchItem.name}！小心下鍋～`);
-      } else if (catchItem.tier === 'dream') {
-        showNotice(`🌟 超歐！釣到夢幻食材 ${catchItem.emoji} ${catchItem.name}！`);
-      } else {
-        showNotice(`🎣 釣到了 ${catchItem.emoji} ${catchItem.name}！快回廣場下鍋吧`);
-      }
+      onGardenBurst?.(pondCenterXPct, pondCenterYPct, 'fish');
+      onAcquireIngredient(catchItem, { x: pondStandXPct, y: pondStandYPct });
+      showNotice(`🎣 釣到了 ${catchItem.emoji} ${catchItem.name}！快回廣場下鍋吧`);
     }
   };
 
@@ -1420,15 +1418,15 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       showNotice('🗑️ 垃圾桶：手上拿著不要的食材時點我就能丟棄喔！');
       return;
     }
-    const trashX = Math.max(6, Math.min(94, GARDEN_LAYOUT.trash.cx * 100 - 4));
-    const trashY = Math.max(24, Math.min(90, GARDEN_LAYOUT.trash.cy * 100 + 4));
+    const trashX = Math.max(6, Math.min(94, trashCenterXPct - (trashPos.isCompact ? 9 : 4.5)));
+    const trashY = Math.max(24, Math.min(90, trashCenterYPct + 4));
     const discarded = carriedIngredient;
     runAfterWalk(
       trashX,
       trashY,
       () => {
         sfx.click();
-        onGardenBurst?.(GARDEN_LAYOUT.trash.cx * 100, GARDEN_LAYOUT.trash.cy * 100, 'box');
+        onGardenBurst?.(trashCenterXPct, trashCenterYPct, 'box');
         onDiscardIngredient?.();
         showNotice(`🗑️ 已丟棄 ${discarded.emoji} ${discarded.name}`);
       },
@@ -1463,7 +1461,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         </AnimatePresence>
       </div>
 
-      {/* 1. Fish Pond Hitbox */}
+      {/* 1. Fish Pond Hitbox (pixel-aligned to drawGarden.ts getGardenPondMetrics) */}
       <button
         type="button"
         onClick={(e) => {
@@ -1471,10 +1469,12 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           handleFishClick();
         }}
         style={{
-          left: `${GARDEN_LAYOUT.pond.cx * 100}%`,
-          top: `${GARDEN_LAYOUT.pond.cy * 100}%`,
+          left: `${pondMetrics.cx}px`,
+          top: `${pondMetrics.cy}px`,
+          width: `${pondMetrics.rx * 2 + (pondMetrics.isCompact ? 12 : 18)}px`,
+          height: `${pondMetrics.ry * 2 + (pondMetrics.isCompact ? 10 : 14)}px`,
         }}
-        className={`pointer-events-auto group absolute flex h-[36%] w-[28%] min-h-[118px] min-w-[152px] -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center justify-end rounded-[50%] pb-1.5 transition active:scale-[0.98] ${
+        className={`pointer-events-auto group absolute flex -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center justify-end rounded-[50%] pb-1 transition active:scale-[0.98] ${
           fishState === 'bite' ? 'ring-2 ring-amber-300/80' : 'hover:ring-2 hover:ring-sky-200/50'
         }`}
         title="點擊後院魚池釣魚"
@@ -1484,12 +1484,12 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
             initial={{ scale: 0.5, y: 6 }}
             animate={{ scale: [1, 1.18, 1], y: [0, -6, 0] }}
             transition={{ repeat: Infinity, duration: 0.45 }}
-            className="mb-auto mt-3 rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-black text-stone-950 shadow-lg"
+            className="mb-auto mt-2 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black text-stone-950 shadow-lg sm:mt-3 sm:px-2.5 sm:text-[11px]"
           >
             ❗️ 快收竿！
           </motion.span>
         )}
-        <span className="rounded-full bg-stone-950/65 px-2.5 py-0.5 text-[10px] font-black text-sky-100 shadow-xs backdrop-blur-[2px] transition group-hover:bg-stone-950/85">
+        <span className="rounded-full bg-stone-950/65 px-2 py-0.5 text-[9.5px] font-black text-sky-100 shadow-xs backdrop-blur-[2px] transition group-hover:bg-stone-950/85 sm:px-2.5 sm:text-[10px]">
           {fishState === 'bite'
             ? '點擊拉起！'
             : fishState === 'waiting'
@@ -1551,13 +1551,13 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         );
       })}
       <span
-        style={{ left: '59%', top: '79.5%' }}
-        className="pointer-events-none absolute -translate-x-1/2 rounded-full bg-stone-950/65 px-2.5 py-0.5 text-[10px] font-black text-amber-200 shadow-xs backdrop-blur-[2px]"
+        style={{ left: `${bedRect.cx}px`, top: `${bedRect.y + bedRect.h + 4}px` }}
+        className="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded-full bg-stone-950/65 px-2.5 py-0.5 text-[9.5px] font-black text-amber-200 shadow-xs backdrop-blur-[2px] sm:text-[10px]"
       >
         🌱 跨年共用菜圃（採收揭曉）
       </span>
 
-      {/* 3. Garden Trash Can Hitbox */}
+      {/* 3. Garden Trash Can Hitbox (pixel-aligned to drawGarden.ts getGardenTrashPos) */}
       <button
         type="button"
         onClick={(e) => {
@@ -1565,10 +1565,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           handleTrashClick();
         }}
         style={{
-          left: `${GARDEN_LAYOUT.trash.cx * 100}%`,
-          top: `${GARDEN_LAYOUT.trash.cy * 100}%`,
+          left: `${trashPos.cx}px`,
+          top: `${trashPos.cy}px`,
         }}
-        className={`pointer-events-auto group absolute flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center justify-end rounded-2xl transition active:scale-95 ${
+        className={`pointer-events-auto group absolute flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center justify-end rounded-2xl transition active:scale-95 sm:h-16 sm:w-16 ${
           carriedIngredient
             ? 'hover:ring-2 hover:ring-rose-300/80'
             : 'hover:ring-2 hover:ring-stone-300/50'
@@ -1580,7 +1580,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         }
       >
         <span
-          className={`translate-y-5 whitespace-nowrap rounded-full px-2 py-0.5 text-[9px] font-black shadow-xs backdrop-blur-[2px] sm:text-[10px] ${
+          className={`translate-y-4 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[9px] font-black shadow-xs backdrop-blur-[2px] sm:translate-y-5 sm:px-2 sm:text-[10px] ${
             carriedIngredient
               ? 'bg-rose-600/90 text-white group-hover:bg-rose-500'
               : 'bg-stone-950/65 text-stone-200 group-hover:bg-stone-950/85'

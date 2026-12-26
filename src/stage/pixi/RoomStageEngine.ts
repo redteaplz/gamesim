@@ -483,6 +483,12 @@ export class RoomStageEngine {
     }
   }
 
+  public getPlayerPosition(playerId: string): { x: number; y: number } | null {
+    const st = this.playerStates.get(playerId);
+    if (!st) return null;
+    return { x: st.x, y: st.y };
+  }
+
   public emitClickPing(xPct: number, yPct: number): void {
     const px = (xPct / 100) * this.width;
     const py = (yPct / 100) * this.height;
