@@ -34,6 +34,11 @@ export interface WaitingStageState {
   wishCount?: number;
 }
 
+export interface PlazaPlayerUpdateOptions {
+  plazaPtsDelta?: number;
+  addOutfitId?: string;
+}
+
 export interface WaitingStageHandlers {
   onAddBot: () => void;
   onMovePose: (pose: PlayerLobbyPose) => void;
@@ -55,7 +60,15 @@ export interface WaitingStageHandlers {
     action: 'plant' | 'water' | 'harvest',
     options?: { cropId?: string; growMs?: number; waterBoostMs?: number }
   ) => Promise<GardenPlotActionResult>;
-  onUpdatePlazaPlayer?: (patch: Partial<PlayerState>) => void;
+  onUpdatePlazaPlayer?: (
+    patch: Partial<PlayerState>,
+    opts?: PlazaPlayerUpdateOptions
+  ) => void;
+  onSubmitHotpotDrop?: (
+    ingredientId: string,
+    pts: number,
+    pose: PlayerLobbyPose
+  ) => void;
 }
 
 interface RoomStageShellProps {
@@ -488,8 +501,15 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         waitingHandlersRef.current?.onGardenPlotAction
           ? waitingHandlersRef.current.onGardenPlotAction(plotIndex, action, options)
           : Promise.resolve({ ok: false, reason: 'missing' as const }),
-      onUpdatePlazaPlayer: (patch: Partial<PlayerState>) =>
-        waitingHandlersRef.current?.onUpdatePlazaPlayer?.(patch),
+      onUpdatePlazaPlayer: (
+        patch: Partial<PlayerState>,
+        opts?: PlazaPlayerUpdateOptions
+      ) => waitingHandlersRef.current?.onUpdatePlazaPlayer?.(patch, opts),
+      onSubmitHotpotDrop: (
+        ingredientId: string,
+        pts: number,
+        pose: PlayerLobbyPose
+      ) => waitingHandlersRef.current?.onSubmitHotpotDrop?.(ingredientId, pts, pose),
     }),
     []
   );
@@ -578,8 +598,13 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           onOpenWishWall={stageCallbacks.onOpenWishWall}
           wishCount={waitingState?.wishCount ?? 0}
           gardenPlots={room.meta.gardenPlots ?? null}
+          hotpotFeed={
+            (room.feed?.hotpot as Record<string, Record<string, unknown>> | undefined) ??
+            null
+          }
           onGardenPlotAction={stageCallbacks.onGardenPlotAction}
           onUpdatePlazaPlayer={stageCallbacks.onUpdatePlazaPlayer}
+          onSubmitHotpotDrop={stageCallbacks.onSubmitHotpotDrop}
         />
       )}
 

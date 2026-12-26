@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Sparkles, X } from 'lucide-react';
 import { sfx } from '../platform/utils';
@@ -39,16 +39,40 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
 }) => {
   const [rolling, setRolling] = useState(false);
   const [lastReward, setLastReward] = useState<GachaponReward | null>(null);
+  const rollTimerRef = useRef<number | null>(null);
+
+  const clearRollTimer = () => {
+    if (rollTimerRef.current !== null) {
+      window.clearTimeout(rollTimerRef.current);
+      rollTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    if (!open) {
+      clearRollTimer();
+      setRolling(false);
+    }
+    return clearRollTimer;
+  }, [open]);
 
   const canAfford = points >= GACHAPON_COST_PTS;
 
+  const handleClose = () => {
+    clearRollTimer();
+    setRolling(false);
+    onClose();
+  };
+
   const handlePull = () => {
     if (rolling || !canAfford) return;
+    clearRollTimer();
     sfx.click();
     setRolling(true);
     setLastReward(null);
 
-    window.setTimeout(() => {
+    rollTimerRef.current = window.setTimeout(() => {
+      rollTimerRef.current = null;
       const ownedSet = new Set(ownedOutfits);
       const unownedOutfits = NY_RARE_OUTFITS.filter((o) => !ownedSet.has(o.id));
       const gachaIngredients = getGachaIngredients();
@@ -81,7 +105,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
+          onClick={handleClose}
           className="fixed inset-0 z-[130] flex items-center justify-center bg-stone-950/65 p-4 backdrop-blur-sm"
         >
           <motion.div
@@ -107,7 +131,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleClose}
                 className="cursor-pointer rounded-xl p-1.5 text-white/80 transition hover:bg-white/20 hover:text-white"
                 aria-label="關閉轉蛋機"
               >

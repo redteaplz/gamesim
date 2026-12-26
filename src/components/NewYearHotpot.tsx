@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, Check, Sparkles, X } from 'lucide-react';
 import type {
@@ -530,113 +531,117 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
         </button>
       </div>
 
-      {/* Hotpot Summary Modal */}
-      <AnimatePresence>
-        {summaryOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setSummaryOpen(false)}
-            className="fixed inset-0 z-[120] flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-sm"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.92, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 8 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-              onClick={(e) => e.stopPropagation()}
-              className="flex max-h-[82vh] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-amber-300/60 bg-white shadow-2xl"
-            >
-              <div className="flex items-center justify-between border-b border-amber-100 bg-gradient-to-r from-amber-50 to-rose-50 px-5 py-3.5">
-                <div>
-                  <h3 className="text-base font-black text-stone-900">
-                    🍲 跨年圍爐鍋紀錄
-                  </h3>
-                  <p className="text-[11px] font-semibold text-stone-500">
-                    今晚累計已下鍋 <strong className="text-amber-700">{totalCount}</strong> 樣食材
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSummaryOpen(false)}
-                  className="cursor-pointer rounded-xl p-1.5 text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-700"
-                  aria-label="關閉火鍋紀錄"
+      {/* Hotpot Summary Modal (portaled above stage stacking context) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {summaryOpen && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setSummaryOpen(false)}
+                className="fixed inset-0 z-[120] flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-sm"
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.92, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: 8 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex max-h-[82vh] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-amber-300/60 bg-white shadow-2xl"
                 >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="flex-1 space-y-4 overflow-y-auto p-4">
-                <div>
-                  <div className="mb-2 text-xs font-black text-stone-700">
-                    鍋內食材統計
+                  <div className="flex items-center justify-between border-b border-amber-100 bg-gradient-to-r from-amber-50 to-rose-50 px-5 py-3.5">
+                    <div>
+                      <h3 className="text-base font-black text-stone-900">
+                        🍲 跨年圍爐鍋紀錄
+                      </h3>
+                      <p className="text-[11px] font-semibold text-stone-500">
+                        今晚累計已下鍋 <strong className="text-amber-700">{totalCount}</strong> 樣食材
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSummaryOpen(false)}
+                      className="cursor-pointer rounded-xl p-1.5 text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-700"
+                      aria-label="關閉火鍋紀錄"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
                   </div>
-                  {totalCount === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-stone-200 bg-stone-50 p-4 text-center text-xs font-bold text-stone-400">
-                      鍋裡還空空的～<br />從右邊門去後院釣魚種菜吧！
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {HOTPOT_INGREDIENTS.filter((ing) => (counts[ing.id] || 0) > 0).map(
-                        (ing) => (
-                          <span
-                            key={ing.id}
-                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-extrabold ${
-                              ing.rare
-                                ? 'border-amber-400 bg-amber-50 text-amber-900'
-                                : 'border-stone-200 bg-stone-50 text-stone-800'
-                            }`}
-                          >
-                            <span>{ing.emoji}</span>
-                            <span>{ing.name}</span>
-                            <span className="font-mono text-[11px] font-black text-rose-600">
-                              ×{counts[ing.id]}
-                            </span>
-                          </span>
-                        )
-                      )}
-                    </div>
-                  )}
-                </div>
 
-                {logs.length > 0 && (
-                  <div>
-                    <div className="mb-2 text-xs font-black text-stone-700">
-                      最近下鍋動態
-                    </div>
-                    <div className="space-y-1.5">
-                      {logs.slice(0, 12).map((entry) => (
-                        <div
-                          key={entry.id}
-                          className={`flex items-center justify-between rounded-xl border px-3 py-1.5 text-xs font-bold ${
-                            entry.ingredient.rare
-                              ? 'border-amber-300 bg-amber-50/90 text-amber-950'
-                              : 'border-stone-100 bg-stone-50/80 text-stone-700'
-                          }`}
-                        >
-                          <span className="truncate">
-                            <strong className="text-stone-900">
-                              {entry.playerName}
-                            </strong>{' '}
-                            丟進了{' '}
-                            <span className="text-rose-600">
-                              {entry.ingredient.emoji} {entry.ingredient.name}
-                            </span>
-                          </span>
-                          {entry.ingredient.rare && (
-                            <Sparkles className="ml-1.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+                  <div className="flex-1 space-y-4 overflow-y-auto p-4">
+                    <div>
+                      <div className="mb-2 text-xs font-black text-stone-700">
+                        鍋內食材統計
+                      </div>
+                      {totalCount === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-stone-200 bg-stone-50 p-4 text-center text-xs font-bold text-stone-400">
+                          鍋裡還空空的～<br />從右邊門去後院釣魚種菜吧！
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {HOTPOT_INGREDIENTS.filter((ing) => (counts[ing.id] || 0) > 0).map(
+                            (ing) => (
+                              <span
+                                key={ing.id}
+                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-extrabold ${
+                                  ing.rare
+                                    ? 'border-amber-400 bg-amber-50 text-amber-900'
+                                    : 'border-stone-200 bg-stone-50 text-stone-800'
+                                }`}
+                              >
+                                <span>{ing.emoji}</span>
+                                <span>{ing.name}</span>
+                                <span className="font-mono text-[11px] font-black text-rose-600">
+                                  ×{counts[ing.id]}
+                                </span>
+                              </span>
+                            )
                           )}
                         </div>
-                      ))}
+                      )}
                     </div>
+
+                    {logs.length > 0 && (
+                      <div>
+                        <div className="mb-2 text-xs font-black text-stone-700">
+                          最近下鍋動態
+                        </div>
+                        <div className="space-y-1.5">
+                          {logs.slice(0, 12).map((entry) => (
+                            <div
+                              key={entry.id}
+                              className={`flex items-center justify-between rounded-xl border px-3 py-1.5 text-xs font-bold ${
+                                entry.ingredient.rare
+                                  ? 'border-amber-300 bg-amber-50/90 text-amber-950'
+                                  : 'border-stone-100 bg-stone-50/80 text-stone-700'
+                              }`}
+                            >
+                              <span className="truncate">
+                                <strong className="text-stone-900">
+                                  {entry.playerName}
+                                </strong>{' '}
+                                丟進了{' '}
+                                <span className="text-rose-600">
+                                  {entry.ingredient.emoji} {entry.ingredient.name}
+                                </span>
+                              </span>
+                              {entry.ingredient.rare && (
+                                <Sparkles className="ml-1.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            </motion.div>
-          </motion.div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </>
   );
 };
@@ -730,7 +735,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   const prevPlotsRef = useRef<Array<GardenPlotRecord | null>>([null, null, null, null]);
   const initializedPlotsRef = useRef(false);
   const getNowRef = useRef<() => number>(getNow ?? Date.now);
-  getNowRef.current = getNow ?? Date.now;
+  const lastGardenEmitKeyRef = useRef<string>('');
+  useEffect(() => {
+    getNowRef.current = getNow ?? Date.now;
+  }, [getNow]);
 
   const cancelPendingWalkAction = () => {
     if (pendingActionTimerRef.current !== null) {
@@ -874,6 +882,11 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         cropId: p.crop?.id ?? null,
       };
     });
+    const emitKey = `${fishState}|${visualPlots
+      .map((vp) => `${vp.status}:${vp.cropId ?? ''}:${Math.round(vp.progress * 10)}`)
+      .join(',')}`;
+    if (emitKey === lastGardenEmitKeyRef.current) return;
+    lastGardenEmitKeyRef.current = emitKey;
     onGardenStateChange({ plots: visualPlots, fishState, boxCooldownPct: 0 });
   }, [plots, fishState, nowMs, onGardenStateChange]);
 
@@ -917,7 +930,8 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
 
     const executePlotAction = async () => {
       if (plot.status === 'empty') {
-        const nextCrop = pickIngredientBySource('garden');
+        const curBuff = nyBuff && nyBuff.until > getNowRef.current() ? nyBuff : null;
+        const nextCrop = pickIngredientBySource('garden', curBuff?.kind ?? null);
         setPendingPlotIdx(idx);
         try {
           const res = await onGardenPlotAction(idx, 'plant', {
@@ -930,7 +944,13 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
             return;
           }
           sfx.click();
-          showNotice('🌱 已播種！大家都能幫忙澆水加速喔～');
+          showNotice(
+            nextCrop.rare
+              ? `🌟 好運發芽！種下了稀有 ${nextCrop.emoji} ${nextCrop.name}！`
+              : curBuff?.kind === 'bad'
+                ? '💀 壞籤影響，這次只種出普通菜苗～'
+                : '🌱 已播種！大家都能幫忙澆水加速喔～'
+          );
         } finally {
           setPendingPlotIdx(null);
         }
@@ -974,17 +994,17 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
             );
             return;
           }
-          const curBuff = nyBuff && nyBuff.until > getNowRef.current() ? nyBuff : null;
-          const wonCrop = pickIngredientBySource('garden', curBuff?.kind ?? null);
+          const wonCrop =
+            getIngredientById(res.harvestedCropId) ??
+            plot.crop ??
+            pickIngredientBySource('garden');
           sfx.powerup();
           onAcquireIngredient(wonCrop);
           onGardenPlotAnim?.(idx, 'harvest', wonCrop.id);
           showNotice(
-            curBuff?.kind === 'bad'
-              ? `💀 壞籤發威中…只採到普通 ${wonCrop.emoji} ${wonCrop.name}！`
-              : wonCrop.rare
-                ? `🌟 超歐！採收到稀有 ${wonCrop.emoji} ${wonCrop.name}！`
-                : `採收了 ${wonCrop.emoji} ${wonCrop.name}！快回廣場下鍋吧`
+            wonCrop.rare
+              ? `🌟 超歐！採收到稀有 ${wonCrop.emoji} ${wonCrop.name}！`
+              : `採收了 ${wonCrop.emoji} ${wonCrop.name}！快回廣場下鍋吧`
           );
         } finally {
           setPendingPlotIdx(null);

@@ -155,12 +155,21 @@ interface LobbyRoomStageProps {
   onOpenWishWall?: () => void;
   wishCount?: number;
   gardenPlots?: Record<string, GardenPlotRecord | null> | null;
+  hotpotFeed?: Record<string, Record<string, unknown>> | null;
   onGardenPlotAction?: (
     plotIndex: number,
     action: 'plant' | 'water' | 'harvest',
     options?: { cropId?: string; growMs?: number; waterBoostMs?: number }
   ) => Promise<GardenPlotActionResult>;
-  onUpdatePlazaPlayer?: (patch: Partial<PlayerState>) => void;
+  onUpdatePlazaPlayer?: (
+    patch: Partial<PlayerState>,
+    opts?: { plazaPtsDelta?: number; addOutfitId?: string }
+  ) => void;
+  onSubmitHotpotDrop?: (
+    ingredientId: string,
+    pts: number,
+    pose: PlayerLobbyPose
+  ) => void;
 }
 
 interface LocalVisualState {
@@ -265,8 +274,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   onOpenWishWall,
   wishCount = 0,
   gardenPlots = null,
+  hotpotFeed = null,
   onGardenPlotAction,
   onUpdatePlazaPlayer,
+  onSubmitHotpotDrop,
 }) => {
   const isXmas = theme === 'christmas';
   const isNewYear = theme === 'newyear';
@@ -291,10 +302,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const roomTransitionTimerRef = useRef<number | null>(null);
   const pendingHotpotDropTimerRef = useRef<number | null>(null);
   const [gardenWalkCancelTick, setGardenWalkCancelTick] = useState(0);
-  const [hotpotCounts, setHotpotCounts] = useState<Record<string, number>>({});
-  const [hotpotLogs, setHotpotLogs] = useState<HotpotLogEntry[]>([]);
   const [hotpotSplashTick, setHotpotSplashTick] = useState(0);
-  const seenHotpotPoseRef = useRef<Map<string, number>>(new Map());
+  const seenHotpotIdsRef = useRef<Set<string>>(new Set());
+  const initializedHotpotRef = useRef(false);
   const [gachaponOpen, setGachaponOpen] = useState(false);
   const [plazaNotice, setPlazaNotice] = useState<string | null>(null);
   const plazaNoticeTimerRef = useRef<number | null>(null);
@@ -503,44 +513,52 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     [sortedPlayers]
   );
 
-  const hpSignature = useMemo(
-    () =>
-      sortedPlayers
-        .map((p) => `${p.id}:${p.pos?.hp?.i ?? ''}:${p.pos?.hp?.t ?? ''}`)
-        .join('|'),
-    [sortedPlayers]
-  );
+  // Derive synced hotpot drops directly from room.feed/hotpot (persists across reloads & late joiners)
+  const { hotpotAllDrops, hotpotCounts, hotpotLogs, hotpotTotalCount } = useMemo(() => {
+    const raw = hotpotFeed;
+    const all: HotpotLogEntry[] = [];
+    const counts: Record<string, number> = {};
+    if (raw && typeof raw === 'object') {
+      for (const [id, item] of Object.entries(raw)) {
+        if (!item || typeof item !== 'object') continue;
+        const ingId = typeof item.text === 'string' ? item.text : '';
+        const ingredient = getIngredientById(ingId);
+        if (!ingredient) continue;
+        const at = typeof item.at === 'number' ? item.at : 0;
+        const playerName = typeof item.name === 'string' ? item.name : '旅人';
+        counts[ingredient.id] = (counts[ingredient.id] || 0) + 1;
+        all.push({ id, playerName, ingredient, at });
+      }
+      all.sort((a, b) => b.at - a.at);
+    }
+    return {
+      hotpotAllDrops: all,
+      hotpotCounts: counts,
+      hotpotLogs: all.slice(0, 20),
+      hotpotTotalCount: all.length,
+    };
+  }, [hotpotFeed]);
 
-  // Detect new hotpot ingredient drops across all players (zero extra RTDB nodes)
+  // Trigger splash/SFX/firework ONLY for drops arriving after initial room join
   useEffect(() => {
     if (!openPlaza) return;
+    if (!initializedHotpotRef.current) {
+      for (const entry of hotpotAllDrops) {
+        seenHotpotIdsRef.current.add(entry.id);
+      }
+      initializedHotpotRef.current = true;
+      return;
+    }
+
     const newEntries: HotpotLogEntry[] = [];
-    for (const p of sortedPlayers) {
-      const hp = p.pos?.hp;
-      if (!hp?.i || !hp?.t) continue;
-      if (seenHotpotPoseRef.current.get(p.id) === hp.t) continue;
-      seenHotpotPoseRef.current.set(p.id, hp.t);
-      const ingredient = getIngredientById(hp.i);
-      if (!ingredient) continue;
-      newEntries.push({
-        id: `${p.id}-${hp.t}`,
-        playerName: p.name,
-        ingredient,
-        at: hp.t,
-      });
+    for (const entry of hotpotAllDrops) {
+      if (seenHotpotIdsRef.current.has(entry.id)) continue;
+      seenHotpotIdsRef.current.add(entry.id);
+      newEntries.push(entry);
     }
     if (newEntries.length === 0) return;
 
-    setHotpotCounts((prev) => {
-      const next = { ...prev };
-      for (const entry of newEntries) {
-        next[entry.ingredient.id] = (next[entry.ingredient.id] || 0) + 1;
-      }
-      return next;
-    });
-    setHotpotLogs((prev) => [...newEntries.reverse(), ...prev].slice(0, 20));
     setHotpotSplashTick((n) => n + 1);
-
     const hasRare = newEntries.some((entry) => entry.ingredient.rare);
     if (hasRare) {
       sfx.firework();
@@ -548,12 +566,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     } else {
       sfx.hotpot();
     }
-  }, [openPlaza, hpSignature, sortedPlayers]);
-
-  const hotpotTotalCount = useMemo(
-    () => Object.values(hotpotCounts).reduce((sum, n) => sum + n, 0),
-    [hotpotCounts]
-  );
+  }, [openPlaza, hotpotAllDrops]);
 
   const playersInGarden = useMemo(
     () =>
@@ -1238,6 +1251,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const handlePropInteract = (prop: RoomPropDef) => {
     if (!isWaiting || hostStarting) return;
     cancelPendingPose();
+    cancelPendingHotpotDrop();
+    if (roomTransition?.phase === 'walking') {
+      cancelPendingRoomSwitch();
+    }
     if (prop.id === 'arcade') {
       onArcadeClick?.(prop);
       return;
@@ -1265,22 +1282,38 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           return;
         }
         const fortune = pickRandomFortune();
-        onUpdatePlazaPlayer?.({
-          plazaPts: Math.max(0, currentPts - FORTUNE_COST_PTS),
-          nyBuff: {
-            kind: fortune.buffKind,
-            label: fortune.buffLabel,
-            until: getNowRef.current() + fortune.buffDurationMs,
+        const targetSpot = pickPropInteractSpot(prop, sortedPlayers, currentUserId);
+        const now = getNowRef.current();
+        lastMoveSentAtRef.current = Date.now();
+        onUpdatePlazaPlayer?.(
+          {
+            nyBuff: {
+              kind: fortune.buffKind,
+              label: fortune.buffLabel,
+              until: now + fortune.buffDurationMs,
+            },
+            pos: {
+              x: targetSpot.x,
+              y: targetSpot.y,
+              c: null,
+              pr: prop.id,
+              em: fortune.emote,
+              ef: fortune.id,
+              r: currentPlayer?.pos?.r ?? 'plaza',
+              carry: currentPlayer?.pos?.carry ?? null,
+              hp: currentPlayer?.pos?.hp ?? null,
+              t: now,
+            },
           },
-        });
+          { plazaPtsDelta: -FORTUNE_COST_PTS }
+        );
         showPlazaNotice(
           fortune.buffKind === 'bad'
-            ? `抽到壞籤：${fortune.buffLabel}`
-            : `抽到好籤：${fortune.buffLabel}`
+            ? `💀 抽到壞籤：${fortune.buffLabel}（釣魚空手／種菜無稀有）`
+            : `✨ 抽到好籤：${fortune.buffLabel}`
         );
-        ef = fortune.id;
-        em = fortune.emote;
         sfx.click();
+        return;
       } else {
         sfx.dance();
       }
@@ -1446,13 +1479,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
     const commitDrop = () => {
       const pts = getIngredientPoints(ingredient);
-      onUpdatePlazaPlayer?.({
-        plazaPts: (currentPlayer?.plazaPts ?? 0) + pts,
-      });
       showPlazaNotice(`下鍋獲得 +${pts} 積分！`);
       const now = getNowRef.current();
       lastMoveSentAtRef.current = Date.now();
-      onMovePose({
+      const potPose: PlayerLobbyPose = {
         x: potX,
         y: potY,
         c: null,
@@ -1463,7 +1493,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         carry: null,
         hp: { i: ingredient.id, t: now },
         t: now,
-      });
+      };
+      if (onSubmitHotpotDrop) {
+        onSubmitHotpotDrop(ingredient.id, pts, potPose);
+      } else {
+        onUpdatePlazaPlayer?.({ pos: potPose }, { plazaPtsDelta: pts });
+      }
     };
 
     if (dist < 8) {
@@ -3038,46 +3073,47 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         equippedOutfit={currentPlayer?.nyOutfit ?? null}
         hasCarriedIngredient={Boolean(myCarriedIngredient)}
         onPullResult={(reward: GachaponReward, costPts: number) => {
-          const curPts = currentPlayer?.plazaPts ?? 0;
           const bonusPts = reward.kind === 'ingredient' ? (reward.bonusPts ?? 0) : 0;
-          const nextPts = Math.max(0, curPts - costPts + bonusPts);
+          const ptsDelta = bonusPts - costPts;
           if (reward.kind === 'outfit') {
-            const existing = currentPlayer?.nyOutfits ?? [];
-            const nextOutfits = reward.isNew
-              ? Array.from(new Set([...existing, reward.outfit.id]))
-              : existing;
-            onUpdatePlazaPlayer?.({
-              plazaPts: nextPts,
-              nyOutfits: nextOutfits,
-            });
+            onUpdatePlazaPlayer?.(
+              {},
+              {
+                plazaPtsDelta: ptsDelta,
+                addOutfitId: reward.isNew ? reward.outfit.id : undefined,
+              }
+            );
             showPlazaNotice(
               reward.isNew
                 ? `獲得稀有衣服「${reward.outfit.name}」！`
                 : `抽到重複稀有衣服「${reward.outfit.name}」`
             );
+          } else if (reward.bonusPts) {
+            onUpdatePlazaPlayer?.({}, { plazaPtsDelta: ptsDelta });
+            showPlazaNotice(
+              `手上有食材，轉蛋食材改為 +${reward.bonusPts} 積分回饋！`
+            );
           } else {
-            onUpdatePlazaPlayer?.({ plazaPts: nextPts });
-            if (reward.bonusPts) {
-              showPlazaNotice(
-                `手上有食材，轉蛋食材改為 +${reward.bonusPts} 積分回饋！`
-              );
-            } else if (onMovePose) {
-              const now = getNowRef.current();
-              lastMoveSentAtRef.current = Date.now();
-              onMovePose({
-                x: currentPlayer?.pos?.x ?? 50,
-                y: currentPlayer?.pos?.y ?? 62,
-                c: null,
-                pr: null,
-                em: null,
-                ef: null,
-                r: localRoom,
-                carry: reward.ingredient.id,
-                hp: currentPlayer?.pos?.hp ?? null,
-                t: now,
-              });
-              showPlazaNotice(`轉蛋獲得極品食材「${reward.ingredient.name}」！`);
-            }
+            const now = getNowRef.current();
+            lastMoveSentAtRef.current = Date.now();
+            onUpdatePlazaPlayer?.(
+              {
+                pos: {
+                  x: currentPlayer?.pos?.x ?? 50,
+                  y: currentPlayer?.pos?.y ?? 62,
+                  c: null,
+                  pr: null,
+                  em: null,
+                  ef: null,
+                  r: localRoom,
+                  carry: reward.ingredient.id,
+                  hp: currentPlayer?.pos?.hp ?? null,
+                  t: now,
+                },
+              },
+              { plazaPtsDelta: ptsDelta }
+            );
+            showPlazaNotice(`轉蛋獲得極品食材「${reward.ingredient.name}」！`);
           }
         }}
         onEquipOutfit={(outfitId: string | null) => {

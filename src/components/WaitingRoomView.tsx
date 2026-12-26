@@ -722,7 +722,11 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       hp: pose.hp !== undefined ? pose.hp : (me?.pos?.hp ?? null),
     };
     const shouldUnready =
-      !isHost && myReady && mergedPose.c === null && mergedPose.pr !== 'arcade';
+      !isNewYear &&
+      !isHost &&
+      myReady &&
+      mergedPose.c === null &&
+      mergedPose.pr !== 'arcade';
     void adapter.updatePlayer(
       room.meta.code,
       currentUserId,
@@ -1794,30 +1798,32 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       const fortune = pickRandomFortune();
       const now = adapter.getServerNow();
       sfx.click();
-      void adapter.updatePlayer(room.meta.code, currentUserId, {
-        plazaPts: curPts - FORTUNE_COST_PTS,
-        nyBuff: {
-          kind: fortune.buffKind,
-          label: fortune.buffLabel,
-          until: now + fortune.buffDurationMs,
+      handleUpdatePlazaPlayer(
+        {
+          nyBuff: {
+            kind: fortune.buffKind,
+            label: fortune.buffLabel,
+            until: now + fortune.buffDurationMs,
+          },
+          pos: {
+            x: 80,
+            y: 76,
+            c: null,
+            pr: 'jukebox',
+            em: fortune.emote,
+            ef: fortune.id,
+            r: me?.pos?.r ?? 'plaza',
+            carry: me?.pos?.carry ?? null,
+            hp: me?.pos?.hp ?? null,
+            t: now,
+          },
         },
-        pos: {
-          x: 80,
-          y: 76,
-          c: null,
-          pr: 'jukebox',
-          em: fortune.emote,
-          ef: fortune.id,
-          r: me?.pos?.r ?? 'plaza',
-          carry: me?.pos?.carry ?? null,
-          hp: me?.pos?.hp ?? null,
-          t: now,
-        },
-      });
+        { plazaPtsDelta: -FORTUNE_COST_PTS }
+      );
       if (fortune.buffKind === 'bad') {
-        showWardrobeNotice(`💀 抽到壞籤！${Math.round(fortune.buffDurationMs / 1000)} 秒內釣魚將釣不到東西！`);
+        showWardrobeNotice(`💀 抽到壞籤！${Math.round(fortune.buffDurationMs / 1000)} 秒內釣魚空手、種菜無稀有！`);
       } else {
-        showWardrobeNotice(`✨ 抽到${fortune.name}！${Math.round(fortune.buffDurationMs / 1000)} 秒內釣魚稀有率大提升！`);
+        showWardrobeNotice(`✨ 抽到${fortune.name}！${Math.round(fortune.buffDurationMs / 1000)} 秒內釣魚／種菜稀有率大提升！`);
       }
       return;
     }
@@ -1857,6 +1863,66 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
   };
 
+  const meRef = useRef<PlayerState | undefined>(me);
+  useEffect(() => {
+    meRef.current = me;
+  }, [me]);
+
+  const handleUpdatePlazaPlayer = (
+    patch: Partial<PlayerState>,
+    opts?: { plazaPtsDelta?: number; addOutfitId?: string }
+  ) => {
+    const latestMe = meRef.current;
+    const nextPatch: Partial<PlayerState> = { ...patch };
+
+    if (typeof opts?.plazaPtsDelta === 'number') {
+      const basePts = typeof latestMe?.plazaPts === 'number' ? latestMe.plazaPts : 0;
+      nextPatch.plazaPts = Math.max(0, basePts + opts.plazaPtsDelta);
+    }
+    if (opts?.addOutfitId) {
+      const existing = Array.isArray(latestMe?.nyOutfits) ? latestMe.nyOutfits : [];
+      nextPatch.nyOutfits = Array.from(new Set([...existing, opts.addOutfitId]));
+    }
+    if (patch.pos) {
+      nextPatch.pos = {
+        ...patch.pos,
+        r: patch.pos.r !== undefined ? patch.pos.r : (latestMe?.pos?.r ?? null),
+        carry:
+          patch.pos.carry !== undefined
+            ? patch.pos.carry
+            : (latestMe?.pos?.carry ?? null),
+        hp:
+          patch.pos.hp !== undefined ? patch.pos.hp : (latestMe?.pos?.hp ?? null),
+      };
+    }
+
+    // Optimistic local ref bump so back-to-back synchronous calls don't clobber each other
+    if (latestMe) {
+      meRef.current = {
+        ...latestMe,
+        ...nextPatch,
+        ...(nextPatch.pos ? { pos: nextPatch.pos } : {}),
+      };
+    }
+    void adapter.updatePlayer(room.meta.code, currentUserId, nextPatch);
+  };
+
+  const handleSubmitHotpotDrop = (
+    ingredientId: string,
+    pts: number,
+    pose: PlayerLobbyPose
+  ) => {
+    const latestMe = meRef.current;
+    const msgId = generateId('hp');
+    void adapter.submitFeedMessage(room.meta.code, 'hotpot', msgId, {
+      uid: currentUserId,
+      name: latestMe?.name || '旅人',
+      text: ingredientId.slice(0, 40),
+      at: adapter.getServerTimestamp(),
+    });
+    handleUpdatePlazaPlayer({ pos: pose }, { plazaPtsDelta: pts });
+  };
+
   // Keep latest handlers in a ref-friendly object pushed cleanly to the persistent RoomStageShell
   const handlersRef = useRef<WaitingStageHandlers>({
     onAddBot: () => {},
@@ -1876,6 +1942,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     onOpenWishWall: () => {},
     onGardenPlotAction: async () => ({ ok: false, reason: 'missing' }),
     onUpdatePlazaPlayer: () => {},
+    onSubmitHotpotDrop: () => {},
   });
   useEffect(() => {
     handlersRef.current = {
@@ -1905,9 +1972,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           currentUserId,
           options
         ),
-      onUpdatePlazaPlayer: (patch) => {
-        void adapter.updatePlayer(room.meta.code, currentUserId, patch);
-      },
+      onUpdatePlazaPlayer: handleUpdatePlazaPlayer,
+      onSubmitHotpotDrop: handleSubmitHotpotDrop,
     };
   });
 
@@ -1954,8 +2020,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           handlersRef.current.onGardenPlotAction
             ? handlersRef.current.onGardenPlotAction(plotIndex, action, options)
             : Promise.resolve({ ok: false, reason: 'missing' as const }),
-        onUpdatePlazaPlayer: (patch) =>
-          handlersRef.current.onUpdatePlazaPlayer?.(patch),
+        onUpdatePlazaPlayer: (patch, opts) =>
+          handlersRef.current.onUpdatePlazaPlayer?.(patch, opts),
+        onSubmitHotpotDrop: (ingredientId, pts, pose) =>
+          handlersRef.current.onSubmitHotpotDrop?.(ingredientId, pts, pose),
       }
     );
   }, [
