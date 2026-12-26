@@ -511,6 +511,77 @@ export function drawOdenStallProp(
 }
 
 /**
+ * New Year theme reskin for the bottom-left corner: festive red-gold Gachapon capsule machine.
+ */
+export function drawGachaponProp(
+  g: Graphics,
+  isActive: boolean,
+  timeSec: number,
+  scale: number
+): void {
+  g.clear();
+  const wobble = isActive ? Math.sin(timeSec * 12) * 0.05 : 0;
+  g.scale.set(scale);
+  g.rotation = wobble;
+
+  if (isActive) {
+    const pulse = 1 + Math.sin(timeSec * 6) * 0.1;
+    g.ellipse(0, -2, 30 * pulse, 34 * pulse).fill({
+      color: 0xfbbf24,
+      alpha: 0.26,
+    });
+  }
+  // Shadow
+  g.ellipse(0, 24, 22, 6).fill({ color: 0x090510, alpha: 0.36 });
+  // Lower red-lacquer pedestal body
+  g.roundRect(-18, -2, 36, 25, 4)
+    .fill(0xb91c1c)
+    .stroke({ color: 0xfbbf24, width: 1.8 });
+  // Gold front trim band
+  g.rect(-17, 1, 34, 3).fill(0xfde047);
+  // Coin slot (left)
+  g.roundRect(-13, 6, 8, 9, 1.5).fill(0xfef3c7).stroke({ color: 0x78350f, width: 1 });
+  g.rect(-9.6, 8.2, 1.4, 4.6).fill(0x292524);
+  // Rotary crank dial (center)
+  g.circle(0, 10.5, 4.6).fill(0xfde047).stroke({ color: 0x92400e, width: 1.2 });
+  g.rect(-1.2, 6.4, 2.4, 8.2).fill(0xfffbeb);
+  // Dispense chute (right-bottom)
+  g.roundRect(7, 8, 8, 12, 2).fill(0x1f2937).stroke({ color: 0xfbbf24, width: 1.2 });
+  g.circle(11, 16, 2.8).fill(0x38bdf8);
+  // Upper transparent glass dome
+  g.roundRect(-19, -24, 38, 24, 10)
+    .fill({ color: 0xe0f2fe, alpha: 0.32 })
+    .stroke({ color: 0xfef3c7, width: 1.8 });
+  // Colorful capsules inside the dome
+  const capsules: Array<[number, number, number]> = [
+    [-10, -7, 0xf43f5e],
+    [-2, -6, 0xfacc15],
+    [6, -7, 0x38bdf8],
+    [12, -9, 0x4ade80],
+    [-7, -14, 0xc084fc],
+    [2, -13, 0xfb923c],
+    [9, -15, 0xf472b6],
+    [-12, -16, 0xfde047],
+  ];
+  for (let i = 0; i < capsules.length; i++) {
+    const [cx, cy, col] = capsules[i];
+    const bob = isActive ? Math.sin(timeSec * 14 + i * 1.1) * 1.6 : 0;
+    g.circle(cx, cy + bob, 4.1).fill(col).stroke({ color: 0x1c1917, width: 0.7 });
+    g.circle(cx - 1.2, cy + bob - 1.3, 1.3).fill({ color: 0xffffff, alpha: 0.75 });
+  }
+  // Curved glass shine highlight
+  g.moveTo(-14, -19)
+    .quadraticCurveTo(-15, -10, -13, -4)
+    .stroke({ color: 0xffffff, width: 2.2, alpha: 0.55, cap: 'round' });
+  // Festive golden-red dome lid cap
+  g.roundRect(-16, -28, 32, 6, 3).fill(0xdc2626).stroke({ color: 0xfde047, width: 1.4 });
+  // Twinkling crown star topper
+  const twinkle = 0.72 + Math.sin(timeSec * 5.2) * 0.28;
+  g.circle(0, -31.5, 4.2).fill({ color: 0xfacc15, alpha: twinkle });
+  g.circle(0, -31.5, 1.8).fill(0xfffbeb);
+}
+
+/**
  * New Year theme reskin for the jukebox corner: 2027 fortune shrine & firework rack.
  */
 export function drawShrineProp(
@@ -553,4 +624,158 @@ export function drawShrineProp(
   g.circle(0, -27, 4).fill({ color: 0xfacc15, alpha: 0.35 * blink });
   g.circle(-18, -26, 2.2).fill({ color: 0xf43f5e, alpha: blink });
   g.circle(18, -26, 2.2).fill({ color: 0x38bdf8, alpha: 1.2 - blink * 0.5 });
+}
+
+/**
+ * Draws the cozy twilight backyard garden & fish pond floor for the New Year map.
+ * Features lantern-lit grass lawn, wooden fence perimeter, stepping-stone path,
+ * fish pond (left), raised vegetable soil bed (center-right), and freezer patio (right).
+ */
+export function drawGardenFloor(g: Graphics, w: number, h: number): void {
+  g.clear();
+
+  // Base evening lawn grass
+  g.rect(0, 0, w, h).fill(0x284d35);
+
+  // Subtle lawn mowing stripes for Animal Crossing warmth
+  const stripeW = Math.max(36, Math.round(w * 0.06));
+  for (let x = 0; x < w; x += stripeW * 2) {
+    g.rect(x, 0, stripeW, h).fill({ color: 0x315c3f, alpha: 0.42 });
+  }
+
+  // Soft warm ambient glow pools
+  g.ellipse(w * 0.24, h * 0.58, w * 0.22, h * 0.24).fill({ color: 0x38bdf8, alpha: 0.09 });
+  g.ellipse(w * 0.59, h * 0.62, w * 0.24, h * 0.24).fill({ color: 0xfbbf24, alpha: 0.07 });
+  g.ellipse(w * 0.85, h * 0.55, w * 0.12, h * 0.16).fill({ color: 0x7dd3fc, alpha: 0.09 });
+
+  // Warm lantern-lit ground border near the back wall
+  const fenceY = h * 0.175;
+  g.rect(0, 0, w, fenceY).fill(0x203b2a);
+  // Wooden horizontal fence rails
+  g.rect(0, fenceY - 12, w, 5).fill(0x6b472b).stroke({ color: 0x422916, width: 1 });
+  g.rect(0, fenceY - 4, w, 5).fill(0x7c5333).stroke({ color: 0x422916, width: 1 });
+  // Fence posts
+  const postStep = Math.max(44, Math.round(w * 0.07));
+  for (let px = 14; px < w; px += postStep) {
+    g.roundRect(px, fenceY - 22, 10, 26, 2)
+      .fill(0x7c5333)
+      .stroke({ color: 0x422916, width: 1.2 });
+  }
+
+  // Cozy stepping-stone garden path connecting the entrance gate, pond, garden bed & freezer
+  const stones = [
+    [0.5, 0.26],
+    [0.44, 0.34],
+    [0.37, 0.42],
+    [0.33, 0.49],
+    [0.45, 0.43],
+    [0.54, 0.44],
+    [0.64, 0.45],
+    [0.74, 0.47],
+    [0.82, 0.5],
+    [0.48, 0.78],
+    [0.36, 0.74],
+    [0.6, 0.8],
+  ];
+  for (let i = 0; i < stones.length; i++) {
+    const [sx, sy] = stones[i];
+    const rx = (i % 2 === 0 ? 18 : 14) * Math.max(0.75, Math.min(1.2, w / 900));
+    const ry = rx * 0.56;
+    g.ellipse(w * sx + 1, h * sy + 2, rx, ry).fill({ color: 0x162b1d, alpha: 0.45 });
+    g.ellipse(w * sx, h * sy, rx, ry)
+      .fill(i % 2 === 0 ? 0xd6cfc2 : 0xc2b9aa)
+      .stroke({ color: 0x8f8574, width: 1.2 });
+  }
+
+  // --- Fish Pond (left side: center 24%, 58%) ---
+  const pondX = w * 0.24;
+  const pondY = h * 0.58;
+  const pondRx = Math.max(76, w * 0.145);
+  const pondRy = Math.max(58, h * 0.185);
+  // Subtle earthen rim shadow
+  g.ellipse(pondX, pondY + 4, pondRx + 14, pondRy + 12).fill({ color: 0x152b1e, alpha: 0.55 });
+  // Sandy/stone shoreline ring
+  g.ellipse(pondX, pondY, pondRx + 11, pondRy + 9)
+    .fill(0x9b8f79)
+    .stroke({ color: 0x6f6452, width: 2 });
+  // Outer pond water
+  g.ellipse(pondX, pondY, pondRx, pondRy).fill(0x1e6078);
+  // Mid water depth
+  g.ellipse(pondX - pondRx * 0.04, pondY + pondRy * 0.04, pondRx * 0.84, pondRy * 0.82).fill(0x287c96);
+  // Bright shallow highlight
+  g.ellipse(pondX - pondRx * 0.16, pondY - pondRy * 0.12, pondRx * 0.46, pondRy * 0.36).fill({
+    color: 0x7dd3fc,
+    alpha: 0.25,
+  });
+  // Shoreline pebbles
+  const pebbles = [
+    [-0.95, -0.35, 9],
+    [-0.65, -0.88, 11],
+    [0.25, -0.96, 8],
+    [0.85, -0.52, 10],
+    [0.96, 0.22, 9],
+    [0.58, 0.84, 12],
+    [-0.3, 0.94, 10],
+    [-0.86, 0.56, 11],
+  ];
+  for (const [px, py, r] of pebbles) {
+    g.ellipse(pondX + pondRx * px, pondY + pondRy * py, r, r * 0.72)
+      .fill(0xa8a29e)
+      .stroke({ color: 0x57534e, width: 1.2 });
+  }
+  // Small wooden pier jutting onto the pond's right-top edge
+  const pierW = Math.max(30, w * 0.045);
+  const pierH = Math.max(20, h * 0.055);
+  g.roundRect(pondX + pondRx * 0.56, pondY - pierH * 0.5, pierW, pierH, 4)
+    .fill(0x9a6b3f)
+    .stroke({ color: 0x5c3c1f, width: 1.6 });
+
+  // --- Raised Garden Soil Bed (center-right: center 59%, 62%) ---
+  const bedW = Math.max(170, w * 0.27);
+  const bedH = Math.max(115, h * 0.27);
+  const bedX = w * 0.59 - bedW / 2;
+  const bedY = h * 0.62 - bedH / 2;
+  // Shadow
+  g.roundRect(bedX + 3, bedY + 6, bedW, bedH, 16).fill({ color: 0x13261a, alpha: 0.55 });
+  // Outer timber frame
+  g.roundRect(bedX, bedY, bedW, bedH, 14)
+    .fill(0x8c5a32)
+    .stroke({ color: 0x4d2f16, width: 2.5 });
+  // Inner rich soil bed
+  g.roundRect(bedX + 9, bedY + 9, bedW - 18, bedH - 18, 9)
+    .fill(0x4a2e1b)
+    .stroke({ color: 0x331e10, width: 1.5 });
+
+  // --- Freezer Patio Pad (right side: center 85%, 55%) ---
+  const padW = Math.max(82, w * 0.115);
+  const padH = Math.max(76, h * 0.18);
+  const padX = w * 0.85 - padW / 2;
+  const padY = h * 0.55 - padH / 2;
+  g.roundRect(padX + 2, padY + 4, padW, padH, 14).fill({ color: 0x152b1e, alpha: 0.48 });
+  g.roundRect(padX, padY, padW, padH, 12)
+    .fill(0x64748b)
+    .stroke({ color: 0x475569, width: 2 });
+  g.roundRect(padX + 6, padY + 6, padW - 12, padH - 12, 8)
+    .fill(0x7c8a9e)
+    .stroke({ color: 0x94a3b8, width: 1 });
+
+  // Scattered cozy grass tufts & little flowers around the lawn
+  const tufts = [
+    [0.09, 0.31],
+    [0.14, 0.84],
+    [0.39, 0.28],
+    [0.45, 0.87],
+    [0.72, 0.29],
+    [0.76, 0.83],
+    [0.91, 0.32],
+    [0.92, 0.78],
+  ];
+  for (let i = 0; i < tufts.length; i++) {
+    const [tx, ty] = tufts[i];
+    const x = w * tx;
+    const y = h * ty;
+    g.circle(x - 4, y, 2.5).fill(0x4ade80);
+    g.circle(x + 4, y + 1, 2.5).fill(0x22c55e);
+    g.circle(x, y - 3, 2.2).fill(i % 2 === 0 ? 0xfef08a : 0xfda4af);
+  }
 }

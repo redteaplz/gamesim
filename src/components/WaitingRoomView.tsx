@@ -78,6 +78,7 @@ import {
 import { CrewmateBody } from './CrewmateAvatar';
 import { LobbyRoomStage } from './LobbyRoomStage';
 import {
+  FORTUNE_COST_PTS,
   NEWYEAR_HOTPOT_INGREDIENTS,
   pickRandomFortune,
 } from './NewYearDecor';
@@ -714,12 +715,18 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   const handleMovePose = (pose: PlayerLobbyPose) => {
+    const mergedPose: PlayerLobbyPose = {
+      ...pose,
+      r: pose.r !== undefined ? pose.r : (me?.pos?.r ?? null),
+      carry: pose.carry !== undefined ? pose.carry : (me?.pos?.carry ?? null),
+      hp: pose.hp !== undefined ? pose.hp : (me?.pos?.hp ?? null),
+    };
     const shouldUnready =
-      !isHost && myReady && pose.c === null && pose.pr !== 'arcade';
+      !isHost && myReady && mergedPose.c === null && mergedPose.pr !== 'arcade';
     void adapter.updatePlayer(
       room.meta.code,
       currentUserId,
-      shouldUnready ? { ready: false, pos: pose } : { pos: pose }
+      shouldUnready ? { ready: false, pos: mergedPose } : { pos: mergedPose }
     );
   };
 
@@ -1778,17 +1785,40 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     const basePos = me?.pos ?? { x: 50, y: 60 };
     if (action === 'fortune') {
+      const curPts = typeof me?.plazaPts === 'number' ? me.plazaPts : 0;
+      if (curPts < FORTUNE_COST_PTS) {
+        sfx.wrong();
+        showWardrobeNotice(`積分不足！抽籤需要 ${FORTUNE_COST_PTS} 積分（目前 ${curPts}），快去丟食材煮火鍋吧～`);
+        return;
+      }
       const fortune = pickRandomFortune();
+      const now = adapter.getServerNow();
       sfx.click();
-      handleMovePose({
-        x: 80,
-        y: 76,
-        c: null,
-        pr: 'jukebox',
-        em: fortune.emote,
-        ef: fortune.id,
-        t: adapter.getServerNow(),
+      void adapter.updatePlayer(room.meta.code, currentUserId, {
+        plazaPts: curPts - FORTUNE_COST_PTS,
+        nyBuff: {
+          kind: fortune.buffKind,
+          label: fortune.buffLabel,
+          until: now + fortune.buffDurationMs,
+        },
+        pos: {
+          x: 80,
+          y: 76,
+          c: null,
+          pr: 'jukebox',
+          em: fortune.emote,
+          ef: fortune.id,
+          r: me?.pos?.r ?? 'plaza',
+          carry: me?.pos?.carry ?? null,
+          hp: me?.pos?.hp ?? null,
+          t: now,
+        },
       });
+      if (fortune.buffKind === 'bad') {
+        showWardrobeNotice(`💀 抽到壞籤！${Math.round(fortune.buffDurationMs / 1000)} 秒內釣魚將釣不到東西！`);
+      } else {
+        showWardrobeNotice(`✨ 抽到${fortune.name}！${Math.round(fortune.buffDurationMs / 1000)} 秒內釣魚稀有率大提升！`);
+      }
       return;
     }
 
@@ -1844,6 +1874,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     onStartTrialCountdown: () => {},
     onTriggerNewYearAction: () => {},
     onOpenWishWall: () => {},
+    onGardenPlotAction: async () => ({ ok: false, reason: 'missing' }),
+    onUpdatePlazaPlayer: () => {},
   });
   useEffect(() => {
     handlersRef.current = {
@@ -1865,6 +1897,17 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       onStartTrialCountdown: handleStartTrialCountdown,
       onTriggerNewYearAction: handleTriggerNewYearAction,
       onOpenWishWall: () => setWishWallOpen(true),
+      onGardenPlotAction: (plotIndex, action, options) =>
+        adapter.runGardenPlotAction(
+          room.meta.code,
+          plotIndex,
+          action,
+          currentUserId,
+          options
+        ),
+      onUpdatePlazaPlayer: (patch) => {
+        void adapter.updatePlayer(room.meta.code, currentUserId, patch);
+      },
     };
   });
 
@@ -1907,6 +1950,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         onTriggerNewYearAction: (action) =>
           handlersRef.current.onTriggerNewYearAction?.(action),
         onOpenWishWall: () => handlersRef.current.onOpenWishWall?.(),
+        onGardenPlotAction: (plotIndex, action, options) =>
+          handlersRef.current.onGardenPlotAction
+            ? handlersRef.current.onGardenPlotAction(plotIndex, action, options)
+            : Promise.resolve({ ok: false, reason: 'missing' as const }),
+        onUpdatePlazaPlayer: (patch) =>
+          handlersRef.current.onUpdatePlazaPlayer?.(patch),
       }
     );
   }, [
@@ -2877,8 +2926,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         players={players}
         maxPlayers={maxPlayers}
         currentUserId={currentUserId}
+        showRareOutfits={isNewYear}
         onSelectColor={(colorId) => void handleSelectColor(colorId)}
         onSelectHat={(hatId) => void handleSelectHat(hatId)}
+        onSelectOutfit={(outfitId) =>
+          void adapter.updatePlayer(room.meta.code, currentUserId, {
+            nyOutfit: outfitId,
+          })
+        }
         onClose={() => void handleCloseWardrobe()}
       />
       <WishWallModal

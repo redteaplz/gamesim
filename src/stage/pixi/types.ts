@@ -3,6 +3,7 @@ import type {
   FortuneEffect,
   GiftEffect,
   KickEvent,
+  LobbyRoomMapId,
   PlayerPoseEffect,
   RoomPropId,
 } from '../../platform/types';
@@ -15,6 +16,7 @@ export interface PixiPlayerSnapshot {
   name: string;
   color?: string;
   hat?: string | null;
+  outfitId?: string | null;
   seed: string;
   online: boolean;
   isHost: boolean;
@@ -59,9 +61,23 @@ export interface PixiKickSnapshot {
   startedAt: number;
 }
 
+export interface GardenPlotVisual {
+  status: 'empty' | 'growing' | 'ready';
+  progress: number; // 0..1
+  cropId?: string | null;
+}
+
+export interface GardenVisualState {
+  plots: GardenPlotVisual[];
+  fishState: 'idle' | 'waiting' | 'bite';
+  boxCooldownPct: number; // 0 = ready, >0..1 cooling down
+}
+
 export interface PixiStageSnapshot {
   theme: AppThemeId;
   openPlaza?: boolean;
+  mapId?: LobbyRoomMapId;
+  gardenState?: GardenVisualState;
   stageMode: StageMode;
   isWaiting: boolean;
   isPlayingStage: boolean;
@@ -91,4 +107,8 @@ export interface PlayerOverlayTransform {
   scale: number;
   visible: boolean;
   isDead: boolean;
+  facing?: 'left' | 'right';
+  isMoving?: boolean;
+  walkBobPx?: number;
+  walkTiltDeg?: number;
 }

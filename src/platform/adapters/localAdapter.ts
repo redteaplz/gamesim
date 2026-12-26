@@ -7,6 +7,8 @@ import { randomFloorSpot } from '../roomGeometry';
 import type {
   GameHistoryEntry,
   GameHistoryPlayerRecord,
+  GardenPlotActionResult,
+  GardenPlotRecord,
   PlayerProfile,
   PlayerState,
   RoomAdapter,
@@ -437,6 +439,92 @@ export class LocalRoomAdapter implements RoomAdapter {
       room.meta.wardrobeLock = null;
       this.writeRoom(code, room);
     }
+  }
+
+  async runGardenPlotAction(
+    code: string,
+    plotIndex: number,
+    action: 'plant' | 'water' | 'harvest',
+    playerId: string,
+    options?: { cropId?: string; growMs?: number; waterBoostMs?: number }
+  ): Promise<GardenPlotActionResult> {
+    if (plotIndex < 0 || plotIndex > 3) {
+      return { ok: false, reason: 'missing' };
+    }
+    const room = this.readRoom(code);
+    if (!room) return { ok: false, reason: 'missing' };
+    const now = this.getServerNow();
+    const growMs = options?.growMs ?? 4000;
+    const waterBoostMs = options?.waterBoostMs ?? 650;
+    const key = String(plotIndex);
+    const plots: Record<string, GardenPlotRecord | null> = {
+      ...(room.meta.gardenPlots ?? {}),
+    };
+    const current = plots[key] ?? null;
+
+    if (action === 'plant') {
+      if (current && current.status !== 'empty') {
+        return { ok: false, reason: 'occupied', plot: current };
+      }
+      const next: GardenPlotRecord = {
+        status: 'growing',
+        cropId: options?.cropId ?? 'cabbage',
+        readyAt: now + growMs,
+        plantedBy: playerId,
+        harvestedBy: null,
+        t: now,
+      };
+      plots[key] = next;
+      room.meta.gardenPlots = plots;
+      this.writeRoom(code, room);
+      return { ok: true, plot: next };
+    }
+
+    if (action === 'water') {
+      if (!current || current.status !== 'growing' || (current.readyAt ?? 0) <= now) {
+        return { ok: false, reason: 'not_ready', plot: current };
+      }
+      const next: GardenPlotRecord = {
+        ...current,
+        readyAt: Math.max(now + 200, (current.readyAt ?? now) - waterBoostMs),
+        t: now,
+      };
+      plots[key] = next;
+      room.meta.gardenPlots = plots;
+      this.writeRoom(code, room);
+      return { ok: true, plot: next };
+    }
+
+    if (!current || current.status === 'empty' || !current.cropId) {
+      return {
+        ok: false,
+        reason:
+          current?.harvestedBy && current.harvestedBy !== playerId
+            ? 'already_harvested'
+            : 'not_ready',
+        plot: current,
+      };
+    }
+    const isMature =
+      current.status === 'ready' ||
+      (current.status === 'growing' && (current.readyAt ?? Infinity) <= now);
+    if (!isMature) {
+      return { ok: false, reason: 'not_ready', plot: current };
+    }
+
+    const harvestedCropId = current.cropId;
+    const next: GardenPlotRecord = {
+      status: 'empty',
+      cropId: null,
+      readyAt: null,
+      plantedBy: null,
+      harvestedBy: playerId,
+      t: now,
+    };
+    plots[key] = next;
+    room.meta.gardenPlots = plots;
+    this.writeRoom(code, room);
+    return { ok: true, plot: next, harvestedCropId };
   }
 
   async claimHostIfOffline(

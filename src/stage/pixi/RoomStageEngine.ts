@@ -19,12 +19,20 @@ import {
   drawCentralTable,
   drawChristmasTreeProp,
   drawCoffeeProp,
+  drawGachaponProp,
   drawJukeboxProp,
-  drawOdenStallProp,
   drawRoomFloor,
   drawShrineProp,
   drawWardrobeProp,
 } from './drawProps';
+import {
+  drawGardenActionAnims,
+  drawGardenDynamic,
+  drawGardenStatic,
+  type GardenActionAnim,
+} from './drawGarden';
+import { LobbyCatEntity } from './drawCat';
+import { sfx } from '../../platform/utils';
 import { LoungeChairEntity } from './LoungeChairEntity';
 import { ParticleSystem } from './particles';
 import type { PixiStageSnapshot, PlayerOverlayTransform } from './types';
@@ -74,8 +82,11 @@ export class RoomStageEngine {
   private readonly floorG = new Graphics();
   private readonly chairsLayer = new Container();
   private readonly tableG = new Graphics();
+  private readonly gardenFxG = new Graphics();
+  private gardenAnims: GardenActionAnim[] = [];
   private readonly propsLayer = new Container();
   private readonly playersLayer = new Container();
+  private readonly cat = new LobbyCatEntity();
   private readonly kickFx = new KickFxLayer();
   private readonly particles = new ParticleSystem();
 
@@ -167,8 +178,10 @@ export class RoomStageEngine {
     app.stage.addChild(this.floorG);
     app.stage.addChild(this.chairsLayer);
     app.stage.addChild(this.tableG);
+    app.stage.addChild(this.gardenFxG);
     app.stage.addChild(this.propsLayer);
     app.stage.addChild(this.playersLayer);
+    this.playersLayer.addChild(this.cat.container);
     app.stage.addChild(this.kickFx.container);
     app.stage.addChild(this.particles.container);
 
@@ -396,7 +409,13 @@ export class RoomStageEngine {
         }
       }
 
-      const { colorChanged, hatChanged } = st.rig.syncAppearance(p.color, p.seed, p.hat, p.compact);
+      const { colorChanged, hatChanged } = st.rig.syncAppearance(
+        p.color,
+        p.seed,
+        p.hat,
+        p.compact,
+        p.outfitId ?? null
+      );
       if (colorChanged) {
         st.walkAnim.pulseAppearancePop();
         st.sitAnim.pulseAppearancePop();
@@ -493,6 +512,62 @@ export class RoomStageEngine {
     this.particles.emitFireworkBurst(px, py, pal);
   }
 
+  public emitGardenBurst(
+    xPct: number,
+    yPct: number,
+    kind: 'plant' | 'harvest' | 'fish' | 'box'
+  ): void {
+    const px = (xPct / 100) * this.width;
+    const py = (yPct / 100) * this.height;
+    const colors =
+      kind === 'harvest'
+        ? [0xfacc15, 0x4ade80, 0x86efac, 0xffffff]
+        : kind === 'fish'
+          ? [0x38bdf8, 0x7dd3fc, 0xe0f2fe, 0xfde047]
+          : kind === 'box'
+            ? [0xbae6fd, 0xffffff, 0x38bdf8]
+            : [0x86efac, 0x4ade80, 0x9a6b3e, 0x7dd3fc];
+    this.particles.emit({
+      kind: 'ring',
+      x: px,
+      y: py,
+      size: 6,
+      endSize: kind === 'fish' ? 42 : 30,
+      maxLife: 0.48,
+      color: colors[0],
+    });
+    for (let i = 0; i < 10; i++) {
+      const ang = (Math.PI * 2 * i) / 10 + (Math.random() - 0.5) * 0.4;
+      const spd = 28 + Math.random() * 44;
+      this.particles.emit({
+        kind: 'sparkle',
+        x: px,
+        y: py,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 20,
+        gravity: 95,
+        size: 3 + Math.random() * 2,
+        maxLife: 0.45 + Math.random() * 0.25,
+        color: colors[i % colors.length],
+      });
+    }
+  }
+
+  public triggerGardenPlotAnim(
+    plotIdx: number,
+    kind: 'plant' | 'water' | 'harvest',
+    cropId?: string | null
+  ): void {
+    const duration = kind === 'water' ? 0.92 : kind === 'harvest' ? 0.72 : 0.68;
+    this.gardenAnims.push({
+      plotIdx,
+      kind,
+      cropId: cropId ?? null,
+      elapsed: 0,
+      duration,
+    });
+  }
+
   public emitFireworkShow(): void {
     const spots = [
       { x: 24, y: 30 },
@@ -571,6 +646,7 @@ export class RoomStageEngine {
   private hitTest(x: number, y: number):
     | { kind: 'player'; playerId: string }
     | { kind: 'prop'; prop: RoomPropDef }
+    | { kind: 'cat' }
     | { kind: 'chair'; chair: ChairDef }
     | { kind: 'floor' } {
     const snap = this.snapshot;
@@ -579,14 +655,23 @@ export class RoomStageEngine {
     const isHost = snap.currentUserId === snap.hostId;
     const propScale = Math.min(1.06, Math.max(0.74, this.width / 820));
 
-    // 1. Check clickable props
-    for (const prop of ROOM_PROPS) {
-      const px = (prop.x / 100) * this.width;
-      const py = (prop.y / 100) * this.height;
-      const hitR = 34 * propScale;
-      if (Math.hypot(x - px, y - py) <= hitR) {
-        return { kind: 'prop', prop };
+    const isGarden = Boolean(snap.openPlaza && snap.mapId === 'garden');
+
+    // 1. Check clickable props (plaza / lobby room only)
+    if (!isGarden) {
+      for (const prop of ROOM_PROPS) {
+        const px = (prop.x / 100) * this.width;
+        const py = (prop.y / 100) * this.height;
+        const hitR = 34 * propScale;
+        if (Math.hypot(x - px, y - py) <= hitR) {
+          return { kind: 'prop', prop };
+        }
       }
+    }
+
+    // 1b. Interactive wandering lobby cat (lobby / plaza only)
+    if (!isGarden && this.cat.hitTest(x, y, this.width, this.height)) {
+      return { kind: 'cat' };
     }
 
     // 2. Host can click another player to kick (front-most zIndex first, scale-aware hitbox)
@@ -656,6 +741,27 @@ export class RoomStageEngine {
       case 'prop':
         this.callbacks.onPropClick?.(hit.prop);
         break;
+      case 'cat': {
+        const res = this.cat.interact();
+        sfx.catMeow();
+        const cx = (res.xPct / 100) * this.width;
+        const cy = (res.yPct / 100) * this.height - 22;
+        for (let i = 0; i < 6; i++) {
+          this.particles.emit({
+            kind: i % 2 === 0 ? 'heart' : 'sparkle',
+            x: cx + (Math.random() - 0.5) * 24,
+            y: cy + (Math.random() - 0.5) * 10,
+            vx: (Math.random() - 0.5) * 32,
+            vy: -26 - Math.random() * 22,
+            size: 3.4 + Math.random() * 1.4,
+            endSize: 0.6,
+            maxLife: 0.72 + Math.random() * 0.25,
+            color: i % 2 === 0 ? 0xfb7185 : 0xfde047,
+            alpha: 0.95,
+          });
+        }
+        break;
+      }
       case 'player':
         this.callbacks.onPlayerClick?.(hit.playerId);
         break;
@@ -713,8 +819,10 @@ export class RoomStageEngine {
         ? targetPropsBlend
         : this.propsBlend + (targetPropsBlend - this.propsBlend) * propsStep;
 
+    const isGarden = Boolean(snap.openPlaza && snap.mapId === 'garden');
+
     // 1. Static / responsive room floor + central table (morphs smoothly during stage transition)
-    const floorKey = `${w}x${h}:${Math.round(this.playingBlend * 100)}:${snap.theme}`;
+    const floorKey = `${w}x${h}:${Math.round(this.playingBlend * 100)}:${snap.theme}:${isGarden ? 'garden' : 'plaza'}`;
     if (floorKey !== this.lastFloorKey) {
       this.lastFloorKey = floorKey;
       const rw = Math.round(this.app.renderer.width / this.app.renderer.resolution);
@@ -722,12 +830,37 @@ export class RoomStageEngine {
       if (rw !== w || rh !== h) {
         this.app.renderer.resize(w, h);
       }
-      drawRoomFloor(this.floorG, w, h, this.playingBlend, snap.theme);
-      drawCentralTable(this.tableG, w, h, this.playingBlend, snap.theme);
+      if (isGarden) {
+        drawGardenStatic(this.floorG, w, h);
+        this.tableG.clear();
+      } else {
+        drawRoomFloor(this.floorG, w, h, this.playingBlend, snap.theme);
+        drawCentralTable(this.tableG, w, h, this.playingBlend, snap.theme);
+      }
     }
 
-    // 2. Sculpted lounge chairs (hidden during New Year open-plaza gathering)
-    this.chairsLayer.visible = !snap.openPlaza;
+    // 1b. Live 60fps animated backyard garden elements (swimming fish, swaying crops, ripples, fireflies)
+    this.gardenFxG.visible = isGarden;
+    // 1c. Interactive wandering lobby cat (visible in lobby room & New Year plaza)
+    this.cat.container.visible = !isGarden;
+    if (!isGarden) {
+      this.cat.update(dtSec, w, h, this.timeSec, Boolean(snap.openPlaza));
+      this.cat.container.zIndex = Math.round(this.cat.yPct * 10);
+    }
+    if (isGarden) {
+      drawGardenDynamic(this.gardenFxG, w, h, this.timeSec, snap.gardenState);
+      if (this.gardenAnims.length > 0) {
+        for (const a of this.gardenAnims) a.elapsed += dtSec;
+        this.gardenAnims = this.gardenAnims.filter((a) => a.elapsed < a.duration);
+        drawGardenActionAnims(this.gardenFxG, w, h, this.gardenAnims);
+      }
+    } else {
+      if (this.gardenAnims.length > 0) this.gardenAnims = [];
+      if (this.gardenFxG.bounds.width > 0) this.gardenFxG.clear();
+    }
+
+    // 2. Sculpted lounge chairs (hidden during New Year open-plaza gathering & garden map)
+    this.chairsLayer.visible = !snap.openPlaza && !isGarden;
     const activeChairIds = new Set<number>();
     const occupiedSet = new Set(snap.occupiedChairIds);
     const targetChairScale =
@@ -775,8 +908,8 @@ export class RoomStageEngine {
       }
     }
 
-    // 3. Corner props (smoothly fade, shrink & tuck outward when entering the game stage)
-    this.propsLayer.visible = this.propsBlend > 0.01;
+    // 3. Corner props (smoothly fade, shrink & tuck outward when entering the game stage; hidden in garden map)
+    this.propsLayer.visible = !isGarden && this.propsBlend > 0.01;
     if (this.propsLayer.visible) {
       this.propsLayer.alpha = this.propsBlend;
       const propSet = new Set(snap.activePropIds);
@@ -821,7 +954,7 @@ export class RoomStageEngine {
         } else if (prop.id === 'coffee') {
           if (isNewYear) {
             this.propStaticKey.delete(prop.id);
-            drawOdenStallProp(g, isActive, this.timeSec, s);
+            drawGachaponProp(g, isActive, this.timeSec, s);
           } else if (isActive) {
             this.propStaticKey.delete(prop.id);
             drawCoffeeProp(g, true, this.timeSec, s);
@@ -863,7 +996,7 @@ export class RoomStageEngine {
         if (this.ambientSpawnTimer >= 0.24) {
           this.ambientSpawnTimer = 0;
           const coffeeProp = ROOM_PROPS.find((p) => p.id === 'coffee');
-          if (coffeeProp && (propSet.has('coffee') || isNewYear)) {
+          if (coffeeProp && propSet.has('coffee') && !isNewYear) {
             this.particles.emit({
               kind: 'steam',
               x: (coffeeProp.x / 100) * w - 10 * basePropScale + (Math.random() - 0.5) * 6,
@@ -874,7 +1007,7 @@ export class RoomStageEngine {
               endSize: 6.5,
               maxLife: 0.9,
               color: 0xffffff,
-              alpha: isNewYear ? 0.42 : 0.55,
+              alpha: 0.55,
               swayAmp: 3,
               swayFreq: 5,
             });
@@ -1160,7 +1293,10 @@ export class RoomStageEngine {
             color: Math.random() > 0.5 ? 0xf43f5e : 0xfda4af,
             alpha: 0.95,
           });
-        } else if (p.activeGiftEffect === 'gift_coal') {
+        } else if (
+          p.activeGiftEffect === 'gift_coal' ||
+          p.activeGiftEffect === 'fortune_bad'
+        ) {
           this.particles.emit({
             kind: 'soot',
             x: px + (Math.random() - 0.5) * 20,
@@ -1271,6 +1407,13 @@ export class RoomStageEngine {
 
       const bodyS = (p.compact ? 0.8 : 1) * charScaleBase * giantScale;
       const hatBump = p.hat && p.hat !== 'none' ? 16 : 3;
+      const seedNum = (p.id.charCodeAt(0) || 0) * 0.37;
+      const walkBobPx = isWalkingNow
+        ? -Math.abs(Math.sin(this.timeSec * 13.5 + seedNum)) * 6.5
+        : Math.sin(this.timeSec * 2.8 + seedNum) * 1.6;
+      const walkTiltDeg = isWalkingNow
+        ? Math.sin(this.timeSec * 13.5 + seedNum) * 11
+        : Math.sin(this.timeSec * 2.2 + seedNum) * 3;
       this.overlayMap.set(p.id, {
         xPx: px + animOffsetX * charScaleBase,
         yPx: py + (dropOffsetY - pose.jumpHeight + animOffsetY) * charScaleBase,
@@ -1280,6 +1423,10 @@ export class RoomStageEngine {
         scale: giantScale,
         visible: true,
         isDead: p.isDead,
+        facing: st.walkAnim.facing,
+        isMoving: isWalkingNow,
+        walkBobPx,
+        walkTiltDeg,
       });
     }
 
@@ -1311,6 +1458,7 @@ export class RoomStageEngine {
       canvas.removeEventListener('pointermove', this.handlePointerMove);
       canvas.removeEventListener('pointerleave', this.handlePointerLeave);
       this.app.ticker.remove(this.tick);
+      this.cat.destroy();
       this.kickFx.destroy();
       this.particles.destroy();
       this.app.destroy(true, { children: true });
@@ -1320,6 +1468,8 @@ export class RoomStageEngine {
       this.floorG.destroy({ children: true });
       this.chairsLayer.destroy({ children: true });
       this.tableG.destroy({ children: true });
+      this.gardenFxG.destroy({ children: true });
+      this.cat.destroy();
       this.propsLayer.destroy({ children: true });
       this.playersLayer.destroy({ children: true });
       this.kickFx.destroy();

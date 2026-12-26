@@ -282,6 +282,30 @@ export const sfx = {
     playTone(460, 0.09, 'sine', 0.05, 0.06);
     playTone(620, 0.1, 'triangle', 0.04, 0.13);
   },
+  catMeow: () => {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    try {
+      const start = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(580, start);
+      osc.frequency.exponentialRampToValueAtTime(920, start + 0.11);
+      osc.frequency.exponentialRampToValueAtTime(640, start + 0.28);
+      osc.frequency.exponentialRampToValueAtTime(480, start + 0.4);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.075, start + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.06, start + 0.22);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.42);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.45);
+    } catch {
+      // ignore audio errors
+    }
+  },
   newyearFanfare: () => {
     const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
     notes.forEach((freq, i) => {

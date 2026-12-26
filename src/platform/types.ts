@@ -12,9 +12,23 @@ export type FortuneEffect =
   | 'fortune_daji'
   | 'fortune_love'
   | 'fortune_lucky'
-  | 'fortune_chill';
+  | 'fortune_chill'
+  | 'fortune_bad';
+
+export interface NyBuffState {
+  kind: 'good' | 'bad';
+  label: string;
+  until: number; // ms epoch
+}
 
 export type PlayerPoseEffect = CoffeeEffect | GiftEffect | FortuneEffect;
+
+export type LobbyRoomMapId = 'plaza' | 'garden';
+
+export interface HotpotDropRecord {
+  i: string; // ingredient id
+  t: number; // timestamp
+}
 
 export interface PlayerLobbyPose {
   x: number;
@@ -23,12 +37,31 @@ export interface PlayerLobbyPose {
   pr?: RoomPropId | null; // synced interactive prop id
   em?: string | null; // synced interaction emote
   ef?: PlayerPoseEffect | null; // synced coffee bar or christmas gift effect
+  r?: LobbyRoomMapId | null; // synced New Year map ('plaza' | 'garden')
+  carry?: string | null; // single carried hotpot ingredient id
+  hp?: HotpotDropRecord | null; // latest hotpot drop by this player
   t: number; // timestamp
 }
 
 export interface WardrobeLock {
   playerId: string;
   lockedAt: number;
+}
+
+export interface GardenPlotRecord {
+  status: 'empty' | 'growing' | 'ready';
+  cropId?: string | null;
+  readyAt?: number | null;
+  plantedBy?: string | null;
+  harvestedBy?: string | null;
+  t: number; // server-aligned ms timestamp
+}
+
+export interface GardenPlotActionResult {
+  ok: boolean;
+  reason?: 'occupied' | 'already_harvested' | 'not_ready' | 'missing';
+  plot?: GardenPlotRecord | null;
+  harvestedCropId?: string | null;
 }
 
 export interface KickEvent {
@@ -81,6 +114,11 @@ export interface PlayerState extends PlayerProfile {
   streak: number;
   maxStreak: number;
   totalResponseMs: number;
+  // New Year open-plaza mini-economy fields (separate from host-only score)
+  plazaPts?: number;
+  nyBuff?: NyBuffState | null;
+  nyOutfits?: string[];
+  nyOutfit?: string | null;
 }
 
 export interface RoomMeta {
@@ -94,6 +132,7 @@ export interface RoomMeta {
   /** When true, host disconnect closes the room for everyone instead of transferring host */
   strictHost?: boolean;
   wardrobeLock?: WardrobeLock | null;
+  gardenPlots?: Record<string, GardenPlotRecord | null> | null;
   kickEvent?: KickEvent | null;
   settings: Record<string, unknown>;
 }
@@ -194,6 +233,13 @@ export interface RoomAdapter {
     playerId: string
   ): Promise<WardrobeLockResult>;
   releaseWardrobeLock(code: string, playerId: string): Promise<void>;
+  runGardenPlotAction(
+    code: string,
+    plotIndex: number,
+    action: 'plant' | 'water' | 'harvest',
+    playerId: string,
+    options?: { cropId?: string; growMs?: number; waterBoostMs?: number }
+  ): Promise<GardenPlotActionResult>;
   claimHostIfOffline(
     code: string,
     playerId: string,

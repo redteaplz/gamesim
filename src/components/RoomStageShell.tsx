@@ -3,6 +3,7 @@ import { getGameMeta } from '../platform/gameRegistry';
 import type { ChairDef, RoomPropDef } from '../platform/roomGeometry';
 import type { AppThemeId } from '../platform/theme';
 import type {
+  GardenPlotActionResult,
   PlayerLobbyPose,
   PlayerState,
   RoomAdapter,
@@ -49,6 +50,12 @@ export interface WaitingStageHandlers {
   onStartTrialCountdown?: () => void;
   onTriggerNewYearAction?: (action: 'firework' | 'cheers' | 'hotpot' | 'fortune') => void;
   onOpenWishWall?: () => void;
+  onGardenPlotAction?: (
+    plotIndex: number,
+    action: 'plant' | 'water' | 'harvest',
+    options?: { cropId?: string; growMs?: number; waterBoostMs?: number }
+  ) => Promise<GardenPlotActionResult>;
+  onUpdatePlazaPlayer?: (patch: Partial<PlayerState>) => void;
 }
 
 interface RoomStageShellProps {
@@ -473,6 +480,16 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         action: 'firework' | 'cheers' | 'hotpot' | 'fortune'
       ) => waitingHandlersRef.current?.onTriggerNewYearAction?.(action),
       onOpenWishWall: () => waitingHandlersRef.current?.onOpenWishWall?.(),
+      onGardenPlotAction: (
+        plotIndex: number,
+        action: 'plant' | 'water' | 'harvest',
+        options?: { cropId?: string; growMs?: number; waterBoostMs?: number }
+      ) =>
+        waitingHandlersRef.current?.onGardenPlotAction
+          ? waitingHandlersRef.current.onGardenPlotAction(plotIndex, action, options)
+          : Promise.resolve({ ok: false, reason: 'missing' as const }),
+      onUpdatePlazaPlayer: (patch: Partial<PlayerState>) =>
+        waitingHandlersRef.current?.onUpdatePlazaPlayer?.(patch),
     }),
     []
   );
@@ -560,6 +577,9 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           onTriggerNewYearAction={stageCallbacks.onTriggerNewYearAction}
           onOpenWishWall={stageCallbacks.onOpenWishWall}
           wishCount={waitingState?.wishCount ?? 0}
+          gardenPlots={room.meta.gardenPlots ?? null}
+          onGardenPlotAction={stageCallbacks.onGardenPlotAction}
+          onUpdatePlazaPlayer={stageCallbacks.onUpdatePlazaPlayer}
         />
       )}
 

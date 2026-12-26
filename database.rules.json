@@ -9,6 +9,12 @@
           "wardrobeLock": {
             ".write": "auth != null && root.child('rooms/' + $roomCode + '/meta').exists() && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!newData.exists() && data.child('playerId').val() === auth.uid) || (newData.child('playerId').val() === auth.uid && (!data.exists() || data.child('playerId').val() === auth.uid || !root.child('rooms/' + $roomCode + '/players/' + data.child('playerId').val()).exists() || root.child('rooms/' + $roomCode + '/players/' + data.child('playerId').val() + '/online').val() === false || (data.child('lockedAt').isNumber() && data.child('lockedAt').val() + 45000 < now))))",
             ".validate": "!newData.exists() || (newData.hasChildren(['playerId', 'lockedAt']) && newData.child('playerId').isString() && newData.child('lockedAt').isNumber() && newData.child('lockedAt').val() <= now + 5000)"
+          },
+          "gardenPlots": {
+            "$plotIdx": {
+              ".write": "auth != null && root.child('rooms/' + $roomCode + '/meta').exists() && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && ($plotIdx === '0' || $plotIdx === '1' || $plotIdx === '2' || $plotIdx === '3')",
+              ".validate": "!newData.exists() || (newData.hasChildren(['status', 't']) && (newData.child('status').val() === 'empty' || newData.child('status').val() === 'growing' || newData.child('status').val() === 'ready') && newData.child('t').isNumber() && newData.child('t').val() <= now + 5000)"
+            }
           }
         },
         "state": {

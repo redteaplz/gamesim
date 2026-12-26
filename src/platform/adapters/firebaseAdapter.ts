@@ -24,6 +24,8 @@ import type {
   FirebaseClientConfig,
   GameHistoryEntry,
   GameHistoryPlayerRecord,
+  GardenPlotActionResult,
+  GardenPlotRecord,
   PlayerProfile,
   PlayerState,
   QuizSubmissionRecord,
@@ -559,6 +561,104 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     if (current && current.playerId === playerId) {
       await remove(lockRef);
     }
+  }
+
+  async runGardenPlotAction(
+    code: string,
+    plotIndex: number,
+    action: 'plant' | 'water' | 'harvest',
+    playerId: string,
+    options?: { cropId?: string; growMs?: number; waterBoostMs?: number }
+  ): Promise<GardenPlotActionResult> {
+    if (plotIndex < 0 || plotIndex > 3) {
+      return { ok: false, reason: 'missing' };
+    }
+    const upper = code.trim().toUpperCase();
+    const plotRef = ref(this.db, this.roomPath(upper, `meta/gardenPlots/${plotIndex}`));
+    const now = this.getServerNow();
+    const growMs = options?.growMs ?? 4000;
+    const waterBoostMs = options?.waterBoostMs ?? 650;
+
+    let failReason: GardenPlotActionResult['reason'] | undefined;
+    let harvestedCropId: string | null = null;
+
+    const tx = await runTransaction(
+      plotRef,
+      (current: GardenPlotRecord | null) => {
+        failReason = undefined;
+        harvestedCropId = null;
+
+        if (action === 'plant') {
+          if (current && current.status !== 'empty') {
+            failReason = 'occupied';
+            return; // abort
+          }
+          return {
+            status: 'growing',
+            cropId: options?.cropId ?? 'cabbage',
+            readyAt: now + growMs,
+            plantedBy: playerId,
+            harvestedBy: null,
+            t: now,
+          } satisfies GardenPlotRecord;
+        }
+
+        if (action === 'water') {
+          if (!current || current.status !== 'growing' || (current.readyAt ?? 0) <= now) {
+            failReason = 'not_ready';
+            return; // abort
+          }
+          const nextReadyAt = Math.max(now + 200, (current.readyAt ?? now) - waterBoostMs);
+          return {
+            ...current,
+            readyAt: nextReadyAt,
+            t: now,
+          } satisfies GardenPlotRecord;
+        }
+
+        // harvest: strictly atomic so only the first player wins!
+        if (!current || current.status === 'empty' || !current.cropId) {
+          failReason =
+            current?.harvestedBy && current.harvestedBy !== playerId
+              ? 'already_harvested'
+              : 'not_ready';
+          return; // abort
+        }
+        const isMature =
+          current.status === 'ready' ||
+          (current.status === 'growing' && (current.readyAt ?? Infinity) <= now);
+        if (!isMature) {
+          failReason = 'not_ready';
+          return; // abort
+        }
+
+        harvestedCropId = current.cropId;
+        return {
+          status: 'empty',
+          cropId: null,
+          readyAt: null,
+          plantedBy: null,
+          harvestedBy: playerId,
+          t: now,
+        } satisfies GardenPlotRecord;
+      },
+      { applyLocally: false }
+    );
+
+    const finalPlot = tx.snapshot.val() as GardenPlotRecord | null;
+    if (!tx.committed) {
+      return {
+        ok: false,
+        reason: failReason ?? 'not_ready',
+        plot: finalPlot,
+      };
+    }
+
+    return {
+      ok: true,
+      plot: finalPlot,
+      harvestedCropId,
+    };
   }
 
   async claimHostIfOffline(

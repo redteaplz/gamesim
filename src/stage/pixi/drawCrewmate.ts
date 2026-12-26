@@ -49,6 +49,7 @@ export class CrewmateRig {
   private readonly leftLegG = new Graphics();
   private readonly rightLegG = new Graphics();
   private readonly torsoG = new Graphics();
+  private readonly rareOutfitG = new Graphics();
   private readonly visorContainer = new Container();
   private readonly visorG = new Graphics();
   private readonly visorGlintG = new Graphics();
@@ -63,6 +64,7 @@ export class CrewmateRig {
 
   private lastColorKey = '';
   private lastHatKey = '';
+  private lastOutfitKey = '';
   private hasSyncedAppearance = false;
   private lastLegGeoKey = '';
   private auraHasContent = false;
@@ -83,6 +85,7 @@ export class CrewmateRig {
     this.legsContainer.addChild(this.leftLegG);
     this.legsContainer.addChild(this.rightLegG);
     this.bodyPivot.addChild(this.torsoG);
+    this.bodyPivot.addChild(this.rareOutfitG);
     this.bodyPivot.addChild(this.visorContainer);
     this.visorContainer.addChild(this.visorG);
     this.visorContainer.addChild(this.visorGlintG);
@@ -105,11 +108,13 @@ export class CrewmateRig {
     colorId: string | undefined,
     seed: string,
     hat: string | null | undefined,
-    _compact: boolean
+    _compact: boolean,
+    outfitId?: string | null
   ): { colorChanged: boolean; hatChanged: boolean } {
     const suit = getSuitColor(colorId, seed);
     const colorKey = `${suit.body}:${suit.shade}`;
     const hatKey = hat || '';
+    const outfitKey = outfitId || '';
 
     const colorChanged = this.hasSyncedAppearance && colorKey !== this.lastColorKey;
     const hatChanged = this.hasSyncedAppearance && hatKey !== this.lastHatKey;
@@ -129,6 +134,11 @@ export class CrewmateRig {
       const hasHat = Boolean(hat && hat !== 'none');
       this.hatG.visible = hasHat;
       this.deadHatG.visible = hasHat;
+    }
+
+    if (!this.hasSyncedAppearance || outfitKey !== this.lastOutfitKey) {
+      this.lastOutfitKey = outfitKey;
+      this.drawRareOutfit(outfitId ?? null);
     }
 
     this.hasSyncedAppearance = true;
@@ -166,6 +176,7 @@ export class CrewmateRig {
     this.deadG.visible = extras.isDead;
     this.deadHatG.visible = extras.isDead && hasHat;
     this.torsoG.visible = !extras.isDead;
+    this.rareOutfitG.visible = !extras.isDead && Boolean(this.lastOutfitKey);
     this.legsContainer.visible = !extras.isDead;
     this.sideBackpackG.visible = !extras.isDead;
     this.backFacingPackG.visible = !extras.isDead;
@@ -571,10 +582,105 @@ export class CrewmateRig {
         });
         break;
       case 'gift_coal':
+      case 'fortune_bad':
         g.ellipse(0, -16 * s, 24 * s * pulse, 26 * s * pulse).fill({
           color: 0x44403c,
-          alpha: 0.22,
+          alpha: 0.28,
         });
+        break;
+    }
+  }
+
+  private drawRareOutfit(outfitId: string | null): void {
+    const g = this.rareOutfitG;
+    g.clear();
+    if (!outfitId) {
+      g.visible = false;
+      return;
+    }
+    g.visible = true;
+
+    switch (outfitId) {
+      case 'royal_gold':
+        // Festive crimson & gold tang suit robe
+        g.roundRect(-14.2, -19.5, 28.4, 14, 5.5)
+          .fill(0x991b1b)
+          .stroke({ color: 0xfbbf24, width: 1.5 });
+        // Center gold placket
+        g.rect(-1.8, -19.5, 3.6, 13.5).fill(0xfbbf24);
+        // Mandarin frog buttons
+        g.roundRect(-5, -16.5, 10, 1.8, 0.9).fill(0xfde047);
+        g.roundRect(-5, -12.5, 10, 1.8, 0.9).fill(0xfde047);
+        // Gold bottom hem trim
+        g.rect(-12, -8, 24, 2.3).fill(0xfde047);
+        break;
+
+      case 'starlight_tux':
+        // Midnight blue-black tuxedo jacket
+        g.roundRect(-14.2, -19.5, 28.4, 14, 5.5)
+          .fill(0x1e1b4b)
+          .stroke({ color: 0x0f172a, width: 1.4 });
+        // Crisp white V-shirt front
+        g.poly([-6.5, -19.2, 6.5, -19.2, 0, -9.5]).fill(0xf8fafc);
+        // Golden bow tie
+        g.poly([-4, -18.5, 0, -16.5, -4, -14.5]).fill(0xfacc15);
+        g.poly([4, -18.5, 0, -16.5, 4, -14.5]).fill(0xfacc15);
+        g.circle(0, -16.5, 1.2).fill(0xb45309);
+        // Twinkling lapel stars
+        g.circle(-8.5, -13, 1.3).fill(0xfef08a);
+        g.circle(9, -11, 1.1).fill(0xfde047);
+        break;
+
+      case 'sakura_kimono':
+        // Blush sakura haori kimono
+        g.roundRect(-14.2, -19.5, 28.4, 14, 5.5)
+          .fill(0xfbcfe8)
+          .stroke({ color: 0xbe185d, width: 1.3 });
+        // Diagonal overlapping lapel
+        g.moveTo(-6, -19.2)
+          .lineTo(4, -10.5)
+          .stroke({ color: 0xf43f5e, width: 2.2, cap: 'round' });
+        // Deep rose obi sash belt
+        g.rect(-13.8, -12.5, 27.6, 4.4).fill(0xbe123c);
+        g.rect(-3, -13, 6, 5.4).fill(0xfde68a);
+        // Cute cherry blossom dots
+        g.circle(-8.5, -16, 1.6).fill(0xf472b6);
+        g.circle(8.5, -15.5, 1.5).fill(0xf472b6);
+        break;
+
+      case 'cyber_neon':
+        // Sleek dark tech jacket with cyan/magenta neon stripes
+        g.roundRect(-14.2, -19.5, 28.4, 14, 5.5)
+          .fill(0x0f172a)
+          .stroke({ color: 0x22d3ee, width: 1.6 });
+        // Cyan V-chevron stripe
+        g.moveTo(-11.5, -16.5)
+          .lineTo(0, -12.5)
+          .lineTo(11.5, -16.5)
+          .stroke({ color: 0x22d3ee, width: 2, join: 'round' });
+        // Magenta glowing waist belt
+        g.rect(-13.6, -10, 27.2, 2.4).fill(0xe879f9);
+        g.circle(0, -8.8, 2).fill(0xfef08a);
+        break;
+
+      case 'jade_cloud':
+        // Emerald jade cloud robe
+        g.roundRect(-14.2, -19.5, 28.4, 14, 5.5)
+          .fill(0x047857)
+          .stroke({ color: 0xfde68a, width: 1.4 });
+        // Cream diagonal collar & gold cloud sash
+        g.moveTo(-7, -19.2)
+          .lineTo(2, -11.5)
+          .stroke({ color: 0xfef3c7, width: 2.3, cap: 'round' });
+        g.rect(-13.6, -11.5, 27.2, 3.2).fill(0xfbbf24);
+        // Hanging jade tassel knot
+        g.circle(0, -10, 2.2).fill(0xfef08a);
+        g.circle(-8, -14.5, 1.8).fill(0x6ee7b7);
+        g.circle(8, -14.5, 1.8).fill(0x6ee7b7);
+        break;
+
+      default:
+        g.visible = false;
         break;
     }
   }

@@ -4,6 +4,8 @@ import type { FortuneEffect } from '../platform/types';
 
 export const FORTUNE_DRAW_MS = 950;
 export const FORTUNE_EFFECT_MS = 5000;
+export const FORTUNE_COST_PTS = 20;
+export const GACHAPON_COST_PTS = 50;
 
 export interface FortuneOutcomeDef {
   id: FortuneEffect;
@@ -12,49 +14,127 @@ export interface FortuneOutcomeDef {
   emote: string;
   bubbleHint: string;
   badgeClass: string;
+  buffKind: 'good' | 'bad';
+  buffLabel: string;
+  buffDurationMs: number;
 }
 
 export const NEWYEAR_FORTUNES: FortuneOutcomeDef[] = [
   {
     id: 'fortune_daji',
     name: '大吉・2027 暴富',
-    weight: 0.25,
-    emote: '🧧 抽中大吉！2027 財運爆棚💰',
-    bubbleHint: '金光護體＋金幣閃耀粒子，持續 5 秒',
+    weight: 0.2,
+    emote: '🧧 抽中大吉！釣魚稀有率飆升💰',
+    bubbleHint: '好籤 Buff 60 秒：後院釣魚更容易釣到稀有食材！',
     badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+    buffKind: 'good',
+    buffLabel: '大吉・稀有↑',
+    buffDurationMs: 60_000,
   },
   {
     id: 'fortune_love',
     name: '上吉・桃花爆棚',
-    weight: 0.25,
-    emote: '🧧 上吉！2027 桃花朵朵開💖',
-    bubbleHint: '粉紅愛心粒子環繞與開心跳動，持續 5 秒',
+    weight: 0.18,
+    emote: '🧧 上吉！好運連連釣魚加倍💖',
+    bubbleHint: '好籤 Buff 55 秒：後院釣魚更容易釣到稀有食材！',
     badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
+    buffKind: 'good',
+    buffLabel: '上吉・稀有↑',
+    buffDurationMs: 55_000,
   },
   {
     id: 'fortune_lucky',
     name: '吉・歐氣滿滿',
-    weight: 0.28,
-    emote: '🧧 吉！2027 抽卡必中歐皇✨',
-    bubbleHint: '閃耀星塵環繞與微彈慶祝，持續 5 秒',
+    weight: 0.2,
+    emote: '🧧 吉！歐氣加持去釣魚吧✨',
+    bubbleHint: '好籤 Buff 50 秒：後院釣魚更容易釣到稀有食材！',
     badgeClass: 'bg-violet-100 text-violet-800 border-violet-200',
+    buffKind: 'good',
+    buffLabel: '吉・稀有↑',
+    buffDurationMs: 50_000,
   },
   {
     id: 'fortune_chill',
     name: '小吉・吃飽睡好',
-    weight: 0.22,
-    emote: '🧧 小吉！2027 吃飽睡好無煩惱🍲',
-    bubbleHint: '暖橘微光與熱呼呼氛圍，持續 5 秒',
+    weight: 0.14,
+    emote: '🧧 小吉！手氣小旺去釣魚🍲',
+    bubbleHint: '好籤 Buff 45 秒：後院釣魚更容易釣到稀有食材！',
     badgeClass: 'bg-orange-100 text-orange-800 border-orange-200',
+    buffKind: 'good',
+    buffLabel: '小吉・稀有↑',
+    buffDurationMs: 45_000,
+  },
+  {
+    id: 'fortune_bad',
+    name: '凶・水逆空手',
+    weight: 0.28,
+    emote: '💀 抽到凶籤…45 秒內釣不到魚！',
+    bubbleHint: '壞籤 Buff 45 秒：這段期間後院釣魚會直接釣不到東西！',
+    badgeClass: 'bg-stone-200 text-stone-800 border-stone-400',
+    buffKind: 'bad',
+    buffLabel: '凶籤・空手',
+    buffDurationMs: 45_000,
   },
 ];
+
+export interface NyRareOutfitDef {
+  id: string;
+  name: string;
+  emoji: string;
+  desc: string;
+  swatchClass: string;
+}
+
+export const NY_RARE_OUTFITS: NyRareOutfitDef[] = [
+  {
+    id: 'royal_gold',
+    name: '財神紅金袍',
+    emoji: '🧧',
+    desc: '喜氣紅底金邊唐裝盤扣，跨年必穿！',
+    swatchClass: 'from-red-600 via-red-700 to-amber-500',
+  },
+  {
+    id: 'starlight_tux',
+    name: '星空燕尾服',
+    emoji: '🌌',
+    desc: '午夜藍金星禮服配白領結，優雅登場。',
+    swatchClass: 'from-indigo-900 via-slate-900 to-amber-400',
+  },
+  {
+    id: 'sakura_kimono',
+    name: '櫻花羽織',
+    emoji: '🌸',
+    desc: '粉嫩櫻花和服配酒紅腰帶，日系氛圍。',
+    swatchClass: 'from-pink-300 via-rose-400 to-rose-700',
+  },
+  {
+    id: 'cyber_neon',
+    name: '跨年霓虹衣',
+    emoji: '⚡',
+    desc: '酷炫電光青紫條紋外套，派對焦點！',
+    swatchClass: 'from-slate-900 via-cyan-500 to-fuchsia-500',
+  },
+  {
+    id: 'jade_cloud',
+    name: '翡翠祥雲裝',
+    emoji: '🐉',
+    desc: '碧綠翡翠祥雲滾邊袍，貴氣又清新。',
+    swatchClass: 'from-emerald-600 via-teal-600 to-amber-300',
+  },
+];
+
+export function getNyOutfitById(id: string | null | undefined): NyRareOutfitDef | null {
+  if (!id) return null;
+  return NY_RARE_OUTFITS.find((o) => o.id === id) ?? null;
+}
 
 export function isFortuneEffect(ef: unknown): ef is FortuneEffect {
   return (
     ef === 'fortune_daji' ||
     ef === 'fortune_love' ||
     ef === 'fortune_lucky' ||
-    ef === 'fortune_chill'
+    ef === 'fortune_chill' ||
+    ef === 'fortune_bad'
   );
 }
 
