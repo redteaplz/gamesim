@@ -12,6 +12,7 @@ import type {
 import { estimateWalkWaitMs } from '../platform/roomGeometry';
 import { sfx } from '../platform/utils';
 import {
+  GARDEN_PLOT_COUNT,
   getGardenBedRect,
   getGardenPlotRects,
   getGardenPondMetrics,
@@ -1057,7 +1058,9 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   const fishTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const pendingActionTimerRef = useRef<number | null>(null);
-  const prevPlotsRef = useRef<Array<GardenPlotRecord | null>>([null, null, null, null]);
+  const prevPlotsRef = useRef<Array<GardenPlotRecord | null>>(
+    Array.from({ length: GARDEN_PLOT_COUNT }, () => null)
+  );
   const initializedPlotsRef = useRef(false);
   const getNowRef = useRef<() => number>(getNow ?? Date.now);
   const collectedDreamIdsRef = useRef<string[]>(collectedDreamIds);
@@ -1083,7 +1086,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   }, [walkCancelTick]);
 
   const plots = useMemo(() => {
-    return Array.from({ length: 4 }, (_, idx) => {
+    return Array.from({ length: GARDEN_PLOT_COUNT }, (_, idx) => {
       const rec = gardenPlots?.[String(idx)] ?? null;
       if (!rec || rec.status === 'empty' || !rec.cropId) {
         return {
@@ -1124,14 +1127,14 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
 
   useEffect(() => {
     if (!initializedPlotsRef.current) {
-      for (let idx = 0; idx < 4; idx++) {
+      for (let idx = 0; idx < GARDEN_PLOT_COUNT; idx++) {
         prevPlotsRef.current[idx] = gardenPlots?.[String(idx)] ?? null;
       }
       initializedPlotsRef.current = true;
       return;
     }
 
-    for (let idx = 0; idx < 4; idx++) {
+    for (let idx = 0; idx < GARDEN_PLOT_COUNT; idx++) {
       const prev = prevPlotsRef.current[idx];
       const cur = gardenPlots?.[String(idx)] ?? null;
       if (!cur || cur.t === prev?.t) continue;
@@ -1464,6 +1467,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       {/* 1. Fish Pond Hitbox (pixel-aligned to drawGarden.ts getGardenPondMetrics) */}
       <button
         type="button"
+        onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
           handleFishClick();
@@ -1474,7 +1478,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           width: `${pondMetrics.rx * 2 + (pondMetrics.isCompact ? 12 : 18)}px`,
           height: `${pondMetrics.ry * 2 + (pondMetrics.isCompact ? 10 : 14)}px`,
         }}
-        className={`pointer-events-auto group absolute flex -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center justify-end rounded-[50%] pb-1 transition active:scale-[0.98] ${
+        className={`pointer-events-auto group absolute flex -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center justify-end rounded-[50%] pb-1 transition-shadow ${
           fishState === 'bite' ? 'ring-2 ring-amber-300/80' : 'hover:ring-2 hover:ring-sky-200/50'
         }`}
         title="點擊後院魚池釣魚"
@@ -1498,7 +1502,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         </span>
       </button>
 
-      {/* 2. 4 Shared Garden Plot Hitboxes */}
+      {/* 2. 6 Shared Garden Plot Hitboxes */}
       {plotRects.map((rect, idx) => {
         const plot = plots[idx];
         const remain = Math.max(1, Math.ceil((plot.readyAt - nowMs) / 1000));
@@ -1507,6 +1511,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
             key={idx}
             type="button"
             disabled={pendingPlotIdx === idx}
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               void handlePlotClick(idx);
@@ -1517,7 +1522,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
               width: `${rect.w}px`,
               height: `${rect.h}px`,
             }}
-            className={`pointer-events-auto group absolute flex cursor-pointer items-end justify-center rounded-[8px] pb-0.5 transition active:scale-95 disabled:cursor-wait ${
+            className={`pointer-events-auto group absolute flex cursor-pointer items-end justify-center rounded-[7px] pb-0.5 transition-shadow disabled:cursor-wait ${
               plot.status === 'ready'
                 ? 'hover:ring-2 hover:ring-amber-300/80'
                 : plot.status === 'growing'
@@ -1533,7 +1538,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
             }
           >
             <span
-              className={`rounded-full px-1.5 py-[1px] text-[9px] font-black leading-tight shadow-xs backdrop-blur-[2px] sm:text-[10px] ${
+              className={`rounded-full px-1.5 py-[1px] text-[8.5px] font-black leading-tight shadow-xs backdrop-blur-[2px] sm:text-[9.5px] ${
                 plot.status === 'ready'
                   ? 'bg-amber-400/95 text-stone-950'
                   : plot.status === 'growing'
@@ -1557,38 +1562,47 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         🌱 跨年共用菜圃（採收揭曉）
       </span>
 
-      {/* 3. Garden Trash Can Hitbox (pixel-aligned to drawGarden.ts getGardenTrashPos) */}
+      {/* 3. Garden Trash Can Hitbox (stationary, covers full lid-to-base art & stops pointerdown) */}
       <button
         type="button"
+        onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
           handleTrashClick();
         }}
         style={{
           left: `${trashPos.cx}px`,
-          top: `${trashPos.cy}px`,
+          top: `${trashPos.cy - (trashPos.isCompact ? 2 : 3)}px`,
         }}
-        className={`pointer-events-auto group absolute flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center justify-end rounded-2xl transition active:scale-95 sm:h-16 sm:w-16 ${
+        className={`pointer-events-auto group absolute h-16 w-14 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-2xl transition-shadow sm:h-[70px] sm:w-[62px] ${
           carriedIngredient
             ? 'hover:ring-2 hover:ring-rose-300/80'
             : 'hover:ring-2 hover:ring-stone-300/50'
         }`}
+        aria-label={
+          carriedIngredient
+            ? `丟棄「${carriedIngredient.name}」`
+            : '垃圾桶'
+        }
         title={
           carriedIngredient
             ? `丟棄「${carriedIngredient.name}」`
             : '垃圾桶：手上拿著不要的食材時點我丟棄'
         }
+      />
+      <span
+        style={{
+          left: `${trashPos.cx}px`,
+          top: `${trashPos.cy + (trashPos.isCompact ? 27 : 31)}px`,
+        }}
+        className={`pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[9px] font-black shadow-xs backdrop-blur-[2px] sm:px-2 sm:text-[10px] ${
+          carriedIngredient
+            ? 'bg-rose-600/90 text-white'
+            : 'bg-stone-950/65 text-stone-200'
+        }`}
       >
-        <span
-          className={`translate-y-4 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[9px] font-black shadow-xs backdrop-blur-[2px] sm:translate-y-5 sm:px-2 sm:text-[10px] ${
-            carriedIngredient
-              ? 'bg-rose-600/90 text-white group-hover:bg-rose-500'
-              : 'bg-stone-950/65 text-stone-200 group-hover:bg-stone-950/85'
-          }`}
-        >
-          {carriedIngredient ? '🗑️ 丟棄' : '🗑️ 垃圾桶'}
-        </span>
-      </button>
+        {carriedIngredient ? '🗑️ 丟棄' : '🗑️ 垃圾桶'}
+      </span>
 
       {/* Compact Floating Bottom Bar */}
       <div className="pointer-events-none absolute inset-x-0 bottom-2.5 flex flex-wrap items-center justify-center gap-2 px-3">

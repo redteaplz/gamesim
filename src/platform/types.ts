@@ -227,7 +227,7 @@ export interface RoomAdapter {
     profile: PlayerProfile,
     settings: Record<string, unknown>,
     maxPlayers?: number,
-    options?: { strictHost?: boolean }
+    options?: { strictHost?: boolean; fixedCode?: string }
   ): Promise<RoomData>;
   joinRoom(code: string, profile: PlayerProfile): Promise<RoomData>;
   leaveRoom(code: string, playerId: string): Promise<void>;

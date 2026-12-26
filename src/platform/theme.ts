@@ -14,6 +14,7 @@ export interface ThemeMeta {
 }
 
 export const DEFAULT_THEME_ID: AppThemeId = 'default';
+export const NEWYEAR_ROOM_CODE = '2027';
 export const THEME_RTDB_PATH = 'appConfig/theme';
 const THEME_STORAGE_KEY = 'gamesim_theme_v1';
 const THEME_CHANNEL_NAME = 'gamesim_theme_sync_v1';

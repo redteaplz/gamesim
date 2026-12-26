@@ -48,6 +48,7 @@ import {
 import { getGameMeta } from '../platform/gameRegistry';
 import {
   DEFAULT_THEME_ID,
+  NEWYEAR_ROOM_CODE,
   subscribeGlobalTheme,
   type AppThemeId,
 } from '../platform/theme';
@@ -336,7 +337,10 @@ export const AdminView: React.FC = () => {
         profile,
         initialSettings as unknown as Record<string, unknown>,
         opts.maxPlayers,
-        { strictHost: true }
+        {
+          strictHost: true,
+          ...(appTheme === 'newyear' ? { fixedCode: NEWYEAR_ROOM_CODE } : {}),
+        }
       );
       setSecretBankEnabled(opts.includeSecret && opts.questions.length > 0);
       setHostedUserId(profile.id);

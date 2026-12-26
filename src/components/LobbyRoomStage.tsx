@@ -2064,9 +2064,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       const soupBuffActive = Boolean(
         player.soupBuff && player.soupBuff.until > clockNow
       );
-      const activeSoupEffects: SoupEffectId[] = soupBuffActive
-        ? player.soupBuff!.effects
-        : [];
+      const activeSoupEffects: SoupEffectId[] =
+        soupBuffActive && Array.isArray(player.soupBuff?.effects)
+          ? player.soupBuff.effects
+          : [];
       const soupDead = Boolean(soupBuffActive && player.soupBuff?.dead);
       let isDrinking = false;
       let isUnwrapping = false;

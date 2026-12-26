@@ -12,7 +12,7 @@
           },
           "gardenPlots": {
             "$plotIdx": {
-              ".write": "auth != null && root.child('rooms/' + $roomCode + '/meta').exists() && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && ($plotIdx === '0' || $plotIdx === '1' || $plotIdx === '2' || $plotIdx === '3')",
+              ".write": "auth != null && root.child('rooms/' + $roomCode + '/meta').exists() && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && ($plotIdx === '0' || $plotIdx === '1' || $plotIdx === '2' || $plotIdx === '3' || $plotIdx === '4' || $plotIdx === '5')",
               ".validate": "!newData.exists() || (newData.hasChildren(['status', 't']) && (newData.child('status').val() === 'empty' || newData.child('status').val() === 'growing' || newData.child('status').val() === 'ready') && newData.child('t').isNumber() && newData.child('t').val() <= now + 30000 && (!newData.child('cropId').exists() || (newData.child('cropId').isString() && newData.child('cropId').val().length <= 32)) && (!newData.child('readyAt').exists() || newData.child('readyAt').isNumber()) && (!newData.child('plantedBy').exists() || (newData.child('plantedBy').isString() && (newData.child('plantedBy').val() === auth.uid || newData.child('plantedBy').val() === data.child('plantedBy').val()))) && (!newData.child('harvestedBy').exists() || (newData.child('harvestedBy').isString() && newData.child('harvestedBy').val() === auth.uid)))"
             }
           }
@@ -103,19 +103,19 @@
     "appConfig": {
       "theme": {
         ".read": true,
-        ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'YOUR_ADMIN_EMAIL@gmail.com'",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'",
         ".validate": "newData.val() === 'default' || newData.val() === 'christmas' || newData.val() === 'newyear'"
       }
     },
     "secretBanks": {
-      ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'YOUR_ADMIN_EMAIL@gmail.com'",
-      ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'YOUR_ADMIN_EMAIL@gmail.com'"
+      ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'",
+      ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'"
     },
     "gameHistory": {
       ".indexOn": ["createdAt", "status", "gameId", "roomCode"],
-      ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'YOUR_ADMIN_EMAIL@gmail.com'",
+      ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'",
       "$historyId": {
-        ".write": "auth != null && ((auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'YOUR_ADMIN_EMAIL@gmail.com') || (!data.exists() && newData.child('hostId').val() === auth.uid && newData.hasChildren(['roomCode', 'gameId', 'hostId', 'createdAt']) && root.child('rooms/' + newData.child('roomCode').val() + '/meta/hostId').val() === auth.uid) || (newData.exists() && data.exists() && root.child('rooms/' + data.child('roomCode').val() + '/meta/historyId').val() === $historyId && (data.child('hostId').val() === auth.uid || root.child('rooms/' + data.child('roomCode').val() + '/meta/hostId').val() === auth.uid)))",
+        ".write": "auth != null && ((auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com') || (!data.exists() && newData.child('hostId').val() === auth.uid && newData.hasChildren(['roomCode', 'gameId', 'hostId', 'createdAt']) && root.child('rooms/' + newData.child('roomCode').val() + '/meta/hostId').val() === auth.uid) || (newData.exists() && data.exists() && root.child('rooms/' + data.child('roomCode').val() + '/meta/historyId').val() === $historyId && (data.child('hostId').val() === auth.uid || root.child('rooms/' + data.child('roomCode').val() + '/meta/hostId').val() === auth.uid)))",
         "hostId": {
           ".validate": "!data.exists() || newData.val() === data.val()"
         },

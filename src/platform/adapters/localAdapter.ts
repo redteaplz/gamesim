@@ -185,12 +185,23 @@ export class LocalRoomAdapter implements RoomAdapter {
     profile: PlayerProfile,
     settings: Record<string, unknown>,
     maxPlayers = 8,
-    options?: { strictHost?: boolean }
+    options?: { strictHost?: boolean; fixedCode?: string }
   ): Promise<RoomData> {
     const user = await this.ensureUser(profile);
-    let code = generateRoomCode(4);
-    while (this.readRoom(code)) {
+    const fixedCode = options?.fixedCode?.trim().toUpperCase() || null;
+    let code: string;
+    if (fixedCode) {
+      if (this.readRoom(fixedCode)) {
+        throw new Error(
+          `跨年活動一次只能開一間房（房號 ${fixedCode}），目前已存在房間！請直接加入 ${fixedCode} 或等房間結束後再試。`
+        );
+      }
+      code = fixedCode;
+    } else {
       code = generateRoomCode(4);
+      while (this.readRoom(code)) {
+        code = generateRoomCode(4);
+      }
     }
 
     const clampedMax = Math.min(30, Math.max(2, Math.round(maxPlayers)));
@@ -448,7 +459,7 @@ export class LocalRoomAdapter implements RoomAdapter {
     playerId: string,
     options?: { cropId?: string; growMs?: number; waterBoostMs?: number }
   ): Promise<GardenPlotActionResult> {
-    if (plotIndex < 0 || plotIndex > 3) {
+    if (plotIndex < 0 || plotIndex > 5) {
       return { ok: false, reason: 'missing' };
     }
     const room = this.readRoom(code);

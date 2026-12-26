@@ -18,6 +18,7 @@ import { registerServiceWorker } from './platform/pwa';
 import { getRoomAdapter } from './platform/roomService';
 import {
   DEFAULT_THEME_ID,
+  NEWYEAR_ROOM_CODE,
   subscribeGlobalTheme,
   type AppThemeId,
 } from './platform/theme';
@@ -272,7 +273,8 @@ export function App() {
           selectedGameId,
           user,
           initialSettings as unknown as Record<string, unknown>,
-          maxPlayers
+          maxPlayers,
+          theme === 'newyear' ? { fixedCode: NEWYEAR_ROOM_CODE } : undefined
         );
         if (initialTracks.length > 0) {
           try {
@@ -310,7 +312,8 @@ export function App() {
         selectedGameId,
         user,
         defaultSettings as unknown as Record<string, unknown>,
-        maxPlayers
+        maxPlayers,
+        theme === 'newyear' ? { fixedCode: NEWYEAR_ROOM_CODE } : undefined
       );
       setRoom(created);
       setRoomCode(created.meta.code);
