@@ -2,7 +2,7 @@ import { getApps, initializeApp } from 'firebase/app';
 import { getDatabase, onValue, ref } from 'firebase/database';
 import { getActiveFirebaseConfig } from './firebaseConfig';
 
-export type AppThemeId = 'default' | 'christmas';
+export type AppThemeId = 'default' | 'christmas' | 'newyear';
 
 export interface ThemeMeta {
   id: AppThemeId;
@@ -39,10 +39,24 @@ export const APP_THEMES: ThemeMeta[] = [
     ],
     previewClass: 'from-[#1f352e] via-[#8b2635] to-[#f6efe6]',
   },
+  {
+    id: 'newyear',
+    name: '跨年圍爐',
+    emoji: '🎆',
+    description: '無大桌開放夜空廣場，最多 30 人自由圍爐走動！含台灣時間跨年倒數、同步煙火、抽籤與許願天燈牆。',
+    highlights: [
+      '移除大廳中央大桌，解放超大走動廣場（支援 30 人）',
+      '台灣時間 2026→2027 倒數＋房主試放煙火倒數',
+      '關東煮熱飲攤、2027 祈福籤筒、放煙火乾杯與天燈許願牆',
+    ],
+    previewClass: 'from-[#161029] via-[#6d1f3a] to-[#d97706]',
+  },
 ];
 
 export function normalizeThemeId(value: unknown): AppThemeId {
-  return value === 'christmas' ? 'christmas' : 'default';
+  if (value === 'christmas') return 'christmas';
+  if (value === 'newyear') return 'newyear';
+  return 'default';
 }
 
 export function getThemeMeta(themeId: AppThemeId): ThemeMeta {

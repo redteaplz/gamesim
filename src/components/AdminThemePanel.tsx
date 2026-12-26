@@ -2,6 +2,7 @@ import React from 'react';
 import { Check, Gift, Loader2, Palette, Sparkles } from 'lucide-react';
 import { APP_THEMES, type AppThemeId } from '../platform/theme';
 import { CHRISTMAS_GIFTS } from './ChristmasDecor';
+import { NEWYEAR_FORTUNES } from './NewYearDecor';
 
 interface AdminThemePanelProps {
   activeTheme: AppThemeId;
@@ -60,7 +61,7 @@ export const AdminThemePanel: React.FC<AdminThemePanelProps> = ({
           </div>
         )}
 
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
           {APP_THEMES.map((t) => {
             const isSelected = activeTheme === t.id;
             return (
@@ -120,6 +121,35 @@ export const AdminThemePanel: React.FC<AdminThemePanelProps> = ({
               </button>
             );
           })}
+        </div>
+      </div>
+
+      {/* New Year Fortune Pool Reference */}
+      <div className="rounded-3xl border border-amber-300/80 bg-gradient-to-br from-amber-50/80 via-white to-rose-50/70 p-4 shadow-sm sm:p-5">
+        <div className="flex items-center gap-2 text-sm font-black text-rose-950">
+          <span>🧧</span>
+          跨年祈福籤筒一覽（{NEWYEAR_FORTUNES.length} 種）
+        </div>
+        <p className="mt-1 text-[11px] font-medium text-stone-600">
+          啟用「跨年圍爐」主題後，大廳將移除中央大桌解放超大廣場（支援 30 人），並提供跨年倒數、放煙火、圍爐丟料、天燈許願牆與 2027 祈福抽籤：
+        </p>
+        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {NEWYEAR_FORTUNES.map((fortune) => (
+            <div
+              key={fortune.id}
+              className={`rounded-2xl border px-3 py-2.5 ${fortune.badgeClass}`}
+            >
+              <div className="flex items-center justify-between gap-2 text-xs font-black">
+                <span>{fortune.name}</span>
+                <span className="rounded-md bg-white/75 px-1.5 py-0.5 font-mono text-[10px]">
+                  {Math.round(fortune.weight * 100)}%
+                </span>
+              </div>
+              <div className="mt-1 text-[11px] font-medium opacity-85">
+                {fortune.bubbleHint}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 

@@ -34,7 +34,7 @@ interface Particle {
   g: Graphics;
 }
 
-const MAX_PARTICLES = 180;
+const MAX_PARTICLES = 260;
 
 /**
  * Lightweight pooled vector particle system rendered at 60fps inside PixiJS.
@@ -282,6 +282,64 @@ export class ParticleSystem {
         color: i % 3 === 0 ? 0xfb7185 : color,
         rotation: ang,
         alpha: 1,
+      });
+    }
+  }
+
+  public emitFireworkBurst(
+    x: number,
+    y: number,
+    palette: number[] = [0xfacc15, 0xf43f5e, 0xfb923c, 0x38bdf8, 0xf0abfc, 0xffffff]
+  ): void {
+    // Expanding shock ring
+    this.emit({
+      kind: 'ring',
+      x,
+      y,
+      size: 6,
+      endSize: 58,
+      maxLife: 0.52,
+      color: palette[0],
+      alpha: 0.85,
+    });
+    const count = 26;
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.2;
+      const spd = 65 + Math.random() * 115;
+      this.emit({
+        kind: i % 3 === 0 ? 'sparkle' : i % 3 === 1 ? 'confetti' : 'laserSpark',
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 12,
+        gravity: 95,
+        size: 3.4 + Math.random() * 2.6,
+        endSize: 0.25,
+        maxLife: 0.72 + Math.random() * 0.45,
+        color: palette[i % palette.length],
+        rotation: ang,
+        vRot: (Math.random() - 0.5) * 8,
+        alpha: 1,
+      });
+    }
+  }
+
+  public emitCheersBurst(x: number, y: number): void {
+    for (let i = 0; i < 12; i++) {
+      const ang = -Math.PI * 0.85 + Math.random() * Math.PI * 0.7;
+      const spd = 35 + Math.random() * 55;
+      this.emit({
+        kind: i % 2 === 0 ? 'sparkle' : 'dust',
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 15,
+        gravity: 55,
+        size: 2.8 + Math.random() * 2,
+        endSize: 0.4,
+        maxLife: 0.5 + Math.random() * 0.25,
+        color: i % 2 === 0 ? 0xfef08a : 0xfbbf24,
+        alpha: 0.95,
       });
     }
   }

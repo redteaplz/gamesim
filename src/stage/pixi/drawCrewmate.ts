@@ -1,5 +1,5 @@
 import { Container, Graphics } from 'pixi.js';
-import type { GiftEffect } from '../../platform/types';
+import type { FortuneEffect, GiftEffect } from '../../platform/types';
 import { getSuitColor } from '../../platform/utils';
 import type { CrewmateRigPose } from './animations/types';
 import { drawHat } from './drawHat';
@@ -24,13 +24,18 @@ export interface CrewmateRigExtras {
   giantScale: number;
   isGlowing: boolean;
   isDead: boolean;
-  activeGiftEffect: GiftEffect | null;
+  activeGiftEffect: GiftEffect | FortuneEffect | null;
   isOffline: boolean;
   animOffsetX?: number;
   animOffsetY?: number;
   animRotation?: number;
   animScale?: number;
   isWrongDimmed?: boolean;
+  hasLobsterOnChest?: boolean;
+  hasTentacles?: boolean;
+  isWobbling?: boolean;
+  isBouncing?: boolean;
+  isCatForm?: boolean;
 }
 
 /**
@@ -49,6 +54,7 @@ export class CrewmateRig {
   private readonly leftLegG = new Graphics();
   private readonly rightLegG = new Graphics();
   private readonly torsoG = new Graphics();
+  private readonly rareOutfitG = new Graphics();
   private readonly visorContainer = new Container();
   private readonly visorG = new Graphics();
   private readonly visorGlintG = new Graphics();
@@ -58,15 +64,22 @@ export class CrewmateRig {
   private readonly hatG = new Graphics();
   private readonly mugG = new Graphics();
   private readonly giftBoxG = new Graphics();
+  private readonly tentaclesG = new Graphics();
+  private readonly chestLobsterG = new Graphics();
+  private readonly catFormG = new Graphics();
   private readonly deadG = new Graphics();
   private readonly deadHatG = new Graphics();
 
   private lastColorKey = '';
   private lastHatKey = '';
+  private lastOutfitKey = '';
   private hasSyncedAppearance = false;
   private lastLegGeoKey = '';
   private auraHasContent = false;
   private glintHasContent = false;
+  private tentaclesHaveContent = false;
+  private lobsterDrawn = false;
+  private catFormDrawnForColor = '';
   private bodyColor = 0xf43f5e;
   private shadeColor = 0xbe123c;
 
@@ -78,11 +91,14 @@ export class CrewmateRig {
     this.root.addChild(this.auraG);
     this.root.addChild(this.bodyPivot);
 
+    this.bodyPivot.addChild(this.tentaclesG);
     this.bodyPivot.addChild(this.sideBackpackG);
     this.bodyPivot.addChild(this.legsContainer);
     this.legsContainer.addChild(this.leftLegG);
     this.legsContainer.addChild(this.rightLegG);
     this.bodyPivot.addChild(this.torsoG);
+    this.bodyPivot.addChild(this.rareOutfitG);
+    this.bodyPivot.addChild(this.chestLobsterG);
     this.bodyPivot.addChild(this.visorContainer);
     this.visorContainer.addChild(this.visorG);
     this.visorContainer.addChild(this.visorGlintG);
@@ -92,6 +108,12 @@ export class CrewmateRig {
     this.hatPivot.addChild(this.hatG);
     this.bodyPivot.addChild(this.mugG);
     this.bodyPivot.addChild(this.giftBoxG);
+
+    this.catFormG.visible = false;
+    this.bodyPivot.addChild(this.catFormG);
+
+    this.tentaclesG.visible = false;
+    this.chestLobsterG.visible = false;
 
     this.deadG.visible = false;
     this.deadHatG.visible = false;
@@ -105,11 +127,13 @@ export class CrewmateRig {
     colorId: string | undefined,
     seed: string,
     hat: string | null | undefined,
-    _compact: boolean
+    _compact: boolean,
+    outfitId?: string | null
   ): { colorChanged: boolean; hatChanged: boolean } {
     const suit = getSuitColor(colorId, seed);
     const colorKey = `${suit.body}:${suit.shade}`;
     const hatKey = hat || '';
+    const outfitKey = outfitId || '';
 
     const colorChanged = this.hasSyncedAppearance && colorKey !== this.lastColorKey;
     const hatChanged = this.hasSyncedAppearance && hatKey !== this.lastHatKey;
@@ -129,6 +153,11 @@ export class CrewmateRig {
       const hasHat = Boolean(hat && hat !== 'none');
       this.hatG.visible = hasHat;
       this.deadHatG.visible = hasHat;
+    }
+
+    if (!this.hasSyncedAppearance || outfitKey !== this.lastOutfitKey) {
+      this.lastOutfitKey = outfitKey;
+      this.drawRareOutfit(outfitId ?? null);
     }
 
     this.hasSyncedAppearance = true;
@@ -161,19 +190,36 @@ export class CrewmateRig {
     // 2. Aura layer (coffee glow / Christmas gift effects)
     this.drawAura(extras.timeSec, totalScale * extras.giantScale, extras.isGlowing, extras.activeGiftEffect);
 
-    // 3. Dead half-body + bone + knocked-off hat
+    // 3. Dead half-body + bone + knocked-off hat / Cat transformation
     const hasHat = Boolean(this.lastHatKey && this.lastHatKey !== 'none');
+    const showCat = Boolean(extras.isCatForm) && !extras.isDead;
+    const hideBodyForSpecial = extras.isDead || showCat;
     this.deadG.visible = extras.isDead;
     this.deadHatG.visible = extras.isDead && hasHat;
-    this.torsoG.visible = !extras.isDead;
-    this.legsContainer.visible = !extras.isDead;
-    this.sideBackpackG.visible = !extras.isDead;
-    this.backFacingPackG.visible = !extras.isDead;
-    this.visorContainer.visible = !extras.isDead;
-    this.lapCreaseG.visible = !extras.isDead;
-    this.hatPivot.visible = !extras.isDead && hasHat;
-    this.mugG.visible = !extras.isDead && extras.drinking;
-    this.giftBoxG.visible = !extras.isDead && extras.unwrapping;
+    this.catFormG.visible = showCat;
+    this.torsoG.visible = !hideBodyForSpecial;
+    this.rareOutfitG.visible = !hideBodyForSpecial && Boolean(this.lastOutfitKey);
+    this.legsContainer.visible = !hideBodyForSpecial;
+    this.sideBackpackG.visible = !hideBodyForSpecial;
+    this.backFacingPackG.visible = !hideBodyForSpecial;
+    this.visorContainer.visible = !hideBodyForSpecial;
+    this.lapCreaseG.visible = !hideBodyForSpecial;
+    this.hatPivot.visible = !hideBodyForSpecial && hasHat;
+    this.mugG.visible = !hideBodyForSpecial && extras.drinking;
+    this.giftBoxG.visible = !hideBodyForSpecial && extras.unwrapping;
+    this.chestLobsterG.visible = !hideBodyForSpecial && Boolean(extras.hasLobsterOnChest);
+    this.tentaclesG.visible = !extras.isDead && Boolean(extras.hasTentacles);
+
+    if (extras.hasLobsterOnChest && !this.lobsterDrawn) {
+      this.lobsterDrawn = true;
+      this.drawChestLobster();
+    }
+    if (extras.hasTentacles) {
+      this.drawTentacles(extras.timeSec);
+    } else if (this.tentaclesHaveContent) {
+      this.tentaclesG.clear();
+      this.tentaclesHaveContent = false;
+    }
 
     if (extras.isDead) {
       this.bodyPivot.position.set(0, extras.dropOffsetY * baseScale);
@@ -189,7 +235,7 @@ export class CrewmateRig {
       return;
     }
 
-    // 4. Optional dance beat overlay on top of WalkAnimation idle pose
+    // 4. Optional dance / soup wobble / soup bounce overlays
     let danceBounceY = 0;
     let danceTilt = 0;
     if (extras.dancing && !pose.isSittingPosture && pose.legMode !== 'walking') {
@@ -197,10 +243,20 @@ export class CrewmateRig {
       danceBounceY = -Math.abs(Math.sin(beat)) * 6.5;
       danceTilt = Math.sin(beat * 0.5) * 0.14;
     }
+    let soupWobbleX = 0;
+    let soupWobbleRot = 0;
+    if (extras.isWobbling) {
+      soupWobbleX = Math.sin(extras.timeSec * 5.2) * 3.8;
+      soupWobbleRot = Math.sin(extras.timeSec * 5.2) * 0.22;
+    }
+    let soupBounceY = 0;
+    if (extras.isBouncing) {
+      soupBounceY = -Math.abs(Math.sin(extras.timeSec * 8.2)) * 11;
+    }
 
-    const extraX = extras.animOffsetX ?? 0;
-    const extraY = extras.animOffsetY ?? 0;
-    const extraRot = extras.animRotation ?? 0;
+    const extraX = (extras.animOffsetX ?? 0) + soupWobbleX;
+    const extraY = (extras.animOffsetY ?? 0) + soupBounceY;
+    const extraRot = (extras.animRotation ?? 0) + soupWobbleRot;
     const extraScale = extras.animScale ?? 1;
 
     // 5. Body pivot transform
@@ -214,6 +270,20 @@ export class CrewmateRig {
       pose.scaleY * extras.dropSquashY * extras.giantScale * extraScale * totalScale
     );
     this.bodyPivot.rotation = pose.rotation + danceTilt + extraRot;
+
+    if (showCat) {
+      if (this.catFormDrawnForColor !== this.lastColorKey) {
+        this.catFormDrawnForColor = this.lastColorKey;
+        this.drawCatForm();
+      }
+      this.catFormG.scale.set(faceSign, 1);
+      this.root.alpha = extras.isOffline
+        ? 0.5
+        : extras.isWrongDimmed
+          ? 0.72
+          : 1;
+      return;
+    }
 
     // Subtle desaturated dim feel on wrong answer reveal
     this.root.alpha = extras.isOffline
@@ -483,7 +553,7 @@ export class CrewmateRig {
     timeSec: number,
     s: number,
     isGlowing: boolean,
-    giftEffect: GiftEffect | null
+    giftEffect: GiftEffect | FortuneEffect | null
   ): void {
     if (!isGlowing && !giftEffect) {
       if (this.auraHasContent) {
@@ -525,6 +595,7 @@ export class CrewmateRig {
         });
         break;
       case 'gift_candy':
+      case 'fortune_love':
         g.ellipse(0, -18 * s, 26 * s * pulse, 28 * s * pulse).fill({
           color: 0xfda4af,
           alpha: 0.25,
@@ -536,6 +607,7 @@ export class CrewmateRig {
         });
         break;
       case 'gift_star':
+      case 'fortune_daji':
         g.ellipse(0, -20 * s, 30 * s * pulse, 32 * s * pulse).fill({
           color: 0xfef08a,
           alpha: 0.3,
@@ -546,11 +618,134 @@ export class CrewmateRig {
           alpha: 0.78,
         });
         break;
+      case 'fortune_lucky':
+        g.ellipse(0, -19 * s, 29 * s * pulse, 30 * s * pulse).fill({
+          color: 0xc4b5fd,
+          alpha: 0.28,
+        });
+        g.ellipse(0, 1 * s, 27 * s * pulse, 10 * s * pulse).stroke({
+          color: 0xa855f7,
+          width: 2.4,
+          alpha: 0.72,
+        });
+        break;
+      case 'fortune_chill':
+        g.ellipse(0, -18 * s, 26 * s * pulse, 28 * s * pulse).fill({
+          color: 0xfdba74,
+          alpha: 0.26,
+        });
+        g.ellipse(0, 1 * s, 25 * s * pulse, 10 * s * pulse).stroke({
+          color: 0xf97316,
+          width: 2.2,
+          alpha: 0.68,
+        });
+        break;
       case 'gift_coal':
+      case 'fortune_bad':
         g.ellipse(0, -16 * s, 24 * s * pulse, 26 * s * pulse).fill({
           color: 0x44403c,
-          alpha: 0.22,
+          alpha: 0.28,
         });
+        break;
+      case 'fortune_great_bad':
+        g.ellipse(0, -16 * s, 26 * s * pulse, 28 * s * pulse).fill({
+          color: 0x7f1d1d,
+          alpha: 0.32,
+        });
+        break;
+    }
+  }
+
+  private drawRareOutfit(outfitId: string | null): void {
+    const g = this.rareOutfitG;
+    g.clear();
+    if (!outfitId) {
+      g.visible = false;
+      return;
+    }
+    g.visible = true;
+
+    switch (outfitId) {
+      case 'royal_gold':
+        // Festive crimson & gold tang suit robe
+        g.roundRect(-14.2, -19.5, 28.4, 14, 5.5)
+          .fill(0x991b1b)
+          .stroke({ color: 0xfbbf24, width: 1.5 });
+        // Center gold placket
+        g.rect(-1.8, -19.5, 3.6, 13.5).fill(0xfbbf24);
+        // Mandarin frog buttons
+        g.roundRect(-5, -16.5, 10, 1.8, 0.9).fill(0xfde047);
+        g.roundRect(-5, -12.5, 10, 1.8, 0.9).fill(0xfde047);
+        // Gold bottom hem trim
+        g.rect(-12, -8, 24, 2.3).fill(0xfde047);
+        break;
+
+      case 'starlight_tux':
+        // Midnight blue-black tuxedo jacket
+        g.roundRect(-14.2, -19.5, 28.4, 14, 5.5)
+          .fill(0x1e1b4b)
+          .stroke({ color: 0x0f172a, width: 1.4 });
+        // Crisp white V-shirt front
+        g.poly([-6.5, -19.2, 6.5, -19.2, 0, -9.5]).fill(0xf8fafc);
+        // Golden bow tie
+        g.poly([-4, -18.5, 0, -16.5, -4, -14.5]).fill(0xfacc15);
+        g.poly([4, -18.5, 0, -16.5, 4, -14.5]).fill(0xfacc15);
+        g.circle(0, -16.5, 1.2).fill(0xb45309);
+        // Twinkling lapel stars
+        g.circle(-8.5, -13, 1.3).fill(0xfef08a);
+        g.circle(9, -11, 1.1).fill(0xfde047);
+        break;
+
+      case 'sakura_kimono':
+        // Blush sakura haori kimono
+        g.roundRect(-14.2, -19.5, 28.4, 14, 5.5)
+          .fill(0xfbcfe8)
+          .stroke({ color: 0xbe185d, width: 1.3 });
+        // Diagonal overlapping lapel
+        g.moveTo(-6, -19.2)
+          .lineTo(4, -10.5)
+          .stroke({ color: 0xf43f5e, width: 2.2, cap: 'round' });
+        // Deep rose obi sash belt
+        g.rect(-13.8, -12.5, 27.6, 4.4).fill(0xbe123c);
+        g.rect(-3, -13, 6, 5.4).fill(0xfde68a);
+        // Cute cherry blossom dots
+        g.circle(-8.5, -16, 1.6).fill(0xf472b6);
+        g.circle(8.5, -15.5, 1.5).fill(0xf472b6);
+        break;
+
+      case 'cyber_neon':
+        // Sleek dark tech jacket with cyan/magenta neon stripes
+        g.roundRect(-14.2, -19.5, 28.4, 14, 5.5)
+          .fill(0x0f172a)
+          .stroke({ color: 0x22d3ee, width: 1.6 });
+        // Cyan V-chevron stripe
+        g.moveTo(-11.5, -16.5)
+          .lineTo(0, -12.5)
+          .lineTo(11.5, -16.5)
+          .stroke({ color: 0x22d3ee, width: 2, join: 'round' });
+        // Magenta glowing waist belt
+        g.rect(-13.6, -10, 27.2, 2.4).fill(0xe879f9);
+        g.circle(0, -8.8, 2).fill(0xfef08a);
+        break;
+
+      case 'jade_cloud':
+        // Emerald jade cloud robe
+        g.roundRect(-14.2, -19.5, 28.4, 14, 5.5)
+          .fill(0x047857)
+          .stroke({ color: 0xfde68a, width: 1.4 });
+        // Cream diagonal collar & gold cloud sash
+        g.moveTo(-7, -19.2)
+          .lineTo(2, -11.5)
+          .stroke({ color: 0xfef3c7, width: 2.3, cap: 'round' });
+        g.rect(-13.6, -11.5, 27.2, 3.2).fill(0xfbbf24);
+        // Hanging jade tassel knot
+        g.circle(0, -10, 2.2).fill(0xfef08a);
+        g.circle(-8, -14.5, 1.8).fill(0x6ee7b7);
+        g.circle(8, -14.5, 1.8).fill(0x6ee7b7);
+        break;
+
+      default:
+        g.visible = false;
         break;
     }
   }
@@ -580,5 +775,132 @@ export class CrewmateRig {
     g.circle(lidX + 3.5, lidY - 5, 3)
       .fill(0xfde047)
       .stroke({ color: 0xb45309, width: 1.1 });
+  }
+
+  private drawChestLobster(): void {
+    const g = this.chestLobsterG;
+    g.clear();
+    // Cute bright red Ise lobster clinging to the chest
+    g.ellipse(0, -14.5, 5.2, 6.2)
+      .fill(0xef4444)
+      .stroke({ color: 0x7f1d1d, width: 1.2 });
+    // Segmented shell stripes
+    g.moveTo(-4.2, -16).lineTo(4.2, -16).stroke({ color: 0x991b1b, width: 1 });
+    g.moveTo(-4.5, -13).lineTo(4.5, -13).stroke({ color: 0x991b1b, width: 1 });
+    // Tail fan
+    g.poly([-3.5, -8.5, 3.5, -8.5, 5.5, -5.2, 0, -6.5, -5.5, -5.2])
+      .fill(0xdc2626)
+      .stroke({ color: 0x7f1d1d, width: 1 });
+    // Claws waving outward
+    g.ellipse(-7.2, -18.5, 3.4, 2.2)
+      .fill(0xf87171)
+      .stroke({ color: 0x7f1d1d, width: 1.1 });
+    g.ellipse(7.2, -18.5, 3.4, 2.2)
+      .fill(0xf87171)
+      .stroke({ color: 0x7f1d1d, width: 1.1 });
+    // Long antennae
+    g.moveTo(-1.8, -20.2)
+      .quadraticCurveTo(-8.5, -24.5, -11.5, -22)
+      .stroke({ color: 0xfca5a5, width: 1.2, cap: 'round' });
+    g.moveTo(1.8, -20.2)
+      .quadraticCurveTo(8.5, -24.5, 11.5, -22)
+      .stroke({ color: 0xfca5a5, width: 1.2, cap: 'round' });
+    // Tiny eyes
+    g.circle(-2, -19.2, 1.1).fill(0x1c1917);
+    g.circle(2, -19.2, 1.1).fill(0x1c1917);
+  }
+
+  private drawTentacles(timeSec: number): void {
+    const g = this.tentaclesG;
+    g.clear();
+    this.tentaclesHaveContent = true;
+    const sides = [-1, 1] as const;
+    for (const side of sides) {
+      for (let i = 0; i < 3; i++) {
+        const baseX = side * 12.5;
+        const baseY = -12 - i * 6.5;
+        const wave = Math.sin(timeSec * 5.2 + i * 1.4 + side) * 6.5;
+        const midX = side * (22 + i * 2);
+        const midY = baseY - 4 + wave * 0.6;
+        const tipX = side * (30 + (i % 2) * 5);
+        const tipY = baseY + 6 + wave;
+        g.moveTo(baseX, baseY)
+          .quadraticCurveTo(midX, midY, tipX, tipY)
+          .stroke({
+            color: i % 2 === 0 ? 0x0f766e : 0x115e59,
+            width: 5.2 - i * 0.6,
+            cap: 'round',
+          });
+        // Inner highlight
+        g.moveTo(baseX + side * 2, baseY - 0.5)
+          .quadraticCurveTo(midX, midY - 0.5, tipX, tipY)
+          .stroke({
+            color: 0x2dd4bf,
+            width: 1.5,
+            cap: 'round',
+            alpha: 0.72,
+          });
+        // Little suction dots
+        g.circle(midX, midY + 1.2, 1.2).fill({ color: 0xccfbf1, alpha: 0.85 });
+      }
+    }
+  }
+
+  private drawCatForm(): void {
+    const g = this.catFormG;
+    g.clear();
+    // Tail swaying upward behind
+    g.moveTo(-12, -8)
+      .bezierCurveTo(-22, -10, -24, -22, -17, -27)
+      .stroke({ color: 0x1c1917, width: 6.4, cap: 'round' });
+    g.moveTo(-12, -8)
+      .bezierCurveTo(-22, -10, -24, -22, -17, -27)
+      .stroke({ color: this.bodyColor, width: 3.6, cap: 'round' });
+    // Chubby sitting cat body tinted with player suit color
+    g.ellipse(0, -10.5, 13.5, 11)
+      .fill(this.bodyColor)
+      .stroke({ color: 0x1c1917, width: 2 });
+    // Belly patch
+    g.ellipse(2, -9.5, 7, 6.2).fill({ color: 0xffffff, alpha: 0.78 });
+    // Cute paws
+    g.ellipse(-5.5, -1.8, 4, 2.8)
+      .fill(0xffffff)
+      .stroke({ color: 0x1c1917, width: 1.5 });
+    g.ellipse(5.5, -1.8, 4, 2.8)
+      .fill(0xffffff)
+      .stroke({ color: 0x1c1917, width: 1.5 });
+    // Cat head
+    g.ellipse(1.5, -24.5, 11.5, 9.6)
+      .fill(this.bodyColor)
+      .stroke({ color: 0x1c1917, width: 2 });
+    // Pointy ears
+    g.poly([-8.5, -29.5, -6.5, -39.5, -0.5, -32.8])
+      .fill(this.bodyColor)
+      .stroke({ color: 0x1c1917, width: 1.9, join: 'round' });
+    g.poly([-6.8, -31, -5.8, -36.5, -2.2, -32.6]).fill(0xfda4af);
+    g.poly([10.5, -29.5, 8.8, -39.5, 3, -32.8])
+      .fill(this.bodyColor)
+      .stroke({ color: 0x1c1917, width: 1.9, join: 'round' });
+    g.poly([8.8, -31, 7.8, -36.5, 4.5, -32.6]).fill(0xfda4af);
+    // Expressive eyes + blush + tiny mouth
+    g.circle(-2.5, -24.8, 2.1).fill(0x1c1917);
+    g.circle(6, -24.8, 2.1).fill(0x1c1917);
+    g.circle(-3.1, -25.4, 0.8).fill(0xffffff);
+    g.circle(5.4, -25.4, 0.8).fill(0xffffff);
+    g.ellipse(-5.5, -22, 2.3, 1.3).fill({ color: 0xfb7185, alpha: 0.65 });
+    g.ellipse(8.8, -22, 2.3, 1.3).fill({ color: 0xfb7185, alpha: 0.65 });
+    // Nose & w-mouth
+    g.circle(1.8, -22.2, 1.1).fill(0xf43f5e);
+    g.moveTo(0.2, -20.6).lineTo(1.8, -21.4).lineTo(3.4, -20.6).stroke({
+      color: 0x1c1917,
+      width: 1.2,
+      cap: 'round',
+      join: 'round',
+    });
+    // Whiskers
+    g.moveTo(-6.5, -22.6).lineTo(-13.5, -23.8).stroke({ color: 0x1c1917, width: 1 });
+    g.moveTo(-6.5, -21.1).lineTo(-13.5, -20.5).stroke({ color: 0x1c1917, width: 1 });
+    g.moveTo(10, -22.6).lineTo(16.8, -23.8).stroke({ color: 0x1c1917, width: 1 });
+    g.moveTo(10, -21.1).lineTo(16.8, -20.5).stroke({ color: 0x1c1917, width: 1 });
   }
 }

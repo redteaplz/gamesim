@@ -49,6 +49,69 @@ export const SpaceViewport: React.FC<SpaceViewportProps> = ({
   const isLeft = side === 'left';
   const stars = isLeft ? LEFT_STARS : RIGHT_STARS;
 
+  if (theme === 'newyear') {
+    return (
+      <div
+        className="relative h-8 w-20 overflow-hidden rounded-lg border-2 border-[#d49a3a] bg-gradient-to-b from-[#0b071e] via-[#26123b] to-[#5e1f3a] shadow-[inset_0_2px_8px_rgba(0,0,0,0.65),0_1px_0_rgba(253,224,71,0.28)] sm:h-11 sm:w-28 sm:rounded-xl md:w-36"
+        aria-hidden="true"
+      >
+        {/* Warm horizon glow */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-amber-500/35 to-transparent" />
+        {/* Twinkling gold stars */}
+        {stars.slice(0, 6).map((star, idx) => (
+          <motion.span
+            key={idx}
+            animate={{ opacity: [0.3, 1, 0.3], scale: [0.85, 1.25, 0.85] }}
+            transition={{
+              repeat: Infinity,
+              duration: star.d,
+              delay: star.delay,
+              ease: 'easeInOut',
+            }}
+            style={{
+              left: `${star.x}%`,
+              top: `${star.y * 0.58}%`,
+              width: `${star.s}px`,
+              height: `${star.s}px`,
+            }}
+            className="absolute rounded-full bg-amber-200"
+          />
+        ))}
+        {/* Rising mini sky lanterns */}
+        {[18, 48, 76].map((lx, idx) => (
+          <motion.span
+            key={idx}
+            animate={{ y: [36, -12], x: [0, idx % 2 === 0 ? 5 : -4], opacity: [0, 1, 0.85, 0] }}
+            transition={{
+              repeat: Infinity,
+              duration: 5.5 + idx * 0.9,
+              delay: idx * 1.4,
+              ease: 'linear',
+            }}
+            style={{ left: `${lx}%`, top: 0 }}
+            className="pointer-events-none absolute h-2 w-1.5 rounded-xs bg-amber-300 shadow-[0_0_6px_rgba(251,146,60,0.95)]"
+          />
+        ))}
+        {/* Taipei-inspired tower silhouette */}
+        <div className="pointer-events-none absolute bottom-0 left-[46%] flex flex-col items-center">
+          <span className="h-2 w-[1.5px] bg-amber-200/80" />
+          <span className="h-1.5 w-1 bg-[#140d21]" />
+          <span className="h-1.5 w-2 bg-[#140d21]" />
+          <span className="h-1.5 w-2.5 bg-[#140d21]" />
+          <span className="h-3 w-3 bg-[#140d21]" />
+        </div>
+        {/* City skyline base */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between px-1">
+          <span className="h-3 w-3 bg-[#140d21]" />
+          <span className="h-4 w-2.5 bg-[#1a102a]" />
+          <span className="h-2.5 w-4 bg-[#140d21]" />
+          <span className="h-3.5 w-3 bg-[#1a102a]" />
+          <span className="h-2 w-3 bg-[#140d21]" />
+        </div>
+      </div>
+    );
+  }
+
   if (theme === 'christmas') {
     return (
       <div

@@ -19,10 +19,21 @@ import {
   drawCentralTable,
   drawChristmasTreeProp,
   drawCoffeeProp,
+  drawGachaponProp,
   drawJukeboxProp,
   drawRoomFloor,
+  drawShrineProp,
   drawWardrobeProp,
 } from './drawProps';
+import {
+  drawGardenActionAnims,
+  drawGardenDynamic,
+  drawGardenStatic,
+  type GardenActionAnim,
+} from './drawGarden';
+import { LobbyCatEntity } from './drawCat';
+import { FollowerPetEntity } from './drawPet';
+import { sfx } from '../../platform/utils';
 import { LoungeChairEntity } from './LoungeChairEntity';
 import { ParticleSystem } from './particles';
 import type { PixiStageSnapshot, PlayerOverlayTransform } from './types';
@@ -50,12 +61,14 @@ interface PlayerAnimState {
   lastHasAnswered: boolean;
   answeredAnimElapsed: number;
   rig: CrewmateRig;
+  pet: FollowerPetEntity;
 }
 
 export interface RoomStageCallbacks {
   onFloorClick?: (xPct: number, yPct: number) => void;
   onChairClick?: (chair: ChairDef) => void;
   onPropClick?: (prop: RoomPropDef) => void;
+  onCatClick?: (catXPct: number, catYPct: number) => void;
   onPlayerClick?: (playerId: string) => void;
   onOverlayFrame?: (transforms: Map<string, PlayerOverlayTransform>) => void;
   onInitError?: (message: string) => void;
@@ -72,8 +85,11 @@ export class RoomStageEngine {
   private readonly floorG = new Graphics();
   private readonly chairsLayer = new Container();
   private readonly tableG = new Graphics();
+  private readonly gardenFxG = new Graphics();
+  private gardenAnims: GardenActionAnim[] = [];
   private readonly propsLayer = new Container();
   private readonly playersLayer = new Container();
+  private readonly cat = new LobbyCatEntity();
   private readonly kickFx = new KickFxLayer();
   private readonly particles = new ParticleSystem();
 
@@ -165,8 +181,10 @@ export class RoomStageEngine {
     app.stage.addChild(this.floorG);
     app.stage.addChild(this.chairsLayer);
     app.stage.addChild(this.tableG);
+    app.stage.addChild(this.gardenFxG);
     app.stage.addChild(this.propsLayer);
     app.stage.addChild(this.playersLayer);
+    this.playersLayer.addChild(this.cat.container);
     app.stage.addChild(this.kickFx.container);
     app.stage.addChild(this.particles.container);
 
@@ -229,6 +247,8 @@ export class RoomStageEngine {
       let st = this.playerStates.get(p.id);
       if (!st) {
         const rig = new CrewmateRig();
+        const pet = new FollowerPetEntity();
+        this.playersLayer.addChild(pet.container);
         this.playersLayer.addChild(rig.root);
         const walkAnim = new WalkAnimation();
         const sitAnim = new SitAnimation();
@@ -263,6 +283,7 @@ export class RoomStageEngine {
           lastHasAnswered: Boolean(p.hasAnswered),
           answeredAnimElapsed: 99,
           rig,
+          pet,
         };
         if (seatChair && !spawnSeated) {
           const approach = getNearestChairApproach(st.x, st.y, seatChair);
@@ -337,7 +358,7 @@ export class RoomStageEngine {
               st.sitAnim.startStandUp(st.x, st.y, hopX, hopY);
             } else {
               st.activeChairDef = null;
-              st.walkAnim.setWaypoints(st.x, st.y, p.targetX, p.targetY, true);
+              st.walkAnim.setWaypoints(st.x, st.y, p.targetX, p.targetY, !snap.openPlaza);
             }
           }
         } else if (seatChair && (chairMoved || snap.isPlayingStage)) {
@@ -365,7 +386,7 @@ export class RoomStageEngine {
             if (st.sitAnim.isActive()) {
               st.postStandTarget = { x: p.targetX, y: p.targetY };
             } else {
-              st.walkAnim.setWaypoints(st.x, st.y, p.targetX, p.targetY, true);
+              st.walkAnim.setWaypoints(st.x, st.y, p.targetX, p.targetY, !snap.openPlaza);
             }
           } else if (st.walkAnim.mode === 'idle' && !st.sitAnim.isActive()) {
             st.walkAnim.facing = p.facing;
@@ -394,7 +415,13 @@ export class RoomStageEngine {
         }
       }
 
-      const { colorChanged, hatChanged } = st.rig.syncAppearance(p.color, p.seed, p.hat, p.compact);
+      const { colorChanged, hatChanged } = st.rig.syncAppearance(
+        p.color,
+        p.seed,
+        p.hat,
+        p.compact,
+        p.outfitId ?? null
+      );
       if (colorChanged) {
         st.walkAnim.pulseAppearancePop();
         st.sitAnim.pulseAppearancePop();
@@ -447,7 +474,9 @@ export class RoomStageEngine {
     for (const [id, st] of this.playerStates) {
       if (!activeIds.has(id)) {
         this.playersLayer.removeChild(st.rig.root);
+        this.playersLayer.removeChild(st.pet.container);
         st.rig.root.destroy({ children: true });
+        st.pet.destroy();
         this.playerStates.delete(id);
         this.overlayMap.delete(id);
       }
@@ -477,6 +506,121 @@ export class RoomStageEngine {
       color: 0xfda4af,
       alpha: 0.8,
     });
+  }
+
+  public emitFireworkAt(xPct: number, yPct: number): void {
+    const px = (xPct / 100) * this.width;
+    const py = (yPct / 100) * this.height;
+    const palettes = [
+      [0xfacc15, 0xfb923c, 0xfef08a, 0xffffff],
+      [0xf43f5e, 0xfda4af, 0xfacc15, 0xf0abfc],
+      [0x38bdf8, 0xfacc15, 0x34d399, 0xffffff],
+    ];
+    const pal = palettes[Math.floor(Math.random() * palettes.length)];
+    this.particles.emitFireworkBurst(px, py, pal);
+  }
+
+  public emitGardenBurst(
+    xPct: number,
+    yPct: number,
+    kind: 'plant' | 'harvest' | 'fish' | 'box'
+  ): void {
+    const px = (xPct / 100) * this.width;
+    const py = (yPct / 100) * this.height;
+    const colors =
+      kind === 'harvest'
+        ? [0xfacc15, 0x4ade80, 0x86efac, 0xffffff]
+        : kind === 'fish'
+          ? [0x38bdf8, 0x7dd3fc, 0xe0f2fe, 0xfde047]
+          : kind === 'box'
+            ? [0xbae6fd, 0xffffff, 0x38bdf8]
+            : [0x86efac, 0x4ade80, 0x9a6b3e, 0x7dd3fc];
+    this.particles.emit({
+      kind: 'ring',
+      x: px,
+      y: py,
+      size: 6,
+      endSize: kind === 'fish' ? 42 : 30,
+      maxLife: 0.48,
+      color: colors[0],
+    });
+    for (let i = 0; i < 10; i++) {
+      const ang = (Math.PI * 2 * i) / 10 + (Math.random() - 0.5) * 0.4;
+      const spd = 28 + Math.random() * 44;
+      this.particles.emit({
+        kind: 'sparkle',
+        x: px,
+        y: py,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 20,
+        gravity: 95,
+        size: 3 + Math.random() * 2,
+        maxLife: 0.45 + Math.random() * 0.25,
+        color: colors[i % colors.length],
+      });
+    }
+  }
+
+  public triggerGardenPlotAnim(
+    plotIdx: number,
+    kind: 'plant' | 'water' | 'harvest',
+    cropId?: string | null
+  ): void {
+    const duration = kind === 'water' ? 0.92 : kind === 'harvest' ? 0.72 : 0.68;
+    this.gardenAnims.push({
+      plotIdx,
+      kind,
+      cropId: cropId ?? null,
+      elapsed: 0,
+      duration,
+    });
+  }
+
+  public triggerCatInteract(): void {
+    if (!this.ready || this.destroyed) return;
+    const res = this.cat.interact();
+    sfx.catMeow();
+    const cx = (res.xPct / 100) * this.width;
+    const cy = (res.yPct / 100) * this.height - 22;
+    for (let i = 0; i < 6; i++) {
+      this.particles.emit({
+        kind: i % 2 === 0 ? 'heart' : 'sparkle',
+        x: cx + (Math.random() - 0.5) * 24,
+        y: cy + (Math.random() - 0.5) * 10,
+        vx: (Math.random() - 0.5) * 32,
+        vy: -26 - Math.random() * 22,
+        size: 3.4 + Math.random() * 1.4,
+        endSize: 0.6,
+        maxLife: 0.72 + Math.random() * 0.25,
+        color: i % 2 === 0 ? 0xfb7185 : 0xfde047,
+        alpha: 0.95,
+      });
+    }
+  }
+
+  public emitFireworkShow(): void {
+    const spots = [
+      { x: 24, y: 30 },
+      { x: 50, y: 24 },
+      { x: 76, y: 31 },
+      { x: 35, y: 40 },
+      { x: 65, y: 38 },
+      { x: 50, y: 46 },
+    ];
+    spots.forEach((spot, idx) => {
+      window.setTimeout(() => {
+        if (!this.destroyed && this.ready) {
+          this.emitFireworkAt(
+            spot.x + (Math.random() - 0.5) * 6,
+            spot.y + (Math.random() - 0.5) * 5
+          );
+        }
+      }, idx * 240);
+    });
+  }
+
+  public emitCheersAt(xPct: number, yPct: number): void {
+    this.particles.emitCheersBurst((xPct / 100) * this.width, (yPct / 100) * this.height - 20);
   }
 
   private emitStageTransitionBurst(): void {
@@ -532,6 +676,7 @@ export class RoomStageEngine {
   private hitTest(x: number, y: number):
     | { kind: 'player'; playerId: string }
     | { kind: 'prop'; prop: RoomPropDef }
+    | { kind: 'cat' }
     | { kind: 'chair'; chair: ChairDef }
     | { kind: 'floor' } {
     const snap = this.snapshot;
@@ -540,14 +685,23 @@ export class RoomStageEngine {
     const isHost = snap.currentUserId === snap.hostId;
     const propScale = Math.min(1.06, Math.max(0.74, this.width / 820));
 
-    // 1. Check clickable props
-    for (const prop of ROOM_PROPS) {
-      const px = (prop.x / 100) * this.width;
-      const py = (prop.y / 100) * this.height;
-      const hitR = 34 * propScale;
-      if (Math.hypot(x - px, y - py) <= hitR) {
-        return { kind: 'prop', prop };
+    const isGarden = Boolean(snap.openPlaza && snap.mapId === 'garden');
+
+    // 1. Check clickable props (plaza / lobby room only)
+    if (!isGarden) {
+      for (const prop of ROOM_PROPS) {
+        const px = (prop.x / 100) * this.width;
+        const py = (prop.y / 100) * this.height;
+        const hitR = 34 * propScale;
+        if (Math.hypot(x - px, y - py) <= hitR) {
+          return { kind: 'prop', prop };
+        }
       }
+    }
+
+    // 1b. Interactive wandering lobby cat (lobby / plaza only)
+    if (!isGarden && this.cat.hitTest(x, y, this.width, this.height)) {
+      return { kind: 'cat' };
     }
 
     // 2. Host can click another player to kick (front-most zIndex first, scale-aware hitbox)
@@ -569,15 +723,17 @@ export class RoomStageEngine {
       }
     }
 
-    // 3. Check chairs (available or own chair)
-    const occupiedSet = new Set(snap.occupiedChairIds);
-    for (const chair of snap.chairs) {
-      const canClick = !occupiedSet.has(chair.id) || snap.myChairId === chair.id;
-      if (!canClick) continue;
-      const cx = (chair.x / 100) * this.width;
-      const cy = (chair.y / 100) * this.height;
-      if (Math.hypot(x - cx, y - cy) <= 24) {
-        return { kind: 'chair', chair };
+    // 3. Check chairs (available or own chair, skipped in open-plaza mode)
+    if (!snap.openPlaza) {
+      const occupiedSet = new Set(snap.occupiedChairIds);
+      for (const chair of snap.chairs) {
+        const canClick = !occupiedSet.has(chair.id) || snap.myChairId === chair.id;
+        if (!canClick) continue;
+        const cx = (chair.x / 100) * this.width;
+        const cy = (chair.y / 100) * this.height;
+        if (Math.hypot(x - cx, y - cy) <= 24) {
+          return { kind: 'chair', chair };
+        }
       }
     }
 
@@ -615,6 +771,10 @@ export class RoomStageEngine {
       case 'prop':
         this.callbacks.onPropClick?.(hit.prop);
         break;
+      case 'cat': {
+        this.callbacks.onCatClick?.(this.cat.xPct, this.cat.yPct);
+        break;
+      }
       case 'player':
         this.callbacks.onPlayerClick?.(hit.playerId);
         break;
@@ -655,6 +815,7 @@ export class RoomStageEngine {
 
     const snap = this.snapshot;
     const isXmas = snap.theme === 'christmas';
+    const isNewYear = snap.theme === 'newyear';
     const nowMs = Date.now() + snap.clockOffsetMs;
 
     // Smooth transition blends synchronized with the 500ms container height transition
@@ -671,8 +832,10 @@ export class RoomStageEngine {
         ? targetPropsBlend
         : this.propsBlend + (targetPropsBlend - this.propsBlend) * propsStep;
 
+    const isGarden = Boolean(snap.openPlaza && snap.mapId === 'garden');
+
     // 1. Static / responsive room floor + central table (morphs smoothly during stage transition)
-    const floorKey = `${w}x${h}:${Math.round(this.playingBlend * 100)}:${snap.theme}`;
+    const floorKey = `${w}x${h}:${Math.round(this.playingBlend * 100)}:${snap.theme}:${isGarden ? 'garden' : 'plaza'}`;
     if (floorKey !== this.lastFloorKey) {
       this.lastFloorKey = floorKey;
       const rw = Math.round(this.app.renderer.width / this.app.renderer.resolution);
@@ -680,15 +843,43 @@ export class RoomStageEngine {
       if (rw !== w || rh !== h) {
         this.app.renderer.resize(w, h);
       }
-      drawRoomFloor(this.floorG, w, h, this.playingBlend, snap.theme);
-      drawCentralTable(this.tableG, w, h, this.playingBlend, snap.theme);
+      if (isGarden) {
+        drawGardenStatic(this.floorG, w, h);
+        this.tableG.clear();
+      } else {
+        drawRoomFloor(this.floorG, w, h, this.playingBlend, snap.theme);
+        drawCentralTable(this.tableG, w, h, this.playingBlend, snap.theme);
+      }
     }
 
-    // 2. Sculpted lounge chairs gliding smoothly between waiting & playing rings
+    // 1b. Live 60fps animated backyard garden elements (swimming fish, swaying crops, ripples, fireflies)
+    this.gardenFxG.visible = isGarden;
+    // 1c. Interactive wandering lobby cat (visible in lobby room & New Year plaza)
+    this.cat.container.visible = !isGarden;
+    if (!isGarden) {
+      this.cat.update(dtSec, w, h, this.timeSec, Boolean(snap.openPlaza));
+      this.cat.container.zIndex = Math.round(this.cat.yPct * 10);
+    }
+    if (isGarden) {
+      drawGardenDynamic(this.gardenFxG, w, h, this.timeSec, snap.gardenState);
+      if (this.gardenAnims.length > 0) {
+        for (const a of this.gardenAnims) a.elapsed += dtSec;
+        this.gardenAnims = this.gardenAnims.filter((a) => a.elapsed < a.duration);
+        drawGardenActionAnims(this.gardenFxG, w, h, this.gardenAnims);
+      }
+    } else {
+      if (this.gardenAnims.length > 0) this.gardenAnims = [];
+      if (this.gardenFxG.bounds.width > 0) this.gardenFxG.clear();
+    }
+
+    // 2. Sculpted lounge chairs (hidden during New Year open-plaza gathering & garden map)
+    this.chairsLayer.visible = !snap.openPlaza && !isGarden;
     const activeChairIds = new Set<number>();
     const occupiedSet = new Set(snap.occupiedChairIds);
     const targetChairScale =
-      Math.min(1.05, Math.max(0.76, w / 860)) * (1 - 0.08 * this.playingBlend);
+      Math.min(1.05, Math.max(0.76, w / 860)) *
+      (snap.chairs.length > 16 ? 0.86 : 1) *
+      (1 - 0.08 * this.playingBlend);
     const chairLerp = 1 - Math.exp(-dtSec * 9.5);
     for (const chair of snap.chairs) {
       activeChairIds.add(chair.id);
@@ -730,8 +921,8 @@ export class RoomStageEngine {
       }
     }
 
-    // 3. Corner props (smoothly fade, shrink & tuck outward when entering the game stage)
-    this.propsLayer.visible = this.propsBlend > 0.01;
+    // 3. Corner props (smoothly fade, shrink & tuck outward when entering the game stage; hidden in garden map)
+    this.propsLayer.visible = !isGarden && this.propsBlend > 0.01;
     if (this.propsLayer.visible) {
       this.propsLayer.alpha = this.propsBlend;
       const propSet = new Set(snap.activePropIds);
@@ -774,7 +965,10 @@ export class RoomStageEngine {
             }
           }
         } else if (prop.id === 'coffee') {
-          if (isActive) {
+          if (isNewYear) {
+            this.propStaticKey.delete(prop.id);
+            drawGachaponProp(g, isActive, this.timeSec, s);
+          } else if (isActive) {
             this.propStaticKey.delete(prop.id);
             drawCoffeeProp(g, true, this.timeSec, s);
           } else {
@@ -785,7 +979,10 @@ export class RoomStageEngine {
             }
           }
         } else if (prop.id === 'jukebox') {
-          if (isActive) {
+          if (isNewYear) {
+            this.propStaticKey.delete(prop.id);
+            drawShrineProp(g, isActive, this.timeSec, s);
+          } else if (isActive) {
             this.propStaticKey.delete(prop.id);
             if (isXmas) {
               drawChristmasTreeProp(g, true, this.timeSec, s);
@@ -812,10 +1009,10 @@ export class RoomStageEngine {
         if (this.ambientSpawnTimer >= 0.24) {
           this.ambientSpawnTimer = 0;
           const coffeeProp = ROOM_PROPS.find((p) => p.id === 'coffee');
-          if (coffeeProp && propSet.has('coffee')) {
+          if (coffeeProp && propSet.has('coffee') && !isNewYear) {
             this.particles.emit({
               kind: 'steam',
-              x: (coffeeProp.x / 100) * w - 12 * basePropScale + (Math.random() - 0.5) * 6,
+              x: (coffeeProp.x / 100) * w - 10 * basePropScale + (Math.random() - 0.5) * 6,
               y: (coffeeProp.y / 100) * h - 14 * basePropScale,
               vx: (Math.random() - 0.5) * 8,
               vy: -22 - Math.random() * 14,
@@ -829,7 +1026,7 @@ export class RoomStageEngine {
             });
           }
           const jukeProp = ROOM_PROPS.find((p) => p.id === 'jukebox');
-          if (jukeProp && propSet.has('jukebox') && !isXmas) {
+          if (jukeProp && propSet.has('jukebox') && !isXmas && !isNewYear) {
             this.particles.emit({
               kind: 'note',
               x: (jukeProp.x / 100) * w + (Math.random() - 0.5) * 18,
@@ -849,7 +1046,7 @@ export class RoomStageEngine {
       }
     }
 
-    // 4. Subtle indoor Christmas snow particles
+    // 4. Subtle indoor Christmas snow particles / New Year rising warm lantern embers
     if (isXmas) {
       this.snowSpawnTimer += dtSec;
       if (this.snowSpawnTimer >= 0.16) {
@@ -867,6 +1064,25 @@ export class RoomStageEngine {
           alpha: 0.72,
           swayAmp: 8 + Math.random() * 10,
           swayFreq: 1.4 + Math.random() * 1.2,
+        });
+      }
+    } else if (isNewYear) {
+      this.snowSpawnTimer += dtSec;
+      if (this.snowSpawnTimer >= 0.28) {
+        this.snowSpawnTimer = 0;
+        this.particles.emit({
+          kind: Math.random() > 0.45 ? 'sparkle' : 'dust',
+          x: Math.random() * w,
+          y: h * 0.92,
+          vx: (Math.random() - 0.5) * 12,
+          vy: -22 - Math.random() * 20,
+          size: 2.2 + Math.random() * 2.2,
+          endSize: 0.4,
+          maxLife: 3.4 + Math.random() * 2,
+          color: Math.random() > 0.35 ? 0xfbbf24 : 0xfb7185,
+          alpha: 0.65,
+          swayAmp: 10 + Math.random() * 12,
+          swayFreq: 1.2 + Math.random() * 0.9,
         });
       }
     }
@@ -1017,7 +1233,11 @@ export class RoomStageEngine {
         st.effectTimer = 0;
         const px = (st.x / 100) * w;
         const py = (st.y / 100) * h;
-        if (p.isGlowing || p.activeGiftEffect === 'gift_star') {
+        if (
+          p.isGlowing ||
+          p.activeGiftEffect === 'gift_star' ||
+          p.activeGiftEffect === 'fortune_daji'
+        ) {
           this.particles.emit({
             kind: 'sparkle',
             x: px + (Math.random() - 0.5) * 34 * giantScale,
@@ -1026,8 +1246,37 @@ export class RoomStageEngine {
             size: 3 + Math.random() * 2,
             endSize: 0.4,
             maxLife: 0.65,
-            color: p.activeGiftEffect === 'gift_star' ? 0xfef08a : 0xfacc15,
+            color:
+              p.activeGiftEffect === 'gift_star' ||
+              p.activeGiftEffect === 'fortune_daji'
+                ? 0xfef08a
+                : 0xfacc15,
             alpha: 0.95,
+          });
+        } else if (p.activeGiftEffect === 'fortune_lucky') {
+          this.particles.emit({
+            kind: 'sparkle',
+            x: px + (Math.random() - 0.5) * 34,
+            y: py - 14 - Math.random() * 26,
+            vy: -20 - Math.random() * 12,
+            size: 3 + Math.random() * 2,
+            endSize: 0.4,
+            maxLife: 0.68,
+            color: Math.random() > 0.5 ? 0xc084fc : 0xfde047,
+            alpha: 0.95,
+          });
+        } else if (p.activeGiftEffect === 'fortune_chill') {
+          this.particles.emit({
+            kind: 'steam',
+            x: px + (Math.random() - 0.5) * 26,
+            y: py - 24,
+            vy: -22 - Math.random() * 12,
+            size: 3.2,
+            endSize: 6.2,
+            maxLife: 0.78,
+            color: 0xfdba74,
+            alpha: 0.7,
+            swayAmp: 5,
           });
         } else if (p.activeGiftEffect === 'gift_snow') {
           this.particles.emit({
@@ -1042,7 +1291,10 @@ export class RoomStageEngine {
             alpha: 0.9,
             swayAmp: 6,
           });
-        } else if (p.activeGiftEffect === 'gift_candy') {
+        } else if (
+          p.activeGiftEffect === 'gift_candy' ||
+          p.activeGiftEffect === 'fortune_love'
+        ) {
           this.particles.emit({
             kind: 'heart',
             x: px + (Math.random() - 0.5) * 32,
@@ -1054,7 +1306,11 @@ export class RoomStageEngine {
             color: Math.random() > 0.5 ? 0xf43f5e : 0xfda4af,
             alpha: 0.95,
           });
-        } else if (p.activeGiftEffect === 'gift_coal') {
+        } else if (
+          p.activeGiftEffect === 'gift_coal' ||
+          p.activeGiftEffect === 'fortune_bad' ||
+          p.activeGiftEffect === 'fortune_great_bad'
+        ) {
           this.particles.emit({
             kind: 'soot',
             x: px + (Math.random() - 0.5) * 20,
@@ -1064,7 +1320,7 @@ export class RoomStageEngine {
             size: 4 + Math.random() * 2.5,
             endSize: 8.5,
             maxLife: 0.85,
-            color: 0x44403c,
+            color: p.activeGiftEffect === 'fortune_great_bad' ? 0x7f1d1d : 0x44403c,
             alpha: 0.65,
           });
         } else if (p.drinking) {
@@ -1161,10 +1417,32 @@ export class RoomStageEngine {
         animRotation,
         animScale,
         isWrongDimmed,
+        hasLobsterOnChest: Boolean(p.soupEffects?.includes('chest_lobster')),
+        hasTentacles: Boolean(p.soupEffects?.includes('tentacles')),
+        isWobbling: Boolean(p.soupEffects?.includes('wobble')),
+        isBouncing: Boolean(p.soupEffects?.includes('bounce')),
+        isCatForm: Boolean(p.isCatForm || p.soupEffects?.includes('cat_form')),
       });
+
+      st.pet.update(
+        dtSec,
+        px,
+        py,
+        st.walkAnim.facing,
+        p.petKind ?? null,
+        charScaleBase,
+        this.timeSec
+      );
 
       const bodyS = (p.compact ? 0.8 : 1) * charScaleBase * giantScale;
       const hatBump = p.hat && p.hat !== 'none' ? 16 : 3;
+      const seedNum = (p.id.charCodeAt(0) || 0) * 0.37;
+      const walkBobPx = isWalkingNow
+        ? -Math.abs(Math.sin(this.timeSec * 13.5 + seedNum)) * 6.5
+        : Math.sin(this.timeSec * 2.8 + seedNum) * 1.6;
+      const walkTiltDeg = isWalkingNow
+        ? Math.sin(this.timeSec * 13.5 + seedNum) * 11
+        : Math.sin(this.timeSec * 2.2 + seedNum) * 3;
       this.overlayMap.set(p.id, {
         xPx: px + animOffsetX * charScaleBase,
         yPx: py + (dropOffsetY - pose.jumpHeight + animOffsetY) * charScaleBase,
@@ -1174,6 +1452,10 @@ export class RoomStageEngine {
         scale: giantScale,
         visible: true,
         isDead: p.isDead,
+        facing: st.walkAnim.facing,
+        isMoving: isWalkingNow,
+        walkBobPx,
+        walkTiltDeg,
       });
     }
 
@@ -1205,6 +1487,7 @@ export class RoomStageEngine {
       canvas.removeEventListener('pointermove', this.handlePointerMove);
       canvas.removeEventListener('pointerleave', this.handlePointerLeave);
       this.app.ticker.remove(this.tick);
+      this.cat.destroy();
       this.kickFx.destroy();
       this.particles.destroy();
       this.app.destroy(true, { children: true });
@@ -1214,6 +1497,8 @@ export class RoomStageEngine {
       this.floorG.destroy({ children: true });
       this.chairsLayer.destroy({ children: true });
       this.tableG.destroy({ children: true });
+      this.gardenFxG.destroy({ children: true });
+      this.cat.destroy();
       this.propsLayer.destroy({ children: true });
       this.playersLayer.destroy({ children: true });
       this.kickFx.destroy();

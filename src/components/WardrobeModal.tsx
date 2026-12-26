@@ -11,14 +11,18 @@ import {
 } from '../platform/utils';
 import { CrewmateBody } from './CrewmateAvatar';
 import { HatThumbnail } from './HatGraphic';
+import { getNyOutfitById, NY_RARE_OUTFITS } from './NewYearDecor';
 
 interface WardrobeModalProps {
   open: boolean;
   me: PlayerState | undefined;
   players: PlayerState[];
+  maxPlayers?: number;
   currentUserId: string;
+  showRareOutfits?: boolean;
   onSelectColor: (colorId: string) => void;
   onSelectHat: (hatId: string | null) => void;
+  onSelectOutfit?: (outfitId: string | null) => void;
   onClose: () => void;
 }
 
@@ -26,14 +30,18 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
   open,
   me,
   players,
+  maxPlayers = 8,
   currentUserId,
+  showRareOutfits = false,
   onSelectColor,
   onSelectHat,
+  onSelectOutfit,
   onClose,
 }) => {
-  // Optimistic preview state so selecting colors/hats updates the mirror immediately
+  // Optimistic preview state so selecting colors/hats/outfits updates the mirror immediately
   const [previewColor, setPreviewColor] = useState<string | undefined>(me?.color);
   const [previewHat, setPreviewHat] = useState<string | null>(me?.hat ?? null);
+  const [previewOutfit, setPreviewOutfit] = useState<string | null>(me?.nyOutfit ?? null);
 
   useEffect(() => {
     setPreviewColor(me?.color);
@@ -43,18 +51,36 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
     setPreviewHat(me?.hat ?? null);
   }, [me?.hat, open]);
 
+  useEffect(() => {
+    setPreviewOutfit(me?.nyOutfit ?? null);
+  }, [me?.nyOutfit, open]);
+
   const myColor = previewColor ?? me?.color;
   const myHat = previewHat;
+  const myOutfit = previewOutfit;
+  const ownedOutfits = me?.nyOutfits ?? [];
   const currentSuit = getSuitColor(myColor, currentUserId);
   const currentHatOpt = getHatOption(myHat);
+  const currentOutfitOpt = getNyOutfitById(myOutfit);
+  const renderRareOutfits =
+    Boolean(onSelectOutfit) && (showRareOutfits || ownedOutfits.length > 0);
 
-  // Map colors and hats currently worn by OTHER players (cannot be duplicated!)
+  // Allow duplicates in large rooms (>16 max players) or when all options are exhausted
+  const allowDuplicateColors =
+    maxPlayers > SUIT_COLOR_OPTIONS.length ||
+    players.length > SUIT_COLOR_OPTIONS.length;
+  const allowDuplicateHats =
+    maxPlayers > HAT_OPTIONS.length || players.length > HAT_OPTIONS.length;
+
+  // Map colors and hats currently worn by OTHER players
   const takenColorOwners = new Map<string, PlayerState>();
   const takenHatOwners = new Map<string, PlayerState>();
   for (const p of players) {
     if (p.id === currentUserId) continue;
-    if (p.color) takenColorOwners.set(p.color, p);
-    if (p.hat && p.hat !== 'none') takenHatOwners.set(p.hat, p);
+    if (p.color && !allowDuplicateColors) takenColorOwners.set(p.color, p);
+    if (p.hat && p.hat !== 'none' && !allowDuplicateHats) {
+      takenHatOwners.set(p.hat, p);
+    }
   }
 
   return (
@@ -82,7 +108,9 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                   <span>🚪</span> 角色衣櫥
                 </h2>
                 <p className="text-[11px] font-semibold text-stone-500">
-                  每次限 1 位玩家使用・顏色與頭飾全房不可重複
+                  {allowDuplicateColors
+                    ? '每次限 1 位玩家使用・多人派對開放自由重複配色'
+                    : '每次限 1 位玩家使用・顏色與頭飾全房不可重複'}
                 </p>
               </div>
               <button
@@ -143,6 +171,12 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                       )}
                       <span>{currentHatOpt ? currentHatOpt.name : '無頭飾'}</span>
                     </span>
+                    {currentOutfitOpt && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-extrabold text-rose-800 shadow-2xs sm:px-3 sm:text-xs">
+                        <span>{currentOutfitOpt.emoji}</span>
+                        <span>{currentOutfitOpt.name}</span>
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -299,6 +333,101 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                   })}
                 </div>
               </div>
+
+              {/* Section 3: Rare Outfits (unlocked via New Year Gachapon) */}
+              {renderRareOutfits && (
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <h3 className="flex items-center gap-1.5 text-xs font-black text-stone-900 sm:text-sm">
+                      <span className="text-sm leading-none">👘</span> 稀有衣服
+                    </h3>
+                    <span className="text-[11px] font-bold text-stone-400">
+                      已解鎖 {ownedOutfits.length}/{NY_RARE_OUTFITS.length}・轉蛋機獲得
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        setPreviewOutfit(null);
+                        onSelectOutfit?.(null);
+                      }}
+                      className={`flex w-full cursor-pointer items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left transition ${
+                        !myOutfit
+                          ? 'border-amber-400 bg-amber-50 ring-1 ring-amber-300'
+                          : 'border-stone-200 bg-white hover:bg-stone-50'
+                      }`}
+                    >
+                      <div>
+                        <div className="text-xs font-black text-stone-800">
+                          預設服裝
+                        </div>
+                        <div className="text-[10px] font-semibold text-stone-500">
+                          卸下稀有衣服，恢復原本太空裝顏色
+                        </div>
+                      </div>
+                      {!myOutfit && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white">
+                          <Check className="h-3 w-3" /> 穿戴中
+                        </span>
+                      )}
+                    </button>
+
+                    {NY_RARE_OUTFITS.map((outfit) => {
+                      const owned = ownedOutfits.includes(outfit.id);
+                      const equipped = myOutfit === outfit.id;
+                      return (
+                        <button
+                          key={outfit.id}
+                          type="button"
+                          disabled={!owned}
+                          onClick={() => {
+                            if (!owned) return;
+                            sfx.powerup();
+                            const nextId = equipped ? null : outfit.id;
+                            setPreviewOutfit(nextId);
+                            onSelectOutfit?.(nextId);
+                          }}
+                          className={`flex w-full items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition ${
+                            equipped
+                              ? 'cursor-pointer border-rose-400 bg-rose-50 ring-1 ring-rose-300'
+                              : owned
+                                ? 'cursor-pointer border-stone-200 bg-white hover:border-amber-300 hover:bg-amber-50/40'
+                                : 'cursor-not-allowed border-stone-100 bg-stone-50 opacity-70'
+                          }`}
+                        >
+                          <div
+                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-xl shadow-xs ${outfit.swatchClass}`}
+                          >
+                            {outfit.emoji}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 text-xs font-black text-stone-900">
+                              <span>{outfit.name}</span>
+                              {!owned && <Lock className="h-3 w-3 text-stone-400" />}
+                            </div>
+                            <div className="truncate text-[10px] font-semibold text-stone-500">
+                              {owned ? outfit.desc : `${outfit.desc}・轉蛋機獲得`}
+                            </div>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
+                              equipped
+                                ? 'bg-rose-500 text-white'
+                                : owned
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-stone-200 text-stone-500'
+                            }`}
+                          >
+                            {equipped ? '穿戴中' : owned ? '換上' : '未解鎖'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Footer */}

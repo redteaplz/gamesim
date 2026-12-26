@@ -346,5 +346,62 @@ export function drawHat(g: Graphics, hatId: string | null | undefined): void {
         .fill(0xfacc15)
         .stroke({ color: 0x92400e, width: 0.7 });
       break;
+
+    // ========== 4 New Year Hats ==========
+    case 'glasses_2027':
+      // Sparkling gold 2027 party glasses sitting cleanly atop head
+      g.roundRect(-14, -10.5, 11, 8.5, 3)
+        .fill(0x1e1b4b)
+        .stroke({ color: 0xfacc15, width: 2 });
+      g.roundRect(3, -10.5, 11, 8.5, 3)
+        .fill(0x1e1b4b)
+        .stroke({ color: 0xfacc15, width: 2 });
+      g.rect(-3, -7.2, 6, 2.2).fill(0xfacc15);
+      // Glint bars inside lenses
+      g.moveTo(-11, -4).lineTo(-7, -8.5).stroke({ color: 0xfef08a, width: 1.4, cap: 'round' });
+      g.moveTo(6, -4).lineTo(10, -8.5).stroke({ color: 0xfef08a, width: 1.4, cap: 'round' });
+      // Star burst badge
+      g.circle(0, -13, 2.3).fill(0xf43f5e).stroke({ color: 0xfef08a, width: 1 });
+      break;
+
+    case 'ingot_hat':
+      // Golden Yuanbao ingot hat
+      g.moveTo(-14, -4)
+        .bezierCurveTo(-13, 1.5, 13, 1.5, 14, -4)
+        .bezierCurveTo(11, -8, 6, -5, 5, -9)
+        .bezierCurveTo(3, -13, -3, -13, -5, -9)
+        .bezierCurveTo(-6, -5, -11, -8, -14, -4)
+        .closePath()
+        .fill(0xfacc15)
+        .stroke({ color: 0xb45309, width: 1.5, join: 'round' });
+      g.ellipse(0, -8.2, 4.6, 2.4).fill(0xfef08a).stroke({ color: 0xd97706, width: 0.9 });
+      g.circle(0, -2.5, 1.8).fill(0xdc2626);
+      break;
+
+    case 'gold_tiara':
+      // Starry New Year headband tiara
+      g.moveTo(-11, 0)
+        .bezierCurveTo(-9, -6, 9, -6, 11, 0)
+        .stroke({ color: 0xfacc15, width: 2.3, cap: 'round' });
+      g.moveTo(-6, -4).lineTo(-8, -12).stroke({ color: 0xfde047, width: 1.5 });
+      g.moveTo(0, -5).lineTo(0, -15).stroke({ color: 0xfde047, width: 1.6 });
+      g.moveTo(6, -4).lineTo(8, -12).stroke({ color: 0xfde047, width: 1.5 });
+      g.circle(-8, -12.5, 2.4).fill(0xf43f5e).stroke({ color: 0xfef08a, width: 0.9 });
+      g.circle(0, -15.5, 3).fill(0xfacc15).stroke({ color: 0xffffff, width: 1 });
+      g.circle(8, -12.5, 2.4).fill(0x38bdf8).stroke({ color: 0xfef08a, width: 0.9 });
+      break;
+
+    case 'lantern_band':
+      // Festive red lantern boppers headband
+      g.moveTo(-10, 0)
+        .bezierCurveTo(-8, -5.5, 8, -5.5, 10, 0)
+        .stroke({ color: 0x991b1b, width: 2.4, cap: 'round' });
+      g.moveTo(-5.5, -3.5).lineTo(-8.5, -10).stroke({ color: 0xfacc15, width: 1.5 });
+      g.moveTo(5.5, -3.5).lineTo(8.5, -10).stroke({ color: 0xfacc15, width: 1.5 });
+      g.ellipse(-8.5, -12, 3.8, 4.4).fill(0xef4444).stroke({ color: 0xfacc15, width: 1.1 });
+      g.ellipse(8.5, -12, 3.8, 4.4).fill(0xef4444).stroke({ color: 0xfacc15, width: 1.1 });
+      g.rect(-10.3, -16.8, 3.6, 1.4).fill(0xfacc15);
+      g.rect(6.7, -16.8, 3.6, 1.4).fill(0xfacc15);
+      break;
   }
 }

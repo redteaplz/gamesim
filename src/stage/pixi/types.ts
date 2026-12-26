@@ -1,9 +1,12 @@
 import type { AppThemeId } from '../../platform/theme';
 import type {
+  FortuneEffect,
   GiftEffect,
   KickEvent,
+  LobbyRoomMapId,
   PlayerPoseEffect,
   RoomPropId,
+  SoupEffectId,
 } from '../../platform/types';
 import type { ChairDef } from '../../platform/roomGeometry';
 
@@ -14,6 +17,7 @@ export interface PixiPlayerSnapshot {
   name: string;
   color?: string;
   hat?: string | null;
+  outfitId?: string | null;
   seed: string;
   online: boolean;
   isHost: boolean;
@@ -41,7 +45,7 @@ export interface PixiPlayerSnapshot {
   effectType: PlayerPoseEffect | null;
   effectStartAt?: number;
   effectUntil?: number;
-  activeGiftEffect: GiftEffect | null;
+  activeGiftEffect: GiftEffect | FortuneEffect | null;
   activeProp: RoomPropId | null;
   isOffline: boolean;
   seatId: number | null;
@@ -51,6 +55,12 @@ export interface PixiPlayerSnapshot {
   revealOutcome?: 'correct' | 'wrong' | 'penalty' | 'timeout' | null;
   /** Whether player has submitted an answer in the current question phase */
   hasAnswered?: boolean;
+  /** Active stacked dream hotpot soup effects */
+  soupEffects?: SoupEffectId[];
+  /** Whether player is transformed into a cat from King Crab soup */
+  isCatForm?: boolean;
+  /** Animated follower pet driven by active fortune buff/debuff */
+  petKind?: 'luck' | 'devil' | null;
 }
 
 export interface PixiKickSnapshot {
@@ -58,8 +68,23 @@ export interface PixiKickSnapshot {
   startedAt: number;
 }
 
+export interface GardenPlotVisual {
+  status: 'empty' | 'growing' | 'ready';
+  progress: number; // 0..1
+  cropId?: string | null;
+}
+
+export interface GardenVisualState {
+  plots: GardenPlotVisual[];
+  fishState: 'idle' | 'waiting' | 'bite';
+  boxCooldownPct: number; // 0 = ready, >0..1 cooling down
+}
+
 export interface PixiStageSnapshot {
   theme: AppThemeId;
+  openPlaza?: boolean;
+  mapId?: LobbyRoomMapId;
+  gardenState?: GardenVisualState;
   stageMode: StageMode;
   isWaiting: boolean;
   isPlayingStage: boolean;
@@ -89,4 +114,8 @@ export interface PlayerOverlayTransform {
   scale: number;
   visible: boolean;
   isDead: boolean;
+  facing?: 'left' | 'right';
+  isMoving?: boolean;
+  walkBobPx?: number;
+  walkTiltDeg?: number;
 }

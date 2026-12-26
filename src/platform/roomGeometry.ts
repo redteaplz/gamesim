@@ -60,8 +60,10 @@ export const ROOM_PROPS: RoomPropDef[] = [
   },
 ];
 
+export const MAX_ROOM_PLAYERS = 30;
+
 export function generateChairs(count: number, compact = false): ChairDef[] {
-  const clamped = Math.min(16, Math.max(2, Math.round(count || 8)));
+  const clamped = Math.min(MAX_ROOM_PLAYERS, Math.max(2, Math.round(count || 8)));
   const cx = 50;
   const cy = compact ? 54 : 55;
   const rx = compact ? 31 : 27.5;
@@ -75,12 +77,41 @@ export function generateChairs(count: number, compact = false): ChairDef[] {
   }
 
   const chairs: ChairDef[] = [];
-  for (let i = 0; i < clamped; i++) {
-    const theta = -Math.PI / 2 + (2 * Math.PI * i) / clamped;
+  if (clamped <= 16) {
+    for (let i = 0; i < clamped; i++) {
+      const theta = -Math.PI / 2 + (2 * Math.PI * i) / clamped;
+      chairs.push({
+        id: i,
+        x: Math.round((cx + Math.cos(theta) * rx) * 10) / 10,
+        y: Math.round((cy + Math.sin(theta) * ry) * 10) / 10,
+      });
+    }
+    return chairs;
+  }
+
+  // 17–30 players: staggered double-ring ellipse so seats stay cleanly separated
+  const innerCount = Math.min(14, Math.floor(clamped / 2));
+  const outerCount = clamped - innerCount;
+  const innerRx = compact ? 28.5 : 25.5;
+  const innerRy = compact ? 26.0 : 22.5;
+  const outerRx = compact ? 37.5 : 35.0;
+  const outerRy = compact ? 33.5 : 30.8;
+
+  for (let i = 0; i < innerCount; i++) {
+    const theta = -Math.PI / 2 + (2 * Math.PI * i) / innerCount;
     chairs.push({
       id: i,
-      x: Math.round((cx + Math.cos(theta) * rx) * 10) / 10,
-      y: Math.round((cy + Math.sin(theta) * ry) * 10) / 10,
+      x: Math.round((cx + Math.cos(theta) * innerRx) * 10) / 10,
+      y: Math.round((cy + Math.sin(theta) * innerRy) * 10) / 10,
+    });
+  }
+  for (let j = 0; j < outerCount; j++) {
+    const theta =
+      -Math.PI / 2 + Math.PI / outerCount + (2 * Math.PI * j) / outerCount;
+    chairs.push({
+      id: innerCount + j,
+      x: Math.max(8, Math.min(92, Math.round((cx + Math.cos(theta) * outerRx) * 10) / 10)),
+      y: Math.max(24, Math.min(89, Math.round((cy + Math.sin(theta) * outerRy) * 10) / 10)),
     });
   }
   return chairs;
@@ -98,11 +129,12 @@ export function isInsideCornerProp(x: number, y: number): boolean {
 
 export function pushOutsideObstacles(
   x: number,
-  y: number
+  y: number,
+  openPlaza = false
 ): { x: number; y: number } {
   let nx = Math.min(91, Math.max(9, x));
   let ny = Math.min(87, Math.max(24, y));
-  if (isInsideTable(nx, ny)) {
+  if (!openPlaza && isInsideTable(nx, ny)) {
     const angle = Math.atan2((ny - 55) / 21.5, (nx - 50) / 25.5);
     nx = Math.min(91, Math.max(9, 50 + Math.cos(angle) * 29));
     ny = Math.min(87, Math.max(24, 55 + Math.sin(angle) * 24.5));
@@ -113,21 +145,21 @@ export function pushOutsideObstacles(
   };
 }
 
-export function randomFloorSpot(): { x: number; y: number } {
+export function randomFloorSpot(openPlaza = false): { x: number; y: number } {
   for (let i = 0; i < 40; i++) {
-    const x = 18 + Math.random() * 64;
-    const y = 46 + Math.random() * 36;
+    const x = openPlaza ? 16 + Math.random() * 68 : 18 + Math.random() * 64;
+    const y = openPlaza ? 28 + Math.random() * 54 : 46 + Math.random() * 36;
     const nearCornerProp = ROOM_PROPS.some(
       (p) => Math.hypot(x - p.x, y - p.y) < 14
     );
-    if (!isInsideTable(x, y) && !nearCornerProp) {
+    if ((openPlaza || !isInsideTable(x, y)) && !nearCornerProp) {
       return {
         x: Math.round(x * 10) / 10,
         y: Math.round(y * 10) / 10,
       };
     }
   }
-  return { x: 24, y: 78 };
+  return openPlaza ? { x: 50, y: 60 } : { x: 24, y: 78 };
 }
 
 export function distance2D(
@@ -181,8 +213,12 @@ export function buildWalkWaypoints(
   fromX: number,
   fromY: number,
   toX: number,
-  toY: number
+  toY: number,
+  openPlaza = false
 ): Array<{ x: number; y: number }> {
+  if (openPlaza) {
+    return [{ x: toX, y: toY }];
+  }
   const steps = 12;
   let crossesTable = false;
   for (let i = 1; i < steps; i++) {
@@ -268,7 +304,10 @@ export function resolveSeatAssignments(
   players: PlayerState[],
   maxPlayers: number
 ): Map<string, number> {
-  const seatCount = Math.min(16, Math.max(2, Math.round(maxPlayers || 8)));
+  const seatCount = Math.min(
+    MAX_ROOM_PLAYERS,
+    Math.max(2, Math.round(maxPlayers || 8))
+  );
   const sorted = [...players].sort((a, b) => {
     if (a.joinedAt !== b.joinedAt) return a.joinedAt - b.joinedAt;
     return a.id.localeCompare(b.id);

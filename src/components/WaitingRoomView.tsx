@@ -70,16 +70,26 @@ import type {
 } from '../platform/types';
 import {
   generateId,
+  HAT_OPTIONS,
   pickRandomUnusedColor,
   sfx,
+  SUIT_COLOR_OPTIONS,
 } from '../platform/utils';
 import { CrewmateBody } from './CrewmateAvatar';
 import { LobbyRoomStage } from './LobbyRoomStage';
+import {
+  FORTUNE_COOLDOWN_MS,
+  NEWYEAR_HOTPOT_INGREDIENTS,
+  pickRandomBlessing,
+  pickRandomFortune,
+} from './NewYearDecor';
 import type {
   WaitingStageHandlers,
   WaitingStageState,
 } from './RoomStageShell';
 import { WardrobeModal } from './WardrobeModal';
+import { WishWallModal, type WishLanternItem } from './WishWallModal';
+import type { AppThemeId } from '../platform/theme';
 
 interface WaitingRoomViewProps {
   room: RoomData;
@@ -99,6 +109,7 @@ interface WaitingRoomViewProps {
   secretBankEnabled?: boolean;
   onSecretBankEnabledChange?: (enabled: boolean) => void;
   onHostQuestionOrderChange?: (ids: string[]) => void;
+  theme?: AppThemeId;
 }
 
 const BOT_NAMES = [
@@ -151,6 +162,18 @@ const QUICK_CHAT_CATEGORIES: Array<{
       '🍼 還差得遠呢',
     ],
   },
+  {
+    id: 'newyear',
+    label: '跨年祝福',
+    messages: [
+      '🎆 2027 新年快樂！',
+      '🥂 乾杯！辛苦一年啦',
+      '💰 新年暴富發大財',
+      '💖 祝大家桃花爆棚',
+      '🍲 圍爐吃鍋最幸福',
+      '✨ 歐氣滿滿抽大吉！',
+    ],
+  },
 ];
 
 function buildInviteUrl(code: string): string {
@@ -177,7 +200,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   secretBankEnabled = false,
   onSecretBankEnabledChange,
   onHostQuestionOrderChange,
+  theme = 'default',
 }) => {
+  const isNewYear = theme === 'newyear';
   const isHost = room.meta.hostId === currentUserId;
   const isMusicQuiz = room.meta.gameId === 'music-quiz';
   const gameMeta = getGameMeta(room.meta.gameId);
@@ -691,12 +716,22 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   const handleMovePose = (pose: PlayerLobbyPose) => {
+    const mergedPose: PlayerLobbyPose = {
+      ...pose,
+      r: pose.r !== undefined ? pose.r : (me?.pos?.r ?? null),
+      carry: pose.carry !== undefined ? pose.carry : (me?.pos?.carry ?? null),
+      hp: pose.hp !== undefined ? pose.hp : (me?.pos?.hp ?? null),
+    };
     const shouldUnready =
-      !isHost && myReady && pose.c === null && pose.pr !== 'arcade';
+      !isNewYear &&
+      !isHost &&
+      myReady &&
+      mergedPose.c === null &&
+      mergedPose.pr !== 'arcade';
     void adapter.updatePlayer(
       room.meta.code,
       currentUserId,
-      shouldUnready ? { ready: false, pos: pose } : { pos: pose }
+      shouldUnready ? { ready: false, pos: mergedPose } : { pos: mergedPose }
     );
   };
 
@@ -1027,12 +1062,17 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   const handleSelectColor = async (colorId: string) => {
-    const taken = players.some(
-      (p) => p.id !== currentUserId && p.color === colorId
-    );
-    if (taken) {
-      showWardrobeNotice('此顏色已被其他玩家選擇了！');
-      return;
+    const allowDuplicateColors =
+      maxPlayers > SUIT_COLOR_OPTIONS.length ||
+      players.length > SUIT_COLOR_OPTIONS.length;
+    if (!allowDuplicateColors) {
+      const taken = players.some(
+        (p) => p.id !== currentUserId && p.color === colorId
+      );
+      if (taken) {
+        showWardrobeNotice('此顏色已被其他玩家選擇了！');
+        return;
+      }
     }
     await adapter.updatePlayer(room.meta.code, currentUserId, {
       color: colorId,
@@ -1040,7 +1080,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   const handleSelectHat = async (hatId: string | null) => {
-    if (hatId) {
+    const allowDuplicateHats =
+      maxPlayers > HAT_OPTIONS.length || players.length > HAT_OPTIONS.length;
+    if (hatId && !allowDuplicateHats) {
       const taken = players.some(
         (p) => p.id !== currentUserId && p.hat === hatId
       );
@@ -1209,7 +1251,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       `模擬玩家 ${players.length + 1}`;
     const color = pickRandomUnusedColor(players.map((p) => p.color || ''));
     const botId = generateId('bot');
-    const spawn = randomFloorSpot();
+    const spawn = randomFloorSpot(isNewYear);
     const now = adapter.getServerNow();
 
     const botState = {
@@ -1232,6 +1274,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     await adapter.addBotPlayer(room.meta.code, botState);
 
     window.setTimeout(() => {
+      if (isNewYear) {
+        void adapter.updatePlayer(room.meta.code, botId, {
+          ready: true,
+        });
+        return;
+      }
       const latestPlayers = playersRef.current;
       const seat = pickSeatForPlayer(
         botId,
@@ -1685,6 +1733,258 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
   }, [kickTarget, room.players]);
 
+  const [wishWallOpen, setWishWallOpen] = useState(false);
+  const [wishSubmitting, setWishSubmitting] = useState(false);
+  const nyLastActionAtRef = useRef<number>(0);
+  const nyFortuneCdUntilRef = useRef<number>(0);
+
+  const nyCountdownTargetAt = useMemo(() => {
+    const raw = (room.meta.settings as { nyCountdownTargetAt?: unknown } | undefined)
+      ?.nyCountdownTargetAt;
+    return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+  }, [room.meta.settings]);
+
+  const wishes = useMemo<WishLanternItem[]>(() => {
+    const rawBucket = room.feed?.wishes as
+      | Record<string, Record<string, unknown>>
+      | undefined;
+    if (!rawBucket || typeof rawBucket !== 'object') return [];
+    return Object.entries(rawBucket)
+      .map(([id, item]) => ({
+        id,
+        uid: typeof item.uid === 'string' ? item.uid : '',
+        name: typeof item.name === 'string' ? item.name : '旅人',
+        text: typeof item.text === 'string' ? item.text : '',
+        color: typeof item.color === 'string' ? item.color : undefined,
+        at: typeof item.at === 'number' ? item.at : 0,
+      }))
+      .filter((w) => w.text.length > 0)
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 60);
+  }, [room.feed?.wishes]);
+
+  const handleToggleReady = () => {
+    if (isHost || hostStarting) return;
+    const nextReady = !Boolean(me?.ready);
+    void adapter.updatePlayer(room.meta.code, currentUserId, {
+      ready: nextReady,
+    });
+  };
+
+  const handleStartTrialCountdown = () => {
+    if (!isHost) return;
+    const targetAt = adapter.getServerNow() + 10_500;
+    void adapter.updateSettings(room.meta.code, {
+      ...(room.meta.settings || {}),
+      nyCountdownTargetAt: targetAt,
+    });
+  };
+
+  const handleTriggerNewYearAction = (
+    action: 'firework' | 'cheers' | 'hotpot' | 'fortune'
+  ) => {
+    if (hostStarting) return;
+    const nowLocal = Date.now();
+    // Throttle celebratory writes for 30-player RTDB free-tier safety
+    if (nowLocal - nyLastActionAtRef.current < 850) return;
+    nyLastActionAtRef.current = nowLocal;
+
+    const basePos = me?.pos ?? { x: 50, y: 60 };
+    if (action === 'fortune') {
+      const now = adapter.getServerNow();
+      if (now < nyFortuneCdUntilRef.current) {
+        const remain = Math.max(1, Math.ceil((nyFortuneCdUntilRef.current - now) / 1000));
+        sfx.wrong();
+        showWardrobeNotice(`⏳ 抽籤冷卻中！請再等 ${remain} 秒`);
+        return;
+      }
+      nyFortuneCdUntilRef.current = now + FORTUNE_COOLDOWN_MS;
+      const fortune = pickRandomFortune();
+      if (fortune.buffKind === 'death') {
+        sfx.amongUsDeath();
+        handleUpdatePlazaPlayer({
+          soupBuff: {
+            effects: [],
+            until: now + 5_000,
+            dead: true,
+            t: now,
+          },
+          pos: {
+            x: 80,
+            y: 76,
+            c: null,
+            pr: 'jukebox',
+            em: fortune.emote,
+            ef: fortune.id,
+            r: me?.pos?.r ?? 'plaza',
+            carry: me?.pos?.carry ?? null,
+            hp: me?.pos?.hp ?? null,
+            t: now,
+          },
+        });
+        showWardrobeNotice('💀 抽到大凶！當場陣亡，5 秒後復活！');
+        return;
+      }
+      sfx.click();
+      if (fortune.buffKind === 'good') {
+        handleUpdatePlazaPlayer({
+          nyBuff: {
+            kind: 'good',
+            label: fortune.buffLabel,
+            until: now + fortune.buffDurationMs,
+          },
+          pos: {
+            x: 80,
+            y: 76,
+            c: null,
+            pr: 'jukebox',
+            em: fortune.emote,
+            ef: fortune.id,
+            r: me?.pos?.r ?? 'plaza',
+            carry: me?.pos?.carry ?? null,
+            hp: me?.pos?.hp ?? null,
+            t: now,
+          },
+        });
+        showWardrobeNotice(`✨ 抽到大吉！${fortune.buffLabel}（60 秒，小福神護體）`);
+      } else if (fortune.buffKind === 'bad') {
+        handleUpdatePlazaPlayer({
+          nyBuff: {
+            kind: 'bad',
+            label: fortune.buffLabel,
+            until: now + fortune.buffDurationMs,
+          },
+          pos: {
+            x: 80,
+            y: 76,
+            c: null,
+            pr: 'jukebox',
+            em: fortune.emote,
+            ef: fortune.id,
+            r: me?.pos?.r ?? 'plaza',
+            carry: me?.pos?.carry ?? null,
+            hp: me?.pos?.hp ?? null,
+            t: now,
+          },
+        });
+        showWardrobeNotice('😈 抽到小凶！60 秒內釣魚釣不到東西，但菜園收穫有機會獲得松茸！');
+      } else {
+        const blessing = pickRandomBlessing();
+        handleUpdatePlazaPlayer({
+          nyBuff: null,
+          pos: {
+            x: 80,
+            y: 76,
+            c: null,
+            pr: 'jukebox',
+            em: `🧧 小吉！${blessing}`,
+            ef: fortune.id,
+            r: me?.pos?.r ?? 'plaza',
+            carry: me?.pos?.carry ?? null,
+            hp: me?.pos?.hp ?? null,
+            t: now,
+          },
+        });
+        showWardrobeNotice(`🧧 抽到小吉！${blessing}`);
+      }
+      return;
+    }
+
+    const em =
+      action === 'firework'
+        ? '🎆 放煙火慶祝！'
+        : action === 'cheers'
+          ? '🥂 大家乾杯！'
+          : NEWYEAR_HOTPOT_INGREDIENTS[
+              Math.floor(Math.random() * NEWYEAR_HOTPOT_INGREDIENTS.length)
+            ];
+    handleMovePose({
+      x: basePos.x,
+      y: basePos.y,
+      c: null,
+      pr: null,
+      em,
+      ef: action === 'cheers' ? 'glow' : null,
+      t: adapter.getServerNow(),
+    });
+  };
+
+  const handleSubmitWish = async (text: string) => {
+    setWishSubmitting(true);
+    try {
+      const msgId = generateId('wish');
+      await adapter.submitFeedMessage(room.meta.code, 'wishes', msgId, {
+        uid: currentUserId,
+        name: me?.name || '旅人',
+        color: me?.color,
+        text: text.trim().slice(0, 40),
+        at: adapter.getServerTimestamp(),
+      });
+    } finally {
+      setWishSubmitting(false);
+    }
+  };
+
+  const meRef = useRef<PlayerState | undefined>(me);
+  useEffect(() => {
+    meRef.current = me;
+  }, [me]);
+
+  const handleUpdatePlazaPlayer = (
+    patch: Partial<PlayerState>,
+    opts?: { plazaPtsDelta?: number; addOutfitId?: string }
+  ) => {
+    const latestMe = meRef.current;
+    const nextPatch: Partial<PlayerState> = { ...patch };
+
+    if (typeof opts?.plazaPtsDelta === 'number') {
+      const basePts = typeof latestMe?.plazaPts === 'number' ? latestMe.plazaPts : 0;
+      nextPatch.plazaPts = Math.max(0, basePts + opts.plazaPtsDelta);
+    }
+    if (opts?.addOutfitId) {
+      const existing = Array.isArray(latestMe?.nyOutfits) ? latestMe.nyOutfits : [];
+      nextPatch.nyOutfits = Array.from(new Set([...existing, opts.addOutfitId]));
+    }
+    if (patch.pos) {
+      nextPatch.pos = {
+        ...patch.pos,
+        r: patch.pos.r !== undefined ? patch.pos.r : (latestMe?.pos?.r ?? null),
+        carry:
+          patch.pos.carry !== undefined
+            ? patch.pos.carry
+            : (latestMe?.pos?.carry ?? null),
+        hp:
+          patch.pos.hp !== undefined ? patch.pos.hp : (latestMe?.pos?.hp ?? null),
+      };
+    }
+
+    // Optimistic local ref bump so back-to-back synchronous calls don't clobber each other
+    if (latestMe) {
+      meRef.current = {
+        ...latestMe,
+        ...nextPatch,
+        ...(nextPatch.pos ? { pos: nextPatch.pos } : {}),
+      };
+    }
+    void adapter.updatePlayer(room.meta.code, currentUserId, nextPatch);
+  };
+
+  const handleSubmitHotpotDrop = (
+    ingredientId: string,
+    pts: number,
+    pose: PlayerLobbyPose
+  ) => {
+    const latestMe = meRef.current;
+    const msgId = generateId('hp');
+    void adapter.submitFeedMessage(room.meta.code, 'hotpot', msgId, {
+      uid: currentUserId,
+      name: latestMe?.name || '旅人',
+      text: ingredientId.slice(0, 40),
+      at: adapter.getServerTimestamp(),
+    });
+    handleUpdatePlazaPlayer({ pos: pose }, { plazaPtsDelta: pts });
+  };
+
   // Keep latest handlers in a ref-friendly object pushed cleanly to the persistent RoomStageShell
   const handlersRef = useRef<WaitingStageHandlers>({
     onAddBot: () => {},
@@ -1698,6 +1998,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     onNativeShare: () => {},
     onLeaveClick: () => {},
     onPlayerClick: () => {},
+    onToggleReady: () => {},
+    onStartTrialCountdown: () => {},
+    onTriggerNewYearAction: () => {},
+    onOpenWishWall: () => {},
+    onGardenPlotAction: async () => ({ ok: false, reason: 'missing' }),
+    onUpdatePlazaPlayer: () => {},
+    onSubmitHotpotDrop: () => {},
   });
   useEffect(() => {
     handlersRef.current = {
@@ -1715,6 +2022,20 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         setLeaveConfirmOpen(true);
       },
       onPlayerClick: handlePlayerClick,
+      onToggleReady: handleToggleReady,
+      onStartTrialCountdown: handleStartTrialCountdown,
+      onTriggerNewYearAction: handleTriggerNewYearAction,
+      onOpenWishWall: () => setWishWallOpen(true),
+      onGardenPlotAction: (plotIndex, action, options) =>
+        adapter.runGardenPlotAction(
+          room.meta.code,
+          plotIndex,
+          action,
+          currentUserId,
+          options
+        ),
+      onUpdatePlazaPlayer: handleUpdatePlazaPlayer,
+      onSubmitHotpotDrop: handleSubmitHotpotDrop,
     };
   });
 
@@ -1735,6 +2056,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         codeCopied: copiedCode,
         inviteCopied: copiedLink,
         canNativeShare,
+        isCurrentReady: Boolean(me?.ready),
+        nyCountdownTargetAt,
+        wishCount: wishes.length,
       },
       {
         onAddBot: () => handlersRef.current.onAddBot(),
@@ -1748,6 +2072,20 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         onNativeShare: () => handlersRef.current.onNativeShare(),
         onLeaveClick: () => handlersRef.current.onLeaveClick(),
         onPlayerClick: (p) => handlersRef.current.onPlayerClick(p),
+        onToggleReady: () => handlersRef.current.onToggleReady?.(),
+        onStartTrialCountdown: () =>
+          handlersRef.current.onStartTrialCountdown?.(),
+        onTriggerNewYearAction: (action) =>
+          handlersRef.current.onTriggerNewYearAction?.(action),
+        onOpenWishWall: () => handlersRef.current.onOpenWishWall?.(),
+        onGardenPlotAction: (plotIndex, action, options) =>
+          handlersRef.current.onGardenPlotAction
+            ? handlersRef.current.onGardenPlotAction(plotIndex, action, options)
+            : Promise.resolve({ ok: false, reason: 'missing' as const }),
+        onUpdatePlazaPlayer: (patch, opts) =>
+          handlersRef.current.onUpdatePlazaPlayer?.(patch, opts),
+        onSubmitHotpotDrop: (ingredientId, pts, pose) =>
+          handlersRef.current.onSubmitHotpotDrop?.(ingredientId, pts, pose),
       }
     );
   }, [
@@ -1765,6 +2103,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     copiedCode,
     copiedLink,
     canNativeShare,
+    me?.ready,
+    nyCountdownTargetAt,
+    wishes.length,
   ]);
 
   return (
@@ -2713,10 +3054,24 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         open={wardrobeOpen}
         me={me}
         players={players}
+        maxPlayers={maxPlayers}
         currentUserId={currentUserId}
+        showRareOutfits={isNewYear}
         onSelectColor={(colorId) => void handleSelectColor(colorId)}
         onSelectHat={(hatId) => void handleSelectHat(hatId)}
+        onSelectOutfit={(outfitId) =>
+          void adapter.updatePlayer(room.meta.code, currentUserId, {
+            nyOutfit: outfitId,
+          })
+        }
         onClose={() => void handleCloseWardrobe()}
+      />
+      <WishWallModal
+        open={wishWallOpen}
+        wishes={wishes}
+        submitting={wishSubmitting}
+        onSubmit={handleSubmitWish}
+        onClose={() => setWishWallOpen(false)}
       />
 
       {/* Exit Door Leave Confirmation Modal */}
