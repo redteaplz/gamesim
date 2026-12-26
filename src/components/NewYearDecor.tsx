@@ -4,6 +4,7 @@ import type { FortuneEffect } from '../platform/types';
 
 export const FORTUNE_DRAW_MS = 950;
 export const FORTUNE_EFFECT_MS = 5000;
+export const FORTUNE_PET_DELAY_MS = 2200;
 export const FORTUNE_COST_PTS = 0;
 export const FORTUNE_COOLDOWN_MS = 60_000;
 export const GACHAPON_COST_PTS = 10;
@@ -38,8 +39,8 @@ export const NEWYEAR_FORTUNES: FortuneOutcomeDef[] = [
     id: 'fortune_daji',
     name: '大吉',
     weight: 0.2,
-    emote: '🧧 大吉！小福神降臨，幸運 Buff 60 秒可釣夢幻食材✨',
-    bubbleHint: '幸運 Buff 60 秒：釣魚／種菜更容易出夢幻食材（可釣超級鯉魚王）！',
+    emote: '🧧 大吉！小福神降臨，幸運 Buff 60 秒✨',
+    bubbleHint: '幸運 Buff 60 秒：小福神護體，好運滿滿！',
     badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
     buffKind: 'good',
     buffLabel: '大吉・幸運',
@@ -60,8 +61,8 @@ export const NEWYEAR_FORTUNES: FortuneOutcomeDef[] = [
     id: 'fortune_bad',
     name: '小凶',
     weight: 0.2,
-    emote: '😈 小凶！小惡魔附身 60 秒：釣魚空手，但種菜有機會出松茸！',
-    bubbleHint: '水逆 Debuff 60 秒：釣魚釣不到東西，但菜園收穫有機會獲得松茸！',
+    emote: '😈 小凶！小惡魔附身，水逆 Debuff 60 秒！',
+    bubbleHint: '水逆 Debuff 60 秒：小惡魔附身中！',
     badgeClass: 'bg-stone-200 text-stone-800 border-stone-400',
     buffKind: 'bad',
     buffLabel: '小凶・水逆',

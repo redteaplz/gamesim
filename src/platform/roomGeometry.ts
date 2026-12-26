@@ -259,6 +259,39 @@ export function buildWalkWaypoints(
 }
 
 /**
+ * Estimates the walk duration (ms) matching RoomStageEngine's speed and table-avoiding arc,
+ * so interactions wait until the character genuinely arrives at the target.
+ */
+export function estimateWalkWaitMs(
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  options?: { openPlaza?: boolean; isSeated?: boolean; speed?: number; minMs?: number; maxMs?: number }
+): number {
+  const openPlaza = options?.openPlaza ?? false;
+  const isSeated = options?.isSeated ?? false;
+  const speed = options?.speed ?? 31;
+  const minMs = options?.minMs ?? 280;
+  const maxMs = options?.maxMs ?? 4200;
+
+  const waypoints = buildWalkWaypoints(fromX, fromY, toX, toY, openPlaza);
+  let pathLen = 0;
+  let px = fromX;
+  let py = fromY;
+  for (const wp of waypoints) {
+    pathLen += distance2D(px, py, wp.x, wp.y);
+    px = wp.x;
+    py = wp.y;
+  }
+  if (pathLen < 6.5 && !isSeated) return 0;
+  const sitExtraMs = isSeated ? 260 : 0;
+  const rawMs = Math.round((pathLen / speed) * 1000) + sitExtraMs;
+  return Math.min(maxMs, Math.max(minMs, rawMs));
+}
+
+
+/**
  * Returns the approach stand-off point right outside a chair before hopping in.
  */
 export function getChairApproachPoint(chair: ChairDef): { x: number; y: number } {
