@@ -135,7 +135,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     profile: PlayerProfile,
     settings: Record<string, unknown>,
     maxPlayers = 8,
-    options?: { strictHost?: boolean }
+    options?: { strictHost?: boolean; fixedCode?: string }
   ): Promise<RoomData> {
     const user = await this.ensureUser(profile);
     const clampedMax = Math.min(30, Math.max(2, Math.round(maxPlayers)));
@@ -158,9 +158,12 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       totalResponseMs: 0,
     };
 
+    const fixedCode = options?.fixedCode?.trim().toUpperCase() || null;
+    const maxAttempts = fixedCode ? 1 : 10;
+
     let createdRoom: RoomData | null = null;
-    for (let i = 0; i < 10; i++) {
-      const code = generateRoomCode(4);
+    for (let i = 0; i < maxAttempts; i++) {
+      const code = fixedCode ?? generateRoomCode(4);
       const historyId = buildHistoryId(code, now);
       const room: RoomData = {
         meta: {
@@ -204,6 +207,11 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     }
 
     if (!createdRoom) {
+      if (fixedCode) {
+        throw new Error(
+          `跨年活動一次只能開一間房（房號 ${fixedCode}），目前已存在房間！請直接加入 ${fixedCode} 或等房間結束後再試。`
+        );
+      }
       throw new Error('暫時無法分配可用房號，請稍後再試一次');
     }
     return createdRoom;
@@ -570,7 +578,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     playerId: string,
     options?: { cropId?: string; growMs?: number; waterBoostMs?: number }
   ): Promise<GardenPlotActionResult> {
-    if (plotIndex < 0 || plotIndex > 3) {
+    if (plotIndex < 0 || plotIndex > 5) {
       return { ok: false, reason: 'missing' };
     }
     const upper = code.trim().toUpperCase();

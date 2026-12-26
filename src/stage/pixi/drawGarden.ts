@@ -37,14 +37,14 @@ export function getGardenBedRect(w: number, h: number): {
 } {
   const isCompact = w < 640;
   if (isCompact) {
-    const bedW = Math.max(210, Math.min(w * 0.8, 300));
-    const bedH = Math.max(96, Math.min(h * 0.23, 126));
+    const bedW = Math.max(216, Math.min(w * 0.78, 276));
+    const bedH = Math.max(84, Math.min(h * 0.19, 104));
     const cx = w * 0.5;
     const cy = h * 0.67;
     return { x: cx - bedW / 2, y: cy - bedH / 2, w: bedW, h: bedH, cx, cy, isCompact: true };
   }
-  const bedW = Math.max(168, w * GARDEN_LAYOUT.bed.wPct);
-  const bedH = Math.max(114, h * GARDEN_LAYOUT.bed.hPct);
+  const bedW = Math.max(198, Math.min(w * 0.255, 250));
+  const bedH = Math.max(96, Math.min(h * 0.225, 138));
   const cx = w * GARDEN_LAYOUT.bed.cx;
   const cy = h * GARDEN_LAYOUT.bed.cy;
   return { x: cx - bedW / 2, y: cy - bedH / 2, w: bedW, h: bedH, cx, cy, isCompact: false };
@@ -62,23 +62,27 @@ export function getGardenTrashPos(w: number, h: number): {
   return { cx: w * GARDEN_LAYOUT.trash.cx, cy: h * GARDEN_LAYOUT.trash.cy, isCompact: false };
 }
 
+export const GARDEN_PLOT_COLS = 3;
+export const GARDEN_PLOT_ROWS = 2;
+export const GARDEN_PLOT_COUNT = GARDEN_PLOT_COLS * GARDEN_PLOT_ROWS;
+
 /**
- * Returns the exact screen center (px) and size of the 4 garden plots inside the raised timber bed.
+ * Returns the exact screen center (px) and size of the 6 garden plots (3×2) inside the raised timber bed.
  */
 export function getGardenPlotRects(
   w: number,
   h: number
 ): Array<{ x: number; y: number; w: number; h: number; cx: number; cy: number }> {
   const bed = getGardenBedRect(w, h);
-  const padX = Math.max(9, bed.w * 0.052);
-  const padY = Math.max(8, bed.h * 0.08);
-  const gapX = Math.max(6, bed.w * 0.036);
-  const gapY = Math.max(6, bed.h * 0.065);
-  const pw = (bed.w - padX * 2 - gapX) / 2;
-  const ph = (bed.h - padY * 2 - gapY) / 2;
+  const padX = Math.max(7, bed.w * 0.045);
+  const padY = Math.max(7, bed.h * 0.075);
+  const gapX = Math.max(5, bed.w * 0.03);
+  const gapY = Math.max(5, bed.h * 0.065);
+  const pw = (bed.w - padX * 2 - gapX * (GARDEN_PLOT_COLS - 1)) / GARDEN_PLOT_COLS;
+  const ph = (bed.h - padY * 2 - gapY * (GARDEN_PLOT_ROWS - 1)) / GARDEN_PLOT_ROWS;
   const rects = [];
-  for (let row = 0; row < 2; row++) {
-    for (let col = 0; col < 2; col++) {
+  for (let row = 0; row < GARDEN_PLOT_ROWS; row++) {
+    for (let col = 0; col < GARDEN_PLOT_COLS; col++) {
       const x = bed.x + padX + col * (pw + gapX);
       const y = bed.y + padY + row * (ph + gapY);
       rects.push({ x, y, w: pw, h: ph, cx: x + pw / 2, cy: y + ph / 2 });
@@ -685,12 +689,13 @@ export function drawGardenDynamic(
     g.circle(bx, by - 4 * s, 4.2 * s).fill(0xef4444);
   }
 
-  // --- 3. Multi-Stage Animated Crops in the 4 Tilled Soil Plots ---
+  // --- 3. Multi-Stage Animated Crops in the 6 Tilled Soil Plots ---
   const plotRects = getGardenPlotRects(w, h);
   const plots = state?.plots ?? [];
   for (let i = 0; i < plotRects.length; i++) {
     const plot = plots[i] ?? { status: 'empty' as const, progress: 0, cropId: null };
-    drawCropGraphic(g, plotRects[i].cx, plotRects[i].cy - 2 * s, s, plot, timeSec, i + 1);
+    const cellScale = Math.max(0.56, Math.min(s * 0.88, Math.min(plotRects[i].w / 68, plotRects[i].h / 46)));
+    drawCropGraphic(g, plotRects[i].cx, plotRects[i].cy - 1.5 * cellScale, cellScale, plot, timeSec, i + 1);
   }
 
   // --- 4. Peaceful Drifting Fireflies over the Garden ---
