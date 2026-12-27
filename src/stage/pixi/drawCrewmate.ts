@@ -37,6 +37,7 @@ export interface CrewmateRigExtras {
   isBouncing?: boolean;
   isCatForm?: boolean;
   isAcHappy?: boolean;
+  cheersProgress?: number; // 0..1 while clinking glasses overhead
 }
 
 /**
@@ -68,6 +69,7 @@ export class CrewmateRig {
   private readonly tentaclesG = new Graphics();
   private readonly chestLobsterG = new Graphics();
   private readonly acHappyFlowersG = new Graphics();
+  private readonly cheersGlassesG = new Graphics();
   private readonly catFormG = new Graphics();
   private readonly deadG = new Graphics();
   private readonly deadHatG = new Graphics();
@@ -81,6 +83,7 @@ export class CrewmateRig {
   private glintHasContent = false;
   private tentaclesHaveContent = false;
   private acFlowersHaveContent = false;
+  private cheersHaveContent = false;
   private lobsterDrawn = false;
   private catFormDrawnForColor = '';
   private bodyColor = 0xf43f5e;
@@ -114,6 +117,9 @@ export class CrewmateRig {
 
     this.acHappyFlowersG.visible = false;
     this.bodyPivot.addChild(this.acHappyFlowersG);
+
+    this.cheersGlassesG.visible = false;
+    this.bodyPivot.addChild(this.cheersGlassesG);
 
     this.catFormG.visible = false;
     this.bodyPivot.addChild(this.catFormG);
@@ -232,6 +238,16 @@ export class CrewmateRig {
     } else if (this.acFlowersHaveContent) {
       this.acHappyFlowersG.clear();
       this.acFlowersHaveContent = false;
+    }
+
+    const cheersP = extras.cheersProgress ?? -1;
+    const showCheers = !extras.isDead && cheersP >= 0 && cheersP < 1;
+    this.cheersGlassesG.visible = showCheers;
+    if (showCheers) {
+      this.drawCheersGlasses(cheersP, extras.timeSec);
+    } else if (this.cheersHaveContent) {
+      this.cheersGlassesG.clear();
+      this.cheersHaveContent = false;
     }
 
     if (extras.isDead) {
@@ -1149,6 +1165,104 @@ export class CrewmateRig {
         .lineTo(sx - sz * 0.55, sy - sz * 0.55)
         .closePath()
         .fill({ color: 0xfef08a, alpha: alpha * 0.95 });
+    }
+  }
+
+  private drawCheersGlasses(progress: number, timeSec: number): void {
+    const g = this.cheersGlassesG;
+    g.clear();
+    this.cheersHaveContent = true;
+
+    // Fade in quickly, fade out smoothly near end
+    const alpha =
+      progress < 0.1
+        ? progress / 0.1
+        : progress > 0.82
+          ? (1 - progress) / 0.18
+          : 1;
+    g.alpha = Math.max(0, Math.min(1, alpha));
+
+    // Double clink swing curve: clink at p ~ 0.25 and p ~ 0.58!
+    const clinkA = Math.exp(-Math.pow((progress - 0.25) / 0.08, 2));
+    const clinkB = Math.exp(-Math.pow((progress - 0.58) / 0.08, 2));
+    const impact = Math.max(clinkA, clinkB);
+
+    const spread = 14 - impact * 7.8; // closes in smoothly to touch!
+    const tilt = 0.42 - impact * 0.18; // tilts inward toward center
+    const baseY = -56 - Math.sin(Math.min(1, progress) * Math.PI) * 5;
+
+    const drawGlass = (cx: number, cy: number, rot: number, flipX: number) => {
+      // Compute rotated corners manually using simple 2D transform around glass rim pivot (cx, cy)
+      const cos = Math.cos(rot);
+      const sin = Math.sin(rot);
+      const tx = (x: number, y: number) => cx + (x * flipX * cos - y * sin);
+      const ty = (x: number, y: number) => cy + (x * flipX * sin + y * cos);
+
+      // Flute bowl outline (filled golden champagne + glass rim)
+      const bowl = [
+        tx(-4.6, -9), ty(-4.6, -9),
+        tx(4.6, -9), ty(4.6, -9),
+        tx(3.8, 3.5), ty(3.8, 3.5),
+        tx(0.8, 6.2), ty(0.8, 6.2),
+        tx(-0.8, 6.2), ty(-0.8, 6.2),
+        tx(-3.8, 3.5), ty(-3.8, 3.5),
+      ];
+      g.poly(bowl)
+        .fill({ color: 0xfffbeb, alpha: 0.9 })
+        .stroke({ color: 0x92400e, width: 1.4, join: 'round' });
+
+      // Golden bubbly champagne inside
+      const liquid = [
+        tx(-3.8, -3.5), ty(-3.8, -3.5),
+        tx(3.8, -3.5), ty(3.8, -3.5),
+        tx(3.2, 3.0), ty(3.2, 3.0),
+        tx(0.6, 5.4), ty(0.6, 5.4),
+        tx(-0.6, 5.4), ty(-0.6, 5.4),
+        tx(-3.2, 3.0), ty(-3.2, 3.0),
+      ];
+      g.poly(liquid).fill({ color: 0xfacc15, alpha: 0.95 });
+
+      // Specular highlight stripe
+      g.moveTo(tx(-2.4, -7.8), ty(-2.4, -7.8))
+        .lineTo(tx(-1.9, 2.2), ty(-1.9, 2.2))
+        .stroke({ color: 0xffffff, width: 1.4, alpha: 0.85, cap: 'round' });
+
+      // Thin stem & base foot
+      g.moveTo(tx(0, 6.2), ty(0, 6.2))
+        .lineTo(tx(0, 14.2), ty(0, 14.2))
+        .stroke({ color: 0xfde68a, width: 2.0, cap: 'round' });
+      g.moveTo(tx(-4.2, 14.2), ty(-4.2, 14.2))
+        .lineTo(tx(4.2, 14.2), ty(4.2, 14.2))
+        .stroke({ color: 0x92400e, width: 1.8, cap: 'round' });
+    };
+
+    // Left glass & Right glass swinging together
+    drawGlass(-spread, baseY, tilt, 1);
+    drawGlass(spread, baseY, -tilt, -1);
+
+    // Golden clink impact starburst & fizz bubbles!
+    if (impact > 0.25) {
+      const sz = 4 + impact * 6.5;
+      const iy = baseY - 6;
+      g.poly([
+        0, iy - sz * 1.4,
+        sz * 0.35, iy - sz * 0.35,
+        sz * 1.4, iy,
+        sz * 0.35, iy + sz * 0.35,
+        0, iy + sz * 1.4,
+        -sz * 0.35, iy + sz * 0.35,
+        -sz * 1.4, iy,
+        -sz * 0.35, iy - sz * 0.35,
+      ]).fill({ color: 0xfef08a, alpha: impact });
+    }
+
+    // Rising effervescent champagne fizz droplets
+    for (let i = 0; i < 4; i++) {
+      const bt = (timeSec * 2.2 + i * 0.27) % 1;
+      const bx = (i % 2 === 0 ? -1 : 1) * (2 + i * 1.8) + Math.sin(timeSec * 6 + i) * 1.6;
+      const by = baseY - 8 - bt * 15;
+      const br = 1.2 + (1 - bt) * 1.1;
+      g.circle(bx, by, br).fill({ color: i % 2 === 0 ? 0xfef08a : 0xffffff, alpha: (1 - bt) * 0.9 });
     }
   }
 

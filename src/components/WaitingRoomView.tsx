@@ -2684,7 +2684,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
   const handleUpdatePlazaPlayer = (
     patch: Partial<PlayerState>,
-    opts?: { plazaPtsDelta?: number; addOutfitId?: string }
+    opts?: {
+      plazaPtsDelta?: number;
+      addOutfitId?: string;
+      addTrailId?: string;
+      addPetId?: string;
+    }
   ) => {
     const latestMe = meRef.current;
     const nextPatch: Partial<PlayerState> = { ...patch };
@@ -2696,6 +2701,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     if (opts?.addOutfitId) {
       const existing = Array.isArray(latestMe?.nyOutfits) ? latestMe.nyOutfits : [];
       nextPatch.nyOutfits = Array.from(new Set([...existing, opts.addOutfitId]));
+    }
+    if (opts?.addTrailId) {
+      const existing = Array.isArray(latestMe?.nyTrails) ? latestMe.nyTrails : [];
+      nextPatch.nyTrails = Array.from(new Set([...existing, opts.addTrailId]));
+    }
+    if (opts?.addPetId) {
+      const existing = Array.isArray(latestMe?.nyPets) ? latestMe.nyPets : [];
+      nextPatch.nyPets = Array.from(new Set([...existing, opts.addPetId]));
     }
     if (patch.pos) {
       nextPatch.pos = {
@@ -2790,6 +2803,15 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         ),
       onUpdatePlazaPlayer: handleUpdatePlazaPlayer,
       onSubmitHotpotDrop: handleSubmitHotpotDrop,
+      onLogCatAction: (action: 'feed' | 'wand') => {
+        const now = adapter.getServerNow();
+        const msgId = `cat_${now}_${Math.random().toString(36).slice(2, 6)}`;
+        void adapter.submitFeedMessage(room.meta.code, 'cat', msgId, {
+          uid: currentUserId,
+          text: action,
+          at: adapter.getServerTimestamp(),
+        });
+      },
     };
   });
 
@@ -2841,6 +2863,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           handlersRef.current.onUpdatePlazaPlayer?.(patch, opts),
         onSubmitHotpotDrop: (ingredientId, pts, pose) =>
           handlersRef.current.onSubmitHotpotDrop?.(ingredientId, pts, pose),
+        onLogCatAction: (action) =>
+          handlersRef.current.onLogCatAction?.(action),
       }
     );
   }, [

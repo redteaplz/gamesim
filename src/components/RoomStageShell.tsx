@@ -40,6 +40,8 @@ export interface WaitingStageState {
 export interface PlazaPlayerUpdateOptions {
   plazaPtsDelta?: number;
   addOutfitId?: string;
+  addTrailId?: string;
+  addPetId?: string;
 }
 
 export interface WaitingStageHandlers {
@@ -73,6 +75,7 @@ export interface WaitingStageHandlers {
     pts: number,
     pose: PlayerLobbyPose
   ) => void;
+  onLogCatAction?: (action: 'feed' | 'wand') => void;
 }
 
 interface RoomStageShellProps {
@@ -521,6 +524,8 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         pts: number,
         pose: PlayerLobbyPose
       ) => waitingHandlersRef.current?.onSubmitHotpotDrop?.(ingredientId, pts, pose),
+      onLogCatAction: (action: 'feed' | 'wand') =>
+        waitingHandlersRef.current?.onLogCatAction?.(action),
     }),
     []
   );
@@ -614,9 +619,14 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
             (room.feed?.hotpot as Record<string, Record<string, unknown>> | undefined) ??
             null
           }
+          catFeed={
+            (room.feed?.cat as Record<string, Record<string, unknown>> | undefined) ??
+            null
+          }
           onGardenPlotAction={stageCallbacks.onGardenPlotAction}
           onUpdatePlazaPlayer={stageCallbacks.onUpdatePlazaPlayer}
           onSubmitHotpotDrop={stageCallbacks.onSubmitHotpotDrop}
+          onLogCatAction={stageCallbacks.onLogCatAction}
         />
       )}
 

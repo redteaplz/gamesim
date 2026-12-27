@@ -140,6 +140,10 @@ export interface PlayerState extends PlayerProfile {
   nyBuff?: NyBuffState | null;
   nyOutfits?: string[];
   nyOutfit?: string | null;
+  nyTrails?: string[];
+  nyTrail?: string | null;
+  nyPets?: string[];
+  nyPet?: string | null;
   soupBuff?: SoupBuffState | null;
 }
 

@@ -10,7 +10,10 @@ export type ParticleKind =
   | 'soot'
   | 'ring'
   | 'laserSpark'
-  | 'heart';
+  | 'heart'
+  | 'footprint'
+  | 'pawPrint'
+  | 'petal';
 
 interface Particle {
   active: boolean;
@@ -34,7 +37,7 @@ interface Particle {
   g: Graphics;
 }
 
-const MAX_PARTICLES = 260;
+const MAX_PARTICLES = 360;
 
 /**
  * Lightweight pooled vector particle system rendered at 60fps inside PixiJS.
@@ -168,6 +171,26 @@ export class ParticleSystem {
         break;
       case 'ring':
         g.ellipse(0, 0, 1, 0.48).stroke({ color: p.color, width: 0.16, alpha: 1 });
+        break;
+      case 'footprint':
+        // Soft dual oval winter bootprint on the floor
+        g.ellipse(0, 0, 0.72, 0.42).fill({ color: p.color, alpha: 0.9 });
+        g.ellipse(0.95, 0, 0.38, 0.3).fill({ color: p.color, alpha: 0.7 });
+        break;
+      case 'pawPrint':
+        // Adorable tiny cat paw pad + 3 toes
+        g.ellipse(0, 0.32, 0.56, 0.42).fill({ color: p.color, alpha: 0.95 });
+        g.circle(-0.56, -0.34, 0.24).fill({ color: p.color, alpha: 0.95 });
+        g.circle(0, -0.58, 0.26).fill({ color: p.color, alpha: 0.95 });
+        g.circle(0.56, -0.34, 0.24).fill({ color: p.color, alpha: 0.95 });
+        break;
+      case 'petal':
+        // Soft notched sakura / flower petal
+        g.moveTo(0, -1.0)
+          .bezierCurveTo(0.95, -0.8, 1.0, 0.55, 0, 0.95)
+          .bezierCurveTo(-1.0, 0.55, -0.95, -0.8, 0, -1.0)
+          .closePath()
+          .fill({ color: p.color, alpha: 0.95 });
         break;
     }
 
@@ -342,6 +365,111 @@ export class ParticleSystem {
         alpha: 0.95,
       });
     }
+  }
+
+  public emitConfettiRain(stageW: number, stageH: number, count = 58): void {
+    const palette = [0xf43f5e, 0xfacc15, 0x38bdf8, 0x34d399, 0xa855f7, 0xfb923c, 0xfda4af, 0xffffff];
+    for (let i = 0; i < count; i++) {
+      const isSparkle = i % 6 === 0;
+      this.emit({
+        kind: isSparkle ? 'sparkle' : i % 5 === 0 ? 'petal' : 'confetti',
+        x: Math.random() * stageW,
+        y: -15 - Math.random() * (stageH * 0.35),
+        vx: (Math.random() - 0.5) * 42,
+        vy: 58 + Math.random() * 75,
+        gravity: 16,
+        size: isSparkle ? 3.2 + Math.random() * 2.2 : 4.2 + Math.random() * 2.8,
+        endSize: isSparkle ? 0.5 : 3.2,
+        maxLife: 2.4 + Math.random() * 1.4,
+        color: palette[i % palette.length],
+        alpha: 0.95,
+        rotation: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 7,
+        swayAmp: 14 + Math.random() * 18,
+        swayFreq: 2.4 + Math.random() * 2,
+      });
+    }
+  }
+
+  public emitSnowFootprint(x: number, y: number, angleRad: number, isWinter: boolean): void {
+    this.emit({
+      kind: isWinter ? 'footprint' : 'dust',
+      x,
+      y: y + 2,
+      size: isWinter ? 5.2 : 4.0,
+      endSize: isWinter ? 4.8 : 1.5,
+      maxLife: isWinter ? 2.4 : 1.1,
+      color: isWinter ? 0xe0f2fe : 0xd6c2ae,
+      alpha: isWinter ? 0.52 : 0.42,
+      rotation: angleRad,
+    });
+    if (isWinter && Math.random() < 0.35) {
+      this.emit({
+        kind: 'sparkle',
+        x: x + (Math.random() - 0.5) * 8,
+        y: y + (Math.random() - 0.5) * 4,
+        vy: -12,
+        size: 2.4,
+        endSize: 0.3,
+        maxLife: 0.55,
+        color: 0xffffff,
+        alpha: 0.75,
+      });
+    }
+  }
+
+  public emitStardustTrail(x: number, y: number): void {
+    const colors = [0xfef08a, 0xfacc15, 0xe0f2fe, 0xffffff];
+    for (let i = 0; i < 2; i++) {
+      this.emit({
+        kind: 'sparkle',
+        x: x + (Math.random() - 0.5) * 14,
+        y: y - Math.random() * 8,
+        vx: (Math.random() - 0.5) * 18,
+        vy: -10 - Math.random() * 14,
+        size: 2.6 + Math.random() * 2.2,
+        endSize: 0.2,
+        maxLife: 0.75 + Math.random() * 0.45,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        alpha: 0.9,
+        vRot: (Math.random() - 0.5) * 5,
+      });
+    }
+  }
+
+  public emitPawPrint(x: number, y: number, angleRad: number): void {
+    this.emit({
+      kind: 'pawPrint',
+      x,
+      y: y + 2,
+      size: 6.2,
+      endSize: 5.8,
+      maxLife: 2.5,
+      color: 0xf9a8d4,
+      alpha: 0.68,
+      rotation: angleRad + Math.PI / 2,
+    });
+  }
+
+  public emitPetalTrail(x: number, y: number): void {
+    const colors = [0xf9a8d4, 0xfbcfe8, 0xfda4af, 0xfef08a];
+    this.emit({
+      kind: 'petal',
+      x: x + (Math.random() - 0.5) * 12,
+      y: y - 4 - Math.random() * 10,
+      vx: (Math.random() - 0.5) * 24,
+      vy: 12 + Math.random() * 14,
+      gravity: 8,
+      size: 3.8 + Math.random() * 2.2,
+      endSize: 2.4,
+      maxLife: 1.4 + Math.random() * 0.7,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      alpha: 0.9,
+      rotation: Math.random() * Math.PI * 2,
+      vRot: (Math.random() - 0.5) * 5,
+      swayAmp: 8 + Math.random() * 6,
+      swayFreq: 3.2,
+    });
   }
 
   public update(dtSec: number): void {
