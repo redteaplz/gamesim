@@ -80,15 +80,15 @@ export const DrawGuessSettingsPanel: React.FC<DrawGuessSettingsPanelProps> = ({
                 type="button"
                 disabled={!isHost || isOnlyOneLeft}
                 onClick={() => toggleBank(bank.id)}
-                className={`flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition disabled:cursor-not-allowed ${
+                className={`flex min-w-0 cursor-pointer items-center justify-between gap-1 rounded-xl border px-2 py-2 text-[11px] font-bold transition disabled:cursor-not-allowed sm:px-3 sm:text-xs ${
                   isSelected
                     ? 'border-stone-900 bg-stone-900 text-white'
                     : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-sky-300 hover:bg-sky-50/40 disabled:opacity-55'
                 }`}
               >
-                <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex min-w-0 items-center gap-1 sm:gap-1.5">
                   <span
-                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-black ${
+                    className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border text-[9px] font-black sm:h-4 sm:w-4 sm:text-[10px] ${
                       isSelected
                         ? 'border-sky-400 bg-sky-500 text-white'
                         : 'border-stone-300 bg-white text-transparent'
@@ -96,11 +96,11 @@ export const DrawGuessSettingsPanel: React.FC<DrawGuessSettingsPanelProps> = ({
                   >
                     ✓
                   </span>
-                  <span>{bank.icon}</span>
-                  <span>{bank.name}</span>
+                  <span className="shrink-0">{bank.icon}</span>
+                  <span className="truncate whitespace-nowrap">{bank.name}</span>
                 </span>
                 <span
-                  className={`text-[10px] tabular-nums ${
+                  className={`shrink-0 text-[10px] whitespace-nowrap tabular-nums ${
                     isSelected ? 'text-stone-300' : 'text-stone-400'
                   }`}
                 >

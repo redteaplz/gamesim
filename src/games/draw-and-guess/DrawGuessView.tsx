@@ -979,14 +979,14 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-stone-900/75 p-4 text-white backdrop-blur-xs"
+                  className="absolute inset-0 flex flex-col items-center justify-center overflow-y-auto rounded-2xl bg-stone-900/80 p-2.5 text-white backdrop-blur-xs sm:p-4"
                 >
                   {isDrawer && drawerPrivate?.roundIndex === state.roundIndex ? (
-                    <div className="w-full max-w-md space-y-3 text-center">
-                      <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1 text-xs font-black text-stone-950">
-                        <Sparkles className="h-3.5 w-3.5" /> 輪到你作畫！請選 1 題
+                    <div className="w-full max-w-md space-y-1.5 text-center sm:space-y-3">
+                      <div className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-black text-stone-950 sm:gap-1.5 sm:px-3 sm:py-1 sm:text-xs">
+                        <Sparkles className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> 輪到你作畫！請選 1 題
                       </div>
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3 sm:gap-2">
                         {(drawerPrivate.choices || []).map((choice) => {
                           const diff = DIFFICULTY_META[choice.difficulty] || DIFFICULTY_META[1];
                           return (
@@ -994,14 +994,14 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                               key={choice.word}
                               type="button"
                               onClick={() => void handleChooseWord(choice)}
-                              className="flex cursor-pointer flex-col items-center gap-1.5 rounded-2xl border-2 border-white/20 bg-white p-3.5 text-stone-900 shadow-lg transition hover:-translate-y-0.5 hover:border-amber-400 hover:bg-amber-50"
+                              className="flex cursor-pointer flex-row items-center justify-between gap-2 rounded-xl border-2 border-white/20 bg-white px-3 py-1.5 text-stone-900 shadow-lg transition hover:-translate-y-0.5 hover:border-amber-400 hover:bg-amber-50 sm:flex-col sm:justify-center sm:gap-1.5 sm:rounded-2xl sm:p-3.5"
                             >
-                              <span className="text-lg font-black">{choice.word}</span>
-                              <div className="flex items-center gap-1">
-                                <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-bold text-stone-600">
+                              <span className="truncate text-sm font-black sm:text-lg">{choice.word}</span>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap text-stone-600">
                                   {choice.bankName}
                                 </span>
-                                <span className={`rounded px-1.5 py-0.5 text-[10px] font-black ${diff.cls}`}>
+                                <span className={`rounded px-1.5 py-0.5 text-[10px] font-black whitespace-nowrap ${diff.cls}`}>
                                   {diff.label}
                                 </span>
                               </div>
@@ -1009,19 +1009,19 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                           );
                         })}
                       </div>
-                      <p className="text-[11px] font-bold text-white/75">
+                      <p className="text-[10px] font-bold text-white/80 sm:text-[11px]">
                         剩餘 {remainingSec} 秒，逾時將自動隨機選題
                       </p>
                     </div>
                   ) : (
-                    <div className="space-y-2 text-center">
-                      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/20 text-2xl">
+                    <div className="space-y-1.5 text-center sm:space-y-2">
+                      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-sky-500/20 text-xl sm:h-12 sm:w-12 sm:text-2xl">
                         🎨
                       </div>
-                      <div className="text-lg font-black">
+                      <div className="text-base font-black sm:text-lg">
                         {drawerPlayer?.name || '畫家'} 正在選題中...
                       </div>
-                      <div className="text-xs font-bold text-white/70">
+                      <div className="text-[11px] font-bold text-white/70 sm:text-xs">
                         準備好你的眼力與手速！（{remainingSec}s）
                       </div>
                     </div>
@@ -1034,42 +1034,42 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                   initial={{ opacity: 0, scale: 0.96 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0 }}
-                  className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-stone-900/75 p-4 text-center text-white backdrop-blur-xs"
+                  className="absolute inset-0 flex flex-col items-center justify-center overflow-y-auto rounded-2xl bg-stone-900/80 p-2.5 text-center text-white backdrop-blur-xs sm:p-4"
                 >
-                  <div className="text-xs font-bold text-white/75">
+                  <div className="text-[11px] font-bold text-white/75 sm:text-xs">
                     {state.lastRoundEndReason === 'all_solved'
                       ? '🎉 全員猜中！'
                       : '⏰ 時間到！'}
                   </div>
-                  <div className="mt-1 text-3xl font-black tracking-wide text-amber-300">
+                  <div className="mt-0.5 text-2xl font-black tracking-wide text-amber-300 sm:mt-1 sm:text-3xl">
                     {state.lastWord || '—'}
                   </div>
                   {state.lastCategory && (
-                    <span className="mt-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold">
+                    <span className="mt-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold sm:text-[11px]">
                       題庫：{state.lastCategory}
                     </span>
                   )}
 
                   {Object.keys(state.solved || {}).length > 0 ? (
-                    <div className="mt-3 flex max-w-md flex-wrap justify-center gap-1.5">
+                    <div className="mt-2 flex max-w-md flex-wrap justify-center gap-1 sm:mt-3 sm:gap-1.5">
                       {Object.values(state.solved)
                         .sort((a, b) => a.order - b.order)
                         .map((entry) => (
                           <span
                             key={entry.playerId}
-                            className="rounded-xl bg-emerald-500/25 px-2.5 py-1 text-xs font-extrabold text-emerald-100"
+                            className="rounded-xl bg-emerald-500/25 px-2 py-0.5 text-[11px] font-extrabold text-emerald-100 sm:px-2.5 sm:py-1 sm:text-xs"
                           >
                             #{entry.order} {entry.name} +{entry.points}
                           </span>
                         ))}
                     </div>
                   ) : (
-                    <p className="mt-3 text-xs font-bold text-rose-200">
+                    <p className="mt-2 text-[11px] font-bold text-rose-200 sm:mt-3 sm:text-xs">
                       本回合無人猜中，下回合加油！
                     </p>
                   )}
 
-                  <div className="mt-3 text-[11px] font-bold text-white/70">
+                  <div className="mt-2 text-[10px] font-bold text-white/70 sm:mt-3 sm:text-[11px]">
                     畫家獲得 +{state.drawerPointsEarned || 0} 分
                   </div>
 
