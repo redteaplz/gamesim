@@ -1857,9 +1857,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     !needsMorePlayers &&
     !isPlaylistLoading;
   const startBlockedReason = cardNeedsMorePlayers
-    ? '至少需 3 人（可投放模擬玩家）'
+    ? adapter.mode === 'local'
+      ? '至少需 3 人（可投放模擬玩家）'
+      : '至少需 3 人'
     : drawNeedsMorePlayers
-      ? '至少需 2 人（可投放模擬玩家）'
+      ? adapter.mode === 'local'
+        ? '至少需 2 人（可投放模擬玩家）'
+        : '至少需 2 人'
       : needsMorePlayers
         ? `互相出題至少需 2 人`
         : isPlaylistLoading
@@ -1936,7 +1940,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         'meta/kickEvent': null,
         actions: null,
         feed: null,
-        state: dgState,
+        state: {
+          ...dgState,
+          roundStartedAt: adapter.getServerTimestamp() as number,
+        },
       };
       for (const p of players) {
         updates[`players/${p.id}/score`] = 0;
@@ -2383,6 +2390,16 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         )
         .catch(() => {});
     }
+    } catch (err) {
+      console.error('Failed to start game:', err);
+      const rawMsg = err instanceof Error ? err.message : String(err || '');
+      const isPerm = rawMsg.toLowerCase().includes('permission');
+      sfx.wrong();
+      showWardrobeNotice(
+        isPerm
+          ? '⚠️ 啟動失敗：Firebase 權限不足，請確認已部署最新版 database.rules.json'
+          : '⚠️ 啟動遊戲失敗，請稍後再試'
+      );
     } finally {
       setHostStarting(false);
     }
