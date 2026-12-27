@@ -1436,6 +1436,7 @@ export class RoomStageEngine {
         isWobbling: Boolean(p.soupEffects?.includes('wobble')),
         isBouncing: Boolean(p.soupEffects?.includes('bounce')),
         isCatForm: Boolean(p.isCatForm || p.soupEffects?.includes('cat_form')),
+        isAcHappy: Boolean(p.isAcHappy || p.soupEffects?.includes('ac_happy')),
       });
 
       st.pet.update(

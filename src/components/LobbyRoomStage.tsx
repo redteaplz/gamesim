@@ -867,7 +867,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           }
           const nextArrivesAt = now + dur * 1000;
           const triggeredCoffee =
-            p.pos?.pr === 'coffee' && poseTs !== existing.lastPoseTs;
+            !isNewYear && p.pos?.pr === 'coffee' && poseTs !== existing.lastPoseTs;
           const coffeeEffect: CoffeeEffect =
             p.pos?.ef === 'giant' || p.pos?.ef === 'dead' ? p.pos.ef : 'glow';
           const triggeredGift =
@@ -1029,6 +1029,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       if (!ts) continue;
 
       if (
+        !isNewYear &&
         v.drinkStartAt !== undefined &&
         v.drinkUntil !== undefined &&
         clockNow >= v.drinkStartAt &&
@@ -2113,33 +2114,38 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     if (!openPlaza || !isWaiting || hostStarting) return;
     if (guardReadyLock()) return;
     const now = getNowRef.current();
-    if (collectedDreamIds.length === 0) {
+    const dreamCount = collectedDreamIds.length;
+
+    const pool: Array<{ id: SoupEffectId; label: string }> = [];
+    if (dreamCount >= 2) pool.push({ id: 'glow', label: '✨ 發光' });
+    if (dreamCount >= 4) pool.push({ id: 'giant', label: '🍄 變大' });
+    if (dreamCount >= 6) pool.push({ id: 'cat_form', label: '🐱 變成貓咪' });
+    if (dreamCount >= 8) pool.push({ id: 'ac_happy', label: '🌸 開心小花' });
+
+    if (pool.length === 0) {
       sfx.coffeeSip();
-      showPlazaNotice('🥣 喝了一口暖呼呼的湯～快去收集夢幻食材吧！');
+      showPlazaNotice(
+        dreamCount === 0
+          ? '🥣 喝了一口暖呼呼的湯～集滿 2 種夢幻食材就能解鎖特效！'
+          : '🥣 喝了一口暖呼呼的湯～再集 1 種夢幻食材就能發光囉！'
+      );
       return;
     }
-    const effects: SoupEffectId[] = [];
-    for (const id of collectedDreamIds) {
-      const ing = getIngredientById(id);
-      if (ing?.effectId) effects.push(ing.effectId);
-    }
-    const dead = effects.includes('death_chance') && Math.random() < 0.45;
-    if (dead) {
-      sfx.amongUsDeath();
-      showPlazaNotice('🍄‍🟫 湯裡有松茸！不小心中毒倒地了 10 秒！');
-    } else {
-      sfx.newyearFanfare();
-      const labels = collectedDreamIds
-        .map((id) => getIngredientById(id)?.effectLabel)
-        .filter(Boolean)
-        .join('、');
-      showPlazaNotice(`🥣 喝下夢幻火鍋湯！獲得特效：${labels}（10s）`);
-    }
+
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    if (chosen.id === 'giant') sfx.marioGrow();
+    else sfx.newyearFanfare();
+
+    showPlazaNotice(
+      pool.length === 1
+        ? `🥣 喝下夢幻火鍋湯！獲得特效：${chosen.label}（10s）`
+        : `🥣 喝下夢幻火鍋湯！隨機抽中特效：${chosen.label}（10s）`
+    );
     onUpdatePlazaPlayer?.({
       soupBuff: {
-        effects,
+        effects: [chosen.id],
         until: now + 10_000,
-        dead,
+        dead: false,
         t: now,
       },
     });
@@ -2271,6 +2277,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             ? vis.effectType
             : null;
         isDrinking =
+          !isNewYear &&
           arrived &&
           activeProp === 'coffee' &&
           !isDead &&
@@ -2483,6 +2490,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         outfitId: player.nyOutfit ?? null,
         soupEffects: activeSoupEffects,
         isCatForm: activeSoupEffects.includes('cat_form'),
+        isAcHappy: activeSoupEffects.includes('ac_happy'),
         petKind:
           player.nyBuff &&
           player.nyBuff.until > clockNow &&

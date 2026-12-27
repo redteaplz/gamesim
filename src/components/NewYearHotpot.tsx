@@ -825,24 +825,47 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
 
                   <div className="flex-1 space-y-4 overflow-y-auto p-4">
                     {/* Drink Soup Action Button */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onDrinkSoup();
-                        setSummaryOpen(false);
-                      }}
-                      className={`w-full cursor-pointer rounded-2xl py-2.5 text-sm font-black shadow-md transition active:scale-[0.98] ${
-                        isGoldenPot
-                          ? 'bg-gradient-to-r from-yellow-400 via-amber-500 to-orange-500 text-stone-950 hover:brightness-105'
-                          : dreamCount > 0
-                            ? 'bg-gradient-to-r from-amber-500 to-rose-500 text-white hover:brightness-105'
-                            : 'bg-stone-800 text-amber-100 hover:bg-stone-700'
-                      }`}
-                    >
-                      {dreamCount === 0
-                        ? '🥣 喝一口湯（一般湯頭）'
-                        : `🥣 喝湯觸發 ${dreamCount} 種夢幻特效！`}
-                    </button>
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDrinkSoup();
+                          setSummaryOpen(false);
+                        }}
+                        className={`w-full cursor-pointer rounded-2xl py-2.5 text-sm font-black shadow-md transition active:scale-[0.98] ${
+                          isGoldenPot
+                            ? 'bg-gradient-to-r from-yellow-400 via-amber-500 to-orange-500 text-stone-950 hover:brightness-105'
+                            : dreamCount >= 2
+                              ? 'bg-gradient-to-r from-amber-500 to-rose-500 text-white hover:brightness-105'
+                              : 'bg-stone-800 text-amber-100 hover:bg-stone-700'
+                        }`}
+                      >
+                        {dreamCount < 2
+                          ? '🥣 喝一口湯（一般湯頭）'
+                          : dreamCount >= 8
+                            ? '🌸 喝湯隨機觸發 4 種夢幻特效！'
+                            : `🥣 喝湯隨機觸發 ${Math.floor(dreamCount / 2)} 種特效！`}
+                      </button>
+                      <div className="flex flex-wrap items-center justify-center gap-1 text-[10px] font-bold">
+                        {[
+                          { min: 2, label: '✨ 2個發光' },
+                          { min: 4, label: '🍄 4個變大' },
+                          { min: 6, label: '🐱 6個變貓咪' },
+                          { min: 8, label: '🌸 8個開心小花' },
+                        ].map((tier) => (
+                          <span
+                            key={tier.min}
+                            className={`rounded-full px-2 py-0.5 ${
+                              dreamCount >= tier.min
+                                ? 'bg-amber-100 text-amber-900 ring-1 ring-amber-300'
+                                : 'bg-stone-100 text-stone-400'
+                            }`}
+                          >
+                            {tier.label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
 
                     {/* 8 Dream Ingredients Checklist */}
                     <div>
