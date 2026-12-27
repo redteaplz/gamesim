@@ -32,6 +32,7 @@ import {
   type GardenActionAnim,
 } from './drawGarden';
 import { LobbyCatEntity } from './drawCat';
+import { LobbyDogEntity } from './drawDog';
 import { FollowerPetEntity } from './drawPet';
 import { sfx } from '../../platform/utils';
 import { LoungeChairEntity } from './LoungeChairEntity';
@@ -69,6 +70,7 @@ export interface RoomStageCallbacks {
   onChairClick?: (chair: ChairDef) => void;
   onPropClick?: (prop: RoomPropDef) => void;
   onCatClick?: (catXPct: number, catYPct: number) => void;
+  onDogClick?: (dogXPct: number, dogYPct: number) => void;
   onPlayerClick?: (playerId: string) => void;
   onOverlayFrame?: (transforms: Map<string, PlayerOverlayTransform>) => void;
   onInitError?: (message: string) => void;
@@ -90,6 +92,7 @@ export class RoomStageEngine {
   private readonly propsLayer = new Container();
   private readonly playersLayer = new Container();
   private readonly cat = new LobbyCatEntity();
+  private readonly dog = new LobbyDogEntity();
   private readonly kickFx = new KickFxLayer();
   private readonly particles = new ParticleSystem();
 
@@ -185,6 +188,7 @@ export class RoomStageEngine {
     app.stage.addChild(this.propsLayer);
     app.stage.addChild(this.playersLayer);
     this.playersLayer.addChild(this.cat.container);
+    this.playersLayer.addChild(this.dog.container);
     app.stage.addChild(this.kickFx.container);
     app.stage.addChild(this.particles.container);
 
@@ -604,6 +608,81 @@ export class RoomStageEngine {
     }
   }
 
+  public getCatPos(): { xPct: number; yPct: number } {
+    return { xPct: this.cat.xPct, yPct: this.cat.yPct };
+  }
+
+  public getDogPos(): { xPct: number; yPct: number } {
+    return { xPct: this.dog.xPct, yPct: this.dog.yPct };
+  }
+
+  public triggerCatWand(reaction?: string): void {
+    if (!this.ready || this.destroyed) return;
+    const res = this.cat.interactWand(reaction);
+    sfx.catMeow();
+    const cx = (res.xPct / 100) * this.width;
+    const cy = (res.yPct / 100) * this.height - 28;
+    for (let i = 0; i < 8; i++) {
+      this.particles.emit({
+        kind: i % 2 === 0 ? 'sparkle' : 'heart',
+        x: cx + (Math.random() - 0.5) * 32,
+        y: cy + (Math.random() - 0.5) * 14,
+        vx: (Math.random() - 0.5) * 44,
+        vy: -28 - Math.random() * 24,
+        size: 3.4 + Math.random() * 1.4,
+        endSize: 0.5,
+        maxLife: 0.78 + Math.random() * 0.25,
+        color: i % 3 === 0 ? 0x38bdf8 : i % 3 === 1 ? 0xfb7185 : 0xfacc15,
+        alpha: 0.95,
+      });
+    }
+  }
+
+  public triggerDogInteract(reaction?: string): void {
+    if (!this.ready || this.destroyed) return;
+    const res = this.dog.interact(reaction);
+    sfx.powerup();
+    const cx = (res.xPct / 100) * this.width;
+    const cy = (res.yPct / 100) * this.height - 24;
+    for (let i = 0; i < 6; i++) {
+      this.particles.emit({
+        kind: i % 2 === 0 ? 'heart' : 'sparkle',
+        x: cx + (Math.random() - 0.5) * 26,
+        y: cy + (Math.random() - 0.5) * 10,
+        vx: (Math.random() - 0.5) * 34,
+        vy: -26 - Math.random() * 22,
+        size: 3.6 + Math.random() * 1.4,
+        endSize: 0.5,
+        maxLife: 0.72 + Math.random() * 0.25,
+        color: i % 2 === 0 ? 0x38bdf8 : 0xfde047,
+        alpha: 0.95,
+      });
+    }
+  }
+
+  public triggerDogPlay(kind: 'frisbee' | 'ball', reaction?: string): void {
+    if (!this.ready || this.destroyed) return;
+    const res = this.dog.interactPlay(kind, reaction);
+    sfx.powerup();
+    const cx = (res.xPct / 100) * this.width;
+    const cy = (res.yPct / 100) * this.height - 26;
+    for (let i = 0; i < 8; i++) {
+      this.particles.emit({
+        kind: i % 2 === 0 ? 'sparkle' : 'confetti',
+        x: cx + (Math.random() - 0.5) * 32,
+        y: cy + (Math.random() - 0.5) * 14,
+        vx: (Math.random() - 0.5) * 52,
+        vy: -30 - Math.random() * 24,
+        gravity: 50,
+        size: 3.5 + Math.random() * 1.6,
+        endSize: 0.4,
+        maxLife: 0.78 + Math.random() * 0.3,
+        color: kind === 'frisbee' ? 0xf43f5e : 0xa3e635,
+        alpha: 0.95,
+      });
+    }
+  }
+
   public emitFireworkShow(): void {
     const spots = [
       { x: 24, y: 30 },
@@ -627,6 +706,21 @@ export class RoomStageEngine {
 
   public emitCheersAt(xPct: number, yPct: number): void {
     this.particles.emitCheersBurst((xPct / 100) * this.width, (yPct / 100) * this.height - 20);
+  }
+
+  public emitConfettiRain(): void {
+    if (!this.ready || this.destroyed) return;
+    this.particles.emitConfettiRain(this.width, this.height, 64);
+    window.setTimeout(() => {
+      if (!this.destroyed && this.ready) {
+        this.particles.emitConfettiRain(this.width, this.height, 56);
+      }
+    }, 650);
+    window.setTimeout(() => {
+      if (!this.destroyed && this.ready) {
+        this.particles.emitConfettiRain(this.width, this.height, 44);
+      }
+    }, 1350);
   }
 
   private emitStageTransitionBurst(): void {
@@ -683,6 +777,7 @@ export class RoomStageEngine {
     | { kind: 'player'; playerId: string }
     | { kind: 'prop'; prop: RoomPropDef }
     | { kind: 'cat' }
+    | { kind: 'dog' }
     | { kind: 'chair'; chair: ChairDef }
     | { kind: 'floor' } {
     const snap = this.snapshot;
@@ -705,9 +800,12 @@ export class RoomStageEngine {
       }
     }
 
-    // 1b. Interactive wandering lobby cat (lobby / plaza only)
+    // 1b. Interactive wandering lobby cat & Border Collie dog (lobby / plaza only)
     if (!isGarden && this.cat.hitTest(x, y, this.width, this.height)) {
       return { kind: 'cat' };
+    }
+    if (!isGarden && this.dog.hitTest(x, y, this.width, this.height)) {
+      return { kind: 'dog' };
     }
 
     // 2. Host can click another player to kick (front-most zIndex first, scale-aware hitbox)
@@ -779,6 +877,10 @@ export class RoomStageEngine {
         break;
       case 'cat': {
         this.callbacks.onCatClick?.(this.cat.xPct, this.cat.yPct);
+        break;
+      }
+      case 'dog': {
+        this.callbacks.onDogClick?.(this.dog.xPct, this.dog.yPct);
         break;
       }
       case 'player':
@@ -860,8 +962,9 @@ export class RoomStageEngine {
 
     // 1b. Live 60fps animated backyard garden elements (swimming fish, swaying crops, ripples, fireflies)
     this.gardenFxG.visible = isGarden;
-    // 1c. Interactive wandering lobby cat (visible in lobby room & New Year plaza)
+    // 1c. Interactive wandering lobby cat & Border Collie dog (visible in lobby room & New Year plaza)
     this.cat.container.visible = !isGarden;
+    this.dog.container.visible = !isGarden;
     if (!isGarden) {
       this.cat.update(
         dtSec,
@@ -870,9 +973,20 @@ export class RoomStageEngine {
         this.timeSec,
         Boolean(snap.openPlaza),
         nowMs,
-        snap.catSeed ?? 'lobby'
+        snap.catSeed ?? 'lobby',
+        snap.catFatLevel ?? 0
       );
       this.cat.container.zIndex = Math.round(this.cat.yPct * 10);
+      this.dog.update(
+        dtSec,
+        w,
+        h,
+        this.timeSec,
+        Boolean(snap.openPlaza),
+        nowMs,
+        snap.catSeed ?? 'lobby'
+      );
+      this.dog.container.zIndex = Math.round(this.dog.yPct * 10);
     }
     if (isGarden) {
       drawGardenDynamic(this.gardenFxG, w, h, this.timeSec, snap.gardenState);
@@ -1169,7 +1283,28 @@ export class RoomStageEngine {
         isWalkingNow = st.walkAnim.mode === 'walking';
 
         if (res.footstepTriggered) {
-          this.particles.emitFootstep((st.x / 100) * w, (st.y / 100) * h + 2, res.stepDirX);
+          const fx = (st.x / 100) * w;
+          const fy = (st.y / 100) * h + 2;
+          const walkAngle = Math.atan2(res.stepDirY ?? 0, res.stepDirX);
+          const autoCatTrail = Boolean(p.isCatForm || p.soupEffects?.includes('cat_form'));
+          const autoHappyTrail = Boolean(p.isAcHappy || p.soupEffects?.includes('ac_happy'));
+          const isWinter = snap.theme === 'newyear' || snap.theme === 'christmas';
+
+          if (autoCatTrail) {
+            this.particles.emitPawPrint(fx, fy, walkAngle);
+          } else if (autoHappyTrail) {
+            this.particles.emitPetalTrail(fx, fy);
+          } else if (p.trailKind === 'paw_print') {
+            this.particles.emitPawPrint(fx, fy, walkAngle);
+          } else if (p.trailKind === 'petal_trail') {
+            this.particles.emitPetalTrail(fx, fy);
+          } else if (p.trailKind === 'star_dust') {
+            this.particles.emitStardustTrail(fx, fy);
+          } else if (p.trailKind === 'snow_step') {
+            this.particles.emitSnowFootprint(fx, fy, walkAngle, isWinter);
+          } else {
+            this.particles.emitFootstep(fx, fy, res.stepDirX);
+          }
         }
 
         if (st.pendingChair) {
@@ -1437,6 +1572,13 @@ export class RoomStageEngine {
         isBouncing: Boolean(p.soupEffects?.includes('bounce')),
         isCatForm: Boolean(p.isCatForm || p.soupEffects?.includes('cat_form')),
         isAcHappy: Boolean(p.isAcHappy || p.soupEffects?.includes('ac_happy')),
+        cheersProgress:
+          p.cheersStartAt !== undefined &&
+          p.cheersUntil !== undefined &&
+          nowMs >= p.cheersStartAt &&
+          nowMs < p.cheersUntil
+            ? Math.max(0, Math.min(1, (nowMs - p.cheersStartAt) / Math.max(1, p.cheersUntil - p.cheersStartAt)))
+            : -1,
       });
 
       st.pet.update(
@@ -1503,6 +1645,7 @@ export class RoomStageEngine {
       canvas.removeEventListener('pointerleave', this.handlePointerLeave);
       this.app.ticker.remove(this.tick);
       this.cat.destroy();
+      this.dog.destroy();
       this.kickFx.destroy();
       this.particles.destroy();
       this.app.destroy(true, { children: true });
@@ -1514,6 +1657,7 @@ export class RoomStageEngine {
       this.tableG.destroy({ children: true });
       this.gardenFxG.destroy({ children: true });
       this.cat.destroy();
+      this.dog.destroy();
       this.propsLayer.destroy({ children: true });
       this.playersLayer.destroy({ children: true });
       this.kickFx.destroy();

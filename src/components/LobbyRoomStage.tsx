@@ -66,8 +66,12 @@ import {
   NEWYEAR_2027_TAIWAN_MS,
   NewYearBannerEmblem,
   NewYearLanternGarland,
+  NY_PET_ITEMS,
+  NY_TRAIL_ITEMS,
   pickRandomBlessing,
   pickRandomFortune,
+  type NyShopPetId,
+  type NyTrailId,
 } from './NewYearDecor';
 import {
   NewYearGachaponModal,
@@ -163,6 +167,7 @@ interface LobbyRoomStageProps {
   wishCount?: number;
   gardenPlots?: Record<string, GardenPlotRecord | null> | null;
   hotpotFeed?: Record<string, Record<string, unknown>> | null;
+  catFeed?: Record<string, Record<string, unknown>> | null;
   onGardenPlotAction?: (
     plotIndex: number,
     action: 'plant' | 'water' | 'harvest',
@@ -170,13 +175,19 @@ interface LobbyRoomStageProps {
   ) => Promise<GardenPlotActionResult>;
   onUpdatePlazaPlayer?: (
     patch: Partial<PlayerState>,
-    opts?: { plazaPtsDelta?: number; addOutfitId?: string }
+    opts?: {
+      plazaPtsDelta?: number;
+      addOutfitId?: string;
+      addTrailId?: string;
+      addPetId?: string;
+    }
   ) => void;
   onSubmitHotpotDrop?: (
     ingredientId: string,
     pts: number,
     pose: PlayerLobbyPose
   ) => void;
+  onLogCatAction?: (action: 'feed' | 'wand') => void;
 }
 
 interface LocalVisualState {
@@ -194,6 +205,8 @@ interface LocalVisualState {
   drinkUntil?: number;
   unwrapStartAt?: number;
   unwrapUntil?: number;
+  cheersStartAt?: number;
+  cheersUntil?: number;
   effectType?: PlayerPoseEffect | null;
   effectStartAt?: number;
   effectUntil?: number;
@@ -283,9 +296,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   wishCount: _wishCount = 0,
   gardenPlots = null,
   hotpotFeed = null,
+  catFeed = null,
   onGardenPlotAction,
   onUpdatePlazaPlayer,
   onSubmitHotpotDrop,
+  onLogCatAction,
 }) => {
   const isXmas = theme === 'christmas';
   const isNewYear = theme === 'newyear';
@@ -322,10 +337,40 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const [hotpotSplashTick, setHotpotSplashTick] = useState(0);
   const seenHotpotIdsRef = useRef<Set<string>>(new Set());
   const seenCatPoseRef = useRef<Map<string, number>>(new Map());
+  const seenDogPoseRef = useRef<Map<string, number>>(new Map());
   const seenChatBurstRef = useRef<Map<string, number>>(new Map());
+  const cheersWindowRef = useRef<Map<string, number>>(new Map());
+  const lastConfettiFeverAtRef = useRef<number>(0);
+  const [petMenu, setPetMenu] = useState<{
+    kind: 'cat' | 'dog';
+    xPct: number;
+    yPct: number;
+  } | null>(null);
   const isReadyLockedRef = useRef(false);
   const initializedHotpotRef = useRef(false);
   const [gachaponOpen, setGachaponOpen] = useState(false);
+
+  // Synced cat chubbiness derived from feed/cat log (3 -> lv1, 5 -> lv2, 7+ -> lv3; wand trims -1)
+  const { catFeedScore, catFatLevel } = useMemo(() => {
+    if (!catFeed || typeof catFeed !== 'object') {
+      return { catFeedScore: 0, catFatLevel: 0 as 0 | 1 | 2 | 3 };
+    }
+    const entries = Object.values(catFeed)
+      .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === 'object'))
+      .sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+    let score = 0;
+    for (const e of entries) {
+      if (e.text === 'feed') score += 1;
+      else if (e.text === 'wand') score = Math.max(0, score - 1);
+    }
+    const level: 0 | 1 | 2 | 3 =
+      score >= 7 ? 3 : score >= 5 ? 2 : score >= 3 ? 1 : 0;
+    return { catFeedScore: score, catFatLevel: level };
+  }, [catFeed]);
+  const catFatScoreRef = useRef(catFeedScore);
+  useEffect(() => {
+    catFatScoreRef.current = catFeedScore;
+  }, [catFeedScore]);
   const [fortuneCooldownUntil, setFortuneCooldownUntil] = useState(0);
   const [plazaNotice, setPlazaNotice] = useState<string | null>(null);
   const plazaNoticeTimerRef = useRef<number | null>(null);
@@ -349,6 +394,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   };
 
   const cancelPendingHotpotDrop = () => {
+    setPetMenu(null);
     if (pendingHotpotDropTimerRef.current !== null) {
       window.clearTimeout(pendingHotpotDropTimerRef.current);
       pendingHotpotDropTimerRef.current = null;
@@ -461,12 +507,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     onChairClick: (chair: ChairDef) => void;
     onPropClick: (prop: RoomPropDef) => void;
     onCatClick: (catXPct: number, catYPct: number) => void;
+    onDogClick: (dogXPct: number, dogYPct: number) => void;
     onPlayerClick: (playerId: string) => void;
   }>({
     onFloorClick: () => {},
     onChairClick: () => {},
     onPropClick: () => {},
     onCatClick: () => {},
+    onDogClick: () => {},
     onPlayerClick: () => {},
   });
 
@@ -481,6 +529,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       onChairClick: (chair) => handlersRef.current.onChairClick(chair),
       onPropClick: (prop) => handlersRef.current.onPropClick(prop),
       onCatClick: (catXPct, catYPct) => handlersRef.current.onCatClick(catXPct, catYPct),
+      onDogClick: (dogXPct, dogYPct) => handlersRef.current.onDogClick(dogXPct, dogYPct),
       onPlayerClick: (playerId) => handlersRef.current.onPlayerClick(playerId),
       onInitError: (msg) => setStageError(msg),
       onOverlayFrame: (transforms: Map<string, PlayerOverlayTransform>) => {
@@ -824,7 +873,35 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             }
           : {};
 
-        // Trigger PixiJS firework / cheers bursts from quick-chat messages (e.g. 跨年祝福)
+        // Trigger PixiJS firework / cheers bursts & overhead clinking glasses from quick-chat messages
+        let cheersStartAtPatch: number | undefined;
+        let cheersUntilPatch: number | undefined;
+        const recordCheersFever = (cheererId: string, burstX: number, burstY: number) => {
+          cheersStartAtPatch = now;
+          cheersUntilPatch = now + 2400;
+          engineRef.current?.emitCheersAt(burstX, burstY);
+          sfx.cheers();
+
+          const windowMs = 6_000;
+          cheersWindowRef.current.set(cheererId, now);
+          for (const [uid, ts] of cheersWindowRef.current.entries()) {
+            if (now - ts > windowMs) cheersWindowRef.current.delete(uid);
+          }
+          const activeCount = sortedPlayers.filter((pl) => pl.online !== false).length;
+          const threshold =
+            activeCount <= 1 ? 999 : Math.max(2, Math.min(3, Math.ceil(activeCount * 0.5)));
+          if (
+            cheersWindowRef.current.size >= threshold &&
+            now - lastConfettiFeverAtRef.current > 8_000
+          ) {
+            lastConfettiFeverAtRef.current = now;
+            cheersWindowRef.current.clear();
+            engineRef.current?.emitConfettiRain();
+            sfx.newyearFanfare();
+            showPlazaNotice('🥂 全場同時乾杯狂歡！彩色紙花雨降臨～');
+          }
+        };
+
         if (hasNewChat && chatMsg?.t && seenChatBurstRef.current.get(p.id) !== chatMsg.t) {
           const text = chatMsg.text;
           const burstX = existing.x;
@@ -835,8 +912,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             sfx.firework();
           } else if (text.startsWith('🥂')) {
             seenChatBurstRef.current.set(p.id, chatMsg.t);
-            engineRef.current?.emitCheersAt(burstX, burstY);
-            sfx.cheers();
+            recordCheersFever(p.id, burstX, burstY);
           }
         }
 
@@ -879,7 +955,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               ? p.pos.ef
               : null;
 
-          // Synced PixiJS firework / cheers / cat interactions from player emotes
+          // Synced PixiJS firework / cheers / cat / dog interactions from player emotes
           if (poseTs && seenFireworkPoseRef.current.get(p.id) !== poseTs) {
             const em = p.pos?.em ?? '';
             if (em.startsWith('🎆')) {
@@ -888,14 +964,26 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               sfx.firework();
             } else if (em.startsWith('🥂')) {
               seenFireworkPoseRef.current.set(p.id, poseTs);
-              engineRef.current?.emitCheersAt(targetX, targetY);
-              sfx.cheers();
+              recordCheersFever(p.id, targetX, targetY);
             } else if (em.startsWith('🍲')) {
               seenFireworkPoseRef.current.set(p.id, poseTs);
               sfx.hotpot();
             } else if (em.startsWith('🐱') && p.id !== currentUserId && seenCatPoseRef.current.get(p.id) !== poseTs) {
               seenCatPoseRef.current.set(p.id, poseTs);
-              engineRef.current?.triggerCatInteract();
+              if (em.includes('逗貓棒')) {
+                engineRef.current?.triggerCatWand();
+              } else {
+                engineRef.current?.triggerCatInteract();
+              }
+            } else if (em.startsWith('🐶') && p.id !== currentUserId && seenDogPoseRef.current.get(p.id) !== poseTs) {
+              seenDogPoseRef.current.set(p.id, poseTs);
+              if (em.includes('飛盤')) {
+                engineRef.current?.triggerDogPlay('frisbee');
+              } else if (em.includes('球')) {
+                engineRef.current?.triggerDogPlay('ball');
+              } else {
+                engineRef.current?.triggerDogInteract();
+              }
             }
           }
           const hasActiveTimedEffect =
@@ -925,6 +1013,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             arrivesAt: nextArrivesAt,
             lastPoseTs: poseTs,
             ...chatPatch,
+            ...(cheersUntilPatch !== undefined
+              ? { cheersStartAt: cheersStartAtPatch, cheersUntil: cheersUntilPatch }
+              : {}),
             ...(triggeredCoffee
               ? {
                   unwrapStartAt: undefined,
@@ -993,10 +1084,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       }
                   : {}),
           };
-        } else if (hasNewChat) {
+        } else if (hasNewChat || cheersUntilPatch !== undefined) {
           next[p.id] = {
             ...existing,
             ...chatPatch,
+            ...(cheersUntilPatch !== undefined
+              ? { cheersStartAt: cheersStartAtPatch, cheersUntil: cheersUntilPatch }
+              : {}),
           };
         } else {
           next[p.id] = existing;
@@ -1123,6 +1217,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           (v.drinkUntil !== undefined && clockNow < v.drinkUntil + 120) ||
           (v.unwrapUntil !== undefined && clockNow < v.unwrapUntil + 120) ||
           (v.glowUntil !== undefined && clockNow < v.glowUntil + 120) ||
+          (v.cheersUntil !== undefined && clockNow < v.cheersUntil + 220) ||
           (v.effectUntil !== undefined && clockNow < v.effectUntil + 220)
       ) ||
         sortedPlayers.some(
@@ -1312,6 +1407,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       }
       setRoomTransition(null);
       setGachaponOpen(false);
+      setPetMenu(null);
       setGardenWalkCancelTick((t) => t + 1);
       onCancelPendingProp?.();
     }
@@ -1953,16 +2049,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     pendingHotpotDropTimerRef.current = window.setTimeout(checkArrival, 120);
   };
 
-  const handleCatClick = (catXPct: number, catYPct: number) => {
-    if (!openPlaza || !isWaiting || hostStarting || !onMovePose) return;
-    if (guardReadyLock()) return;
-    if (localRoom !== 'plaza') return;
-    cancelPendingPose();
-    cancelPendingHotpotDrop();
-    if (roomTransition?.phase === 'walking') {
-      cancelPendingRoomSwitch();
-    }
-
+  const runCatFeed = (
+    catXPct: number,
+    catYPct: number,
+    carriedAtClick: HotpotIngredientDef
+  ) => {
     const liveEnginePos = engineRef.current?.getPlayerPosition(currentUserId);
     const curX = liveEnginePos?.x ?? currentPlayer?.pos?.x ?? 50;
     const curY = liveEnginePos?.y ?? currentPlayer?.pos?.y ?? 62;
@@ -1970,9 +2061,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     const spotX = Math.max(10, Math.min(90, catXPct + side));
     const spotY = Math.max(26, Math.min(88, catYPct + 2));
     const waitMs = estimateWalkWaitMs(curX, curY, spotX, spotY, { openPlaza: true });
-    const carriedAtClick = myCarriedIngredient;
 
-    const performCatInteract = () => {
+    const performCatFeed = () => {
       if (localRoomRef.current !== 'plaza' || isReadyLockedRef.current) return;
       engineRef.current?.triggerCatInteract();
       const now = getNowRef.current();
@@ -1985,7 +2075,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           if (!kingCrab) return;
           sfx.newyearFanfare();
           lastMoveSentAtRef.current = Date.now();
-          onMovePose({
+          onMovePose?.({
             x: spotX,
             y: spotY,
             c: null,
@@ -2002,7 +2092,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         }
         sfx.powerup();
         lastMoveSentAtRef.current = Date.now();
-        onMovePose({
+        onMovePose?.({
           x: spotX,
           y: spotY,
           c: null,
@@ -2019,12 +2109,22 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       }
 
       if (carriedNow?.id === 'cat_food') {
+        onLogCatAction?.('feed');
+        const nextScore = catFatScoreRef.current + 1;
+        const fatHint =
+          nextScore === 7
+            ? ' 圓滾滾到極點啦，快玩逗貓棒幫牠減肥！'
+            : nextScore === 5
+              ? ' 貓咪又變胖了一點～玩逗貓棒可減肥喔！'
+              : nextScore === 3
+                ? ' 貓咪吃太多開始發福啦！（玩逗貓棒可變瘦）'
+                : '';
         const canGiftKombu = !collectedDreamIds.includes('kombu');
         const giftKombu = canGiftKombu ? getIngredientById('kombu') : null;
         if (giftKombu && Math.random() < 0.5) {
           sfx.powerup();
           lastMoveSentAtRef.current = Date.now();
-          onMovePose({
+          onMovePose?.({
             x: spotX,
             y: spotY,
             c: null,
@@ -2037,13 +2137,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             t: now,
           });
           showPlazaNotice(
-            `🐱 貓咪吃掉貓飼料後超開心，叼了食材 ${giftKombu.emoji} ${giftKombu.name} 給你！`
+            `🐱 貓咪吃掉貓飼料後超開心，叼了食材 ${giftKombu.emoji} ${giftKombu.name} 給你！${fatHint}`
           );
           return;
         }
         sfx.powerup();
         lastMoveSentAtRef.current = Date.now();
-        onMovePose({
+        onMovePose?.({
           x: spotX,
           y: spotY,
           c: null,
@@ -2055,35 +2155,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           hp: liveMe?.pos?.hp ?? null,
           t: now,
         });
-        showPlazaNotice('🐱 貓咪呼嚕呼嚕～開心地把貓飼料吃光光了！');
-        return;
+        showPlazaNotice(`🐱 貓咪呼嚕呼嚕～開心地把貓飼料吃光光了！${fatHint}`);
       }
-
-      // Emit a lightweight cat emote pose so all other devices also see the cat hop & meow
-      lastMoveSentAtRef.current = Date.now();
-      onMovePose({
-        x: spotX,
-        y: spotY,
-        c: null,
-        pr: null,
-        em: carriedNow ? '🐱 喵～' : '🐱 蹭蹭貓咪～',
-        ef: null,
-        r: 'plaza',
-        carry: carriedNow?.id ?? null,
-        hp: liveMe?.pos?.hp ?? null,
-        t: now,
-      });
-
-      if (carriedNow) {
-        showPlazaNotice('🐱 貓咪喵了一聲～看起來對這樣東西沒什麼興趣');
-        return;
-      }
-
-      showPlazaNotice('🐱 貓咪蹭了蹭你～發出舒服的呼嚕聲！');
     };
 
     if (waitMs === 0) {
-      performCatInteract();
+      performCatFeed();
       return;
     }
 
@@ -2091,7 +2168,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     showPlazaNotice('🚶 走去找貓咪...');
     const now = getNowRef.current();
     lastMoveSentAtRef.current = Date.now();
-    onMovePose({
+    onMovePose?.({
       x: spotX,
       y: spotY,
       c: null,
@@ -2099,15 +2176,265 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       em: null,
       ef: null,
       r: 'plaza',
-      carry: carriedAtClick?.id ?? null,
+      carry: carriedAtClick.id,
       hp: currentPlayer?.pos?.hp ?? null,
       t: now,
     });
 
     pendingCatTimerRef.current = window.setTimeout(() => {
       pendingCatTimerRef.current = null;
-      performCatInteract();
+      performCatFeed();
     }, waitMs);
+  };
+
+  const handleCatClick = (catXPct: number, catYPct: number) => {
+    if (!isWaiting || hostStarting || !onMovePose) return;
+    if (guardReadyLock()) return;
+    if (openPlaza && localRoom !== 'plaza') return;
+    cancelPendingPose();
+    cancelPendingHotpotDrop();
+    if (roomTransition?.phase === 'walking') {
+      cancelPendingRoomSwitch();
+    }
+
+    if (openPlaza && myCarriedIngredient && (myCarriedIngredient.id === 'sea_bream' || myCarriedIngredient.id === 'cat_food')) {
+      runCatFeed(catXPct, catYPct, myCarriedIngredient);
+      return;
+    }
+
+    sfx.click();
+    setPetMenu({ kind: 'cat', xPct: catXPct, yPct: catYPct });
+  };
+
+  const handleDogClick = (dogXPct: number, dogYPct: number) => {
+    if (!isWaiting || hostStarting || !onMovePose) return;
+    if (guardReadyLock()) return;
+    if (openPlaza && localRoom !== 'plaza') return;
+    cancelPendingPose();
+    cancelPendingHotpotDrop();
+    if (roomTransition?.phase === 'walking') {
+      cancelPendingRoomSwitch();
+    }
+    sfx.click();
+    setPetMenu({ kind: 'dog', xPct: dogXPct, yPct: dogYPct });
+  };
+
+  const walkToPetAndAct = (
+    targetKind: 'cat' | 'dog',
+    walkLabel: string,
+    perform: (spotX: number, spotY: number) => void
+  ) => {
+    if (!isWaiting || hostStarting || !onMovePose) return;
+    if (guardReadyLock()) return;
+    if (openPlaza && localRoom !== 'plaza') return;
+    cancelPendingPose();
+    cancelPendingHotpotDrop();
+    if (roomTransition?.phase === 'walking') {
+      cancelPendingRoomSwitch();
+    }
+
+    const petPos =
+      targetKind === 'cat'
+        ? engineRef.current?.getCatPos()
+        : engineRef.current?.getDogPos();
+    const petX = petPos?.xPct ?? petMenu?.xPct ?? 50;
+    const petY = petPos?.yPct ?? petMenu?.yPct ?? 65;
+
+    const liveEnginePos = engineRef.current?.getPlayerPosition(currentUserId);
+    const curX = liveEnginePos?.x ?? currentPlayer?.pos?.x ?? 50;
+    const curY = liveEnginePos?.y ?? currentPlayer?.pos?.y ?? 62;
+    const side = curX <= petX ? -7.5 : 7.5;
+    const rawSpotX = Math.max(10, Math.min(90, petX + side));
+    const rawSpotY = Math.max(26, Math.min(88, petY + 2));
+    const spot = openPlaza
+      ? { x: rawSpotX, y: rawSpotY }
+      : pushOutsideObstacles(rawSpotX, rawSpotY, false);
+    const waitMs = estimateWalkWaitMs(curX, curY, spot.x, spot.y, { openPlaza });
+
+    if (waitMs === 0) {
+      perform(spot.x, spot.y);
+      return;
+    }
+
+    engineRef.current?.emitClickPing(spot.x, spot.y);
+    showPlazaNotice(walkLabel);
+    const now = getNowRef.current();
+    lastMoveSentAtRef.current = Date.now();
+    onMovePose({
+      x: spot.x,
+      y: spot.y,
+      c: null,
+      pr: null,
+      em: null,
+      ef: null,
+      ...(openPlaza
+        ? {
+            r: 'plaza' as const,
+            carry: currentPlayer?.pos?.carry ?? null,
+            hp: currentPlayer?.pos?.hp ?? null,
+          }
+        : {}),
+      t: now,
+    });
+
+    pendingCatTimerRef.current = window.setTimeout(() => {
+      pendingCatTimerRef.current = null;
+      if ((openPlaza && localRoomRef.current !== 'plaza') || isReadyLockedRef.current) return;
+      perform(spot.x, spot.y);
+    }, waitMs);
+  };
+
+  const handleCatMenuAction = (action: 'pet' | 'wand') => {
+    walkToPetAndAct(
+      'cat',
+      action === 'wand' ? '🚶 拿著逗貓棒去找貓咪...' : '🚶 走去找貓咪...',
+      (spotX, spotY) => {
+        const now = getNowRef.current();
+        const liveMe = latestMeRef.current;
+        if (action === 'wand') {
+          engineRef.current?.triggerCatWand();
+          sfx.click();
+          const wasFat = catFatScoreRef.current > 0;
+          const prevLevel =
+            catFatScoreRef.current >= 7
+              ? 3
+              : catFatScoreRef.current >= 5
+                ? 2
+                : catFatScoreRef.current >= 3
+                  ? 1
+                  : 0;
+          const nextScore = Math.max(0, catFatScoreRef.current - 1);
+          const nextLevel =
+            nextScore >= 7 ? 3 : nextScore >= 5 ? 2 : nextScore >= 3 ? 1 : 0;
+          onLogCatAction?.('wand');
+          lastMoveSentAtRef.current = Date.now();
+          onMovePose?.({
+            x: spotX,
+            y: spotY,
+            c: null,
+            pr: null,
+            em: '🐱 玩逗貓棒～',
+            ef: null,
+            ...(openPlaza
+              ? {
+                  r: 'plaza' as const,
+                  carry: liveMe?.pos?.carry ?? null,
+                  hp: liveMe?.pos?.hp ?? null,
+                }
+              : {}),
+            t: now,
+          });
+          showPlazaNotice(
+            nextLevel < prevLevel
+              ? '🐱 貓咪瘋狂追逐逗貓棒～成功瘦了一階！'
+              : wasFat
+                ? '🐱 你揮舞逗貓棒陪牠玩耍！貓咪跳躍追逐，好像變輕盈了一點～'
+                : '🐱 你揮舞逗貓棒！貓咪飛撲追逐羽毛超開心～'
+          );
+          return;
+        }
+
+        engineRef.current?.triggerCatInteract();
+        sfx.click();
+        lastMoveSentAtRef.current = Date.now();
+        onMovePose?.({
+          x: spotX,
+          y: spotY,
+          c: null,
+          pr: null,
+          em: '🐱 蹭蹭貓咪～',
+          ef: null,
+          ...(openPlaza
+            ? {
+                r: 'plaza' as const,
+                carry: liveMe?.pos?.carry ?? null,
+                hp: liveMe?.pos?.hp ?? null,
+              }
+            : {}),
+          t: now,
+        });
+        showPlazaNotice('🐱 貓咪蹭了蹭你～發出舒服的呼嚕聲！');
+      }
+    );
+  };
+
+  const handleDogMenuAction = (action: 'pet' | 'frisbee' | 'ball') => {
+    walkToPetAndAct(
+      'dog',
+      action === 'frisbee'
+        ? '🚶 拿著飛盤去找邊牧...'
+        : action === 'ball'
+          ? '🚶 拿著球球去找邊牧...'
+          : '🚶 走去找邊牧小狗...',
+      (spotX, spotY) => {
+        const now = getNowRef.current();
+        const liveMe = latestMeRef.current;
+        sfx.click();
+        if (action === 'frisbee') {
+          engineRef.current?.triggerDogPlay('frisbee');
+          lastMoveSentAtRef.current = Date.now();
+          onMovePose?.({
+            x: spotX,
+            y: spotY,
+            c: null,
+            pr: null,
+            em: '🐶 丟飛盤～',
+            ef: null,
+            ...(openPlaza
+              ? {
+                  r: 'plaza' as const,
+                  carry: liveMe?.pos?.carry ?? null,
+                  hp: liveMe?.pos?.hp ?? null,
+                }
+              : {}),
+            t: now,
+          });
+          showPlazaNotice('🐶 飛盤飛出去啦！邊牧帥氣衝刺接住飛盤！');
+          return;
+        }
+        if (action === 'ball') {
+          engineRef.current?.triggerDogPlay('ball');
+          lastMoveSentAtRef.current = Date.now();
+          onMovePose?.({
+            x: spotX,
+            y: spotY,
+            c: null,
+            pr: null,
+            em: '🐶 玩球球～',
+            ef: null,
+            ...(openPlaza
+              ? {
+                  r: 'plaza' as const,
+                  carry: liveMe?.pos?.carry ?? null,
+                  hp: liveMe?.pos?.hp ?? null,
+                }
+              : {}),
+            t: now,
+          });
+          showPlazaNotice('🐶 邊牧追著彈跳網球跑來跑去，超有活力！');
+          return;
+        }
+        engineRef.current?.triggerDogInteract();
+        lastMoveSentAtRef.current = Date.now();
+        onMovePose?.({
+          x: spotX,
+          y: spotY,
+          c: null,
+          pr: null,
+          em: '🐶 撫摸邊牧～',
+          ef: null,
+          ...(openPlaza
+            ? {
+                r: 'plaza' as const,
+                carry: liveMe?.pos?.carry ?? null,
+                hp: liveMe?.pos?.hp ?? null,
+              }
+            : {}),
+          t: now,
+        });
+        showPlazaNotice('🐶 邊牧開心地搖著尾巴蹭蹭你的手！');
+      }
+    );
   };
 
   const handleDrinkSoup = () => {
@@ -2158,6 +2485,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       onChairClick: handleChairInteract,
       onPropClick: handlePropInteract,
       onCatClick: handleCatClick,
+      onDogClick: handleDogClick,
       onPlayerClick: (playerId: string) => {
         if (!isWaiting || !isCurrentHost || playerId === currentUserId || hostStarting) return;
         const target = sortedPlayers.find((p) => p.id === playerId);
@@ -2212,6 +2540,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       let effectType: PlayerPoseEffect | null = null;
       let effectStartAt: number | undefined;
       let effectUntil: number | undefined;
+      let cheersStartAt: number | undefined;
+      let cheersUntil: number | undefined;
 
       if (isPlayingStage) {
         const seatId = playingSeatMap.get(player.id) ?? 0;
@@ -2238,6 +2568,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         effectType = vis.effectType ?? null;
         effectStartAt = vis.effectStartAt;
         effectUntil = vis.effectUntil;
+        cheersStartAt = vis.cheersStartAt;
+        cheersUntil = vis.cheersUntil;
 
         const sinceDrop = clockNow - vis.droppedAt;
         arrived = clockNow >= vis.arrivesAt - 60;
@@ -2491,6 +2823,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         soupEffects: activeSoupEffects,
         isCatForm: activeSoupEffects.includes('cat_form'),
         isAcHappy: activeSoupEffects.includes('ac_happy'),
+        trailKind:
+          (player.nyTrail as
+            | 'snow_step'
+            | 'star_dust'
+            | 'paw_print'
+            | 'petal_trail'
+            | null) ?? null,
+        cheersStartAt,
+        cheersUntil,
         petKind:
           player.nyBuff &&
           player.nyBuff.until > clockNow &&
@@ -2505,7 +2846,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             ? player.nyBuff.kind === 'good'
               ? 'luck'
               : 'devil'
-            : null,
+            : ((player.nyPet as
+                | 'shiba'
+                | 'kitty'
+                | 'snowman'
+                | 'ingot'
+                | null) ?? null),
       };
 
       return { player, isHost, isMe, isOffline, compactBody, isGiant, statusChip, snap };
@@ -2544,6 +2890,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       mapId: openPlaza ? localRoom : 'plaza',
       gardenState: openPlaza && localRoom === 'garden' ? gardenState : undefined,
       catSeed: roomCode || 'lobby',
+      catFatLevel,
       stageMode,
       isWaiting,
       isPlayingStage,
@@ -2591,6 +2938,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     hostId,
     gardenState,
     roomCode,
+    catFatLevel,
   ]);
 
   const nyCountdown = formatCountdownParts(nyRemainMs);
@@ -3634,6 +3982,96 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             )}
         </AnimatePresence>
 
+        {/* Floating Pet Interaction Menu (Cat: Pet/Wand, Dog: Pet/Frisbee/Ball) */}
+        <AnimatePresence>
+          {isWaiting && petMenu && (!openPlaza || localRoom === 'plaza') && (
+            <motion.div
+              key={`pet-menu-${petMenu.kind}`}
+              initial={{ opacity: 0, scale: 0.85, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.85, y: 6 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+              onClick={(e) => e.stopPropagation()}
+              className="pointer-events-none absolute inset-x-2 flex -translate-y-full"
+              style={{
+                top: `${Math.max(28, Math.min(82, petMenu.yPct - 5))}%`,
+                justifyContent:
+                  petMenu.xPct < 34
+                    ? 'flex-start'
+                    : petMenu.xPct > 66
+                      ? 'flex-end'
+                      : 'center',
+                zIndex: 340,
+              }}
+            >
+              <div className="pointer-events-auto flex max-w-full flex-col items-center gap-1.5 rounded-2xl border border-amber-300/80 bg-stone-950/92 px-2 py-1.5 text-white shadow-xl backdrop-blur-sm sm:px-2.5 sm:py-2">
+                <div className="flex w-full items-center justify-between gap-2 px-0.5">
+                  <span className="flex items-center gap-1 whitespace-nowrap text-[11px] font-black text-amber-200">
+                    {petMenu.kind === 'cat' ? '🐱 橘貓' : '🐶 邊牧'}
+                    {petMenu.kind === 'cat' && catFatLevel > 0 && (
+                      <span className="rounded-full bg-amber-500/30 px-1.5 py-0.2 text-[9px] font-black text-amber-100 ring-1 ring-amber-300/40">
+                        {catFatLevel === 3 ? '超圓胖' : catFatLevel === 2 ? '圓滾滾' : '微發福'}
+                      </span>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="關閉互動選單"
+                    onClick={() => setPetMenu(null)}
+                    className="cursor-pointer rounded-full px-1 text-[11px] font-black text-stone-400 transition hover:bg-white/10 hover:text-white"
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className="flex items-center gap-1 sm:gap-1.5">
+                  {petMenu.kind === 'cat' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleCatMenuAction('pet')}
+                        className="cursor-pointer whitespace-nowrap rounded-xl border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-black text-white transition hover:bg-white/20 active:scale-95 sm:px-2.5 sm:text-[11px]"
+                      >
+                        🤚 撫摸
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCatMenuAction('wand')}
+                        className="cursor-pointer whitespace-nowrap rounded-xl bg-gradient-to-r from-amber-400 to-rose-400 px-2 py-1 text-[10px] font-black text-stone-950 shadow-sm transition hover:brightness-110 active:scale-95 sm:px-2.5 sm:text-[11px]"
+                      >
+                        🪶 玩逗貓棒
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleDogMenuAction('pet')}
+                        className="cursor-pointer whitespace-nowrap rounded-xl border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-black text-white transition hover:bg-white/20 active:scale-95 sm:px-2.5 sm:text-[11px]"
+                      >
+                        🤚 撫摸
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDogMenuAction('frisbee')}
+                        className="cursor-pointer whitespace-nowrap rounded-xl bg-gradient-to-r from-sky-400 to-cyan-300 px-2 py-1 text-[10px] font-black text-stone-950 shadow-sm transition hover:brightness-110 active:scale-95 sm:px-2.5 sm:text-[11px]"
+                      >
+                        🥏 丟飛盤
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDogMenuAction('ball')}
+                        className="cursor-pointer whitespace-nowrap rounded-xl bg-gradient-to-r from-lime-400 to-emerald-400 px-2 py-1 text-[10px] font-black text-stone-950 shadow-sm transition hover:brightness-110 active:scale-95 sm:px-2.5 sm:text-[11px]"
+                      >
+                        🎾 玩球
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Kick Victim Crisp Label Overlay */}
         {isWaiting && activeKick && kickElapsed < 3550 && (
           <div
@@ -3745,6 +4183,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         points={currentPlayer?.plazaPts ?? 0}
         ownedOutfits={currentPlayer?.nyOutfits ?? []}
         equippedOutfit={currentPlayer?.nyOutfit ?? null}
+        ownedTrails={currentPlayer?.nyTrails ?? []}
+        equippedTrail={currentPlayer?.nyTrail ?? null}
+        ownedPets={currentPlayer?.nyPets ?? []}
+        equippedPet={currentPlayer?.nyPet ?? null}
         hasCarriedIngredient={Boolean(myCarriedIngredient)}
         collectedDreamIds={collectedDreamIds}
         onPullResult={(reward: GachaponReward, costPts: number) => {
@@ -3799,6 +4241,46 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         }}
         onEquipOutfit={(outfitId: string | null) => {
           onUpdatePlazaPlayer?.({ nyOutfit: outfitId });
+        }}
+        onBuyOrEquipTrail={(trailId: NyTrailId, costPts: number, isBuy: boolean) => {
+          const item = NY_TRAIL_ITEMS.find((t) => t.id === trailId);
+          onUpdatePlazaPlayer?.(
+            { nyTrail: trailId },
+            isBuy
+              ? { plazaPtsDelta: -costPts, addTrailId: trailId }
+              : undefined
+          );
+          if (item) {
+            showPlazaNotice(
+              isBuy
+                ? `✨ 兌換並裝備了「${item.name}」！走動時會留下專屬效果喔～`
+                : `✨ 已裝備「${item.name}」！`
+            );
+          }
+        }}
+        onUnequipTrail={() => {
+          onUpdatePlazaPlayer?.({ nyTrail: null });
+          showPlazaNotice('已卸下腳印／拖尾效果');
+        }}
+        onBuyOrEquipPet={(petId: NyShopPetId, costPts: number, isBuy: boolean) => {
+          const item = NY_PET_ITEMS.find((pt) => pt.id === petId);
+          onUpdatePlazaPlayer?.(
+            { nyPet: petId },
+            isBuy
+              ? { plazaPtsDelta: -costPts, addPetId: petId }
+              : undefined
+          );
+          if (item) {
+            showPlazaNotice(
+              isBuy
+                ? `🐾 兌換並帶上了隨行寵物「${item.name}」！`
+                : `🐾 已切換隨行寵物「${item.name}」！`
+            );
+          }
+        }}
+        onUnequipPet={() => {
+          onUpdatePlazaPlayer?.({ nyPet: null });
+          showPlazaNotice('已收回隨行寵物');
         }}
       />
     </div>

@@ -61,8 +61,13 @@ export interface PixiPlayerSnapshot {
   isCatForm?: boolean;
   /** Whether player has the 8-dream-ingredient Animal Crossing happy flower effect */
   isAcHappy?: boolean;
-  /** Animated follower pet driven by active fortune buff/debuff */
-  petKind?: 'luck' | 'devil' | null;
+  /** Animated follower pet driven by active fortune buff/debuff or shop-equipped pet */
+  petKind?: 'luck' | 'devil' | 'shiba' | 'kitty' | 'snowman' | 'ingot' | null;
+  /** Equipped walking footprint / trail effect */
+  trailKind?: 'snow_step' | 'star_dust' | 'paw_print' | 'petal_trail' | null;
+  /** Synced cheers clinking-glasses overhead animation timestamps */
+  cheersStartAt?: number;
+  cheersUntil?: number;
 }
 
 export interface PixiKickSnapshot {
@@ -96,6 +101,8 @@ export interface PixiStageSnapshot {
   mapId?: LobbyRoomMapId;
   gardenState?: GardenVisualState;
   catSeed?: string;
+  /** Synced cat chubbiness level: 0 (slim), 1 (3 cans), 2 (5 cans), 3 (7+ cans) */
+  catFatLevel?: 0 | 1 | 2 | 3;
   stageMode: StageMode;
   isWaiting: boolean;
   isPlayingStage: boolean;

@@ -10,6 +10,7 @@ export interface WalkUpdateResult {
   arrived: boolean;
   footstepTriggered: boolean;
   stepDirX: number;
+  stepDirY?: number;
   pose: CrewmateRigPose;
 }
 
@@ -125,6 +126,7 @@ export class WalkAnimation {
     let arrived = false;
     let footstepTriggered = false;
     let stepDirX = this.facing === 'right' ? 1 : -1;
+    let stepDirY = 0;
     let moveSpeedMult = 1.0;
 
     if (this.mode === 'walking') {
@@ -147,6 +149,7 @@ export class WalkAnimation {
           this.facing = dx >= 0 ? 'right' : 'left';
         }
         stepDirX = dx >= 0 ? 1 : -1;
+        stepDirY = dist > 0.001 ? dy / dist : 0;
         this.targetLookX = this.facing === 'right' ? 0.85 : -0.85;
         this.targetLookY = Math.max(-0.35, Math.min(0.35, (dy / (dist || 1)) * 0.35));
 
@@ -176,7 +179,7 @@ export class WalkAnimation {
     }
 
     const pose = this.computePose(dt, this.mode === 'walking', moveSpeedMult);
-    return { xPct, yPct, arrived, footstepTriggered, stepDirX, pose };
+    return { xPct, yPct, arrived, footstepTriggered, stepDirX, stepDirY, pose };
   }
 
   /**

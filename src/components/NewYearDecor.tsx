@@ -132,6 +132,98 @@ export function getNyOutfitById(id: string | null | undefined): NyRareOutfitDef 
   return NY_RARE_OUTFITS.find((o) => o.id === id) ?? null;
 }
 
+export type NyTrailId = 'snow_step' | 'star_dust' | 'paw_print' | 'petal_trail';
+
+export interface NyTrailItemDef {
+  id: NyTrailId;
+  name: string;
+  emoji: string;
+  costPts: number;
+  desc: string;
+  badgeClass: string;
+}
+
+export const NY_TRAIL_ITEMS: NyTrailItemDef[] = [
+  {
+    id: 'snow_step',
+    name: '雪地腳印',
+    emoji: '👣',
+    costPts: 25,
+    desc: '走動時踩出淡淡的冬日雪地腳印。',
+    badgeClass: 'from-sky-100 to-slate-200 text-sky-900',
+  },
+  {
+    id: 'star_dust',
+    name: '星屑拖尾',
+    emoji: '✨',
+    costPts: 35,
+    desc: '踏出的每一步都閃耀細碎金銀星屑。',
+    badgeClass: 'from-amber-100 to-yellow-200 text-amber-900',
+  },
+  {
+    id: 'paw_print',
+    name: '小肉球印',
+    emoji: '🐾',
+    costPts: 30,
+    desc: '在地上留下粉嫩可愛的貓咪肉球印！',
+    badgeClass: 'from-rose-100 to-pink-200 text-rose-900',
+  },
+  {
+    id: 'petal_trail',
+    name: '花瓣拖尾',
+    emoji: '🌸',
+    costPts: 35,
+    desc: '邊走邊飄落旋轉的粉嫩櫻花花瓣。',
+    badgeClass: 'from-pink-100 to-fuchsia-100 text-pink-900',
+  },
+];
+
+export type NyShopPetId = 'shiba' | 'kitty' | 'snowman' | 'ingot';
+
+export interface NyPetItemDef {
+  id: NyShopPetId;
+  name: string;
+  emoji: string;
+  costPts: number;
+  desc: string;
+  badgeClass: string;
+}
+
+export const NY_PET_ITEMS: NyPetItemDef[] = [
+  {
+    id: 'snowman',
+    name: '迷你雪人',
+    emoji: '⛄',
+    costPts: 50,
+    desc: '圍著紅圍巾的可愛小雪人蹦跳跟隨。',
+    badgeClass: 'from-sky-100 to-cyan-100 text-sky-900',
+  },
+  {
+    id: 'shiba',
+    name: '迷你柴犬',
+    emoji: '🐕',
+    costPts: 60,
+    desc: '圓滾滾赤柴晃著捲尾巴緊跟在你身後！',
+    badgeClass: 'from-amber-100 to-orange-200 text-amber-900',
+  },
+  {
+    id: 'kitty',
+    name: '幸運三花',
+    emoji: '🐈',
+    costPts: 60,
+    desc: '軟萌三花小貓坐著雲朵輕輕飄隨。',
+    badgeClass: 'from-orange-100 to-rose-100 text-orange-900',
+  },
+  {
+    id: 'ingot',
+    name: '發財元寶',
+    emoji: '💰',
+    costPts: 70,
+    desc: '閃閃發光的 Q 版小元寶守護你的好運！',
+    badgeClass: 'from-yellow-100 to-amber-200 text-amber-900',
+  },
+];
+
 export function isFortuneEffect(ef: unknown): ef is FortuneEffect {
   return (
     ef === 'fortune_daji' ||
