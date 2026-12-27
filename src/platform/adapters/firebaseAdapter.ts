@@ -384,6 +384,8 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     await Promise.all([
       remove(ref(this.db, this.submissionsPath(upper))).catch(() => {}),
       remove(ref(this.db, this.quizPath(upper))).catch(() => {}),
+      remove(ref(this.db, `privateStates/${upper}`)).catch(() => {}),
+      remove(ref(this.db, `privateActions/${upper}`)).catch(() => {}),
     ]);
     await remove(ref(this.db, this.roomPath(upper))).catch(() => {});
   }
@@ -808,11 +810,22 @@ export class FirebaseRoomAdapter implements RoomAdapter {
 
   async loadSharedQuestionBank<T = unknown>(): Promise<T[] | null> {
     try {
+      if (!this.auth.currentUser) {
+        await signInAnonymously(this.auth);
+      }
       const snap = await get(ref(this.db, 'secretBanks/default/questions'));
-      if (!snap.exists()) return null;
+      if (!snap.exists()) {
+        console.warn('[板橋高中題庫] secretBanks/default/questions 節點不存在或為空');
+        return [];
+      }
       const val = snap.val();
-      if (!Array.isArray(val)) return null;
-      return val.filter((q) =>
+      const rawList = Array.isArray(val)
+        ? val
+        : val && typeof val === 'object'
+          ? Object.values(val as Record<string, unknown>)
+          : null;
+      if (!rawList) return [];
+      return rawList.filter((q) =>
         Boolean(
           q &&
             typeof q === 'object' &&
@@ -822,9 +835,111 @@ export class FirebaseRoomAdapter implements RoomAdapter {
             (q as { options: unknown[] }).options.length === 4
         )
       ) as T[];
-    } catch {
+    } catch (err) {
+      console.warn('[板橋高中題庫] 讀取失敗（請確認 Firebase Rules 已部署 secretBanks/.read）:', err);
       return null;
     }
+  }
+
+  private privateStatesPath(code: string, subpath = ''): string {
+    const upper = code.trim().toUpperCase();
+    return subpath ? `privateStates/${upper}/${subpath}` : `privateStates/${upper}`;
+  }
+
+  private privateActionsPath(code: string, subpath = ''): string {
+    const upper = code.trim().toUpperCase();
+    return subpath ? `privateActions/${upper}/${subpath}` : `privateActions/${upper}`;
+  }
+
+  async submitPrivateAction(
+    code: string,
+    msgId: string,
+    payload: Record<string, unknown>
+  ): Promise<void> {
+    await set(ref(this.db, this.privateActionsPath(code, msgId)), {
+      ...payload,
+      at: serverTimestamp(),
+    });
+  }
+
+  subscribePrivateActions(
+    code: string,
+    onUpdate: (actions: Record<string, Record<string, unknown>>) => void
+  ): () => void {
+    const actionsRef = ref(this.db, this.privateActionsPath(code));
+    return onValue(
+      actionsRef,
+      (snap) => {
+        const val = snap.val() as Record<string, Record<string, unknown>> | null;
+        onUpdate(val || {});
+      },
+      (err) => {
+        console.warn('Firebase privateActions subscription error:', err);
+      }
+    );
+  }
+
+  async clearPrivateActions(code: string, msgIds?: string[]): Promise<void> {
+    if (!msgIds) {
+      await remove(ref(this.db, this.privateActionsPath(code))).catch(() => {});
+      return;
+    }
+    if (msgIds.length === 0) return;
+    const patch: Record<string, null> = {};
+    for (const id of msgIds) {
+      patch[this.privateActionsPath(code, id)] = null;
+    }
+    await update(ref(this.db), patch).catch(() => {});
+  }
+
+  async setPrivateState(
+    code: string,
+    playerId: string,
+    state: Record<string, unknown> | null
+  ): Promise<void> {
+    const stateRef = ref(this.db, this.privateStatesPath(code, playerId));
+    if (state === null) {
+      await remove(stateRef).catch(() => {});
+    } else {
+      await set(stateRef, state);
+    }
+  }
+
+  async patchPrivateStates(
+    code: string,
+    updates: Record<string, Record<string, unknown> | null>
+  ): Promise<void> {
+    const keys = Object.keys(updates);
+    if (keys.length === 0) return;
+    const patch: Record<string, unknown> = {};
+    for (const [uid, val] of Object.entries(updates)) {
+      patch[this.privateStatesPath(code, uid)] = val;
+    }
+    await update(ref(this.db), patch);
+  }
+
+  subscribePrivateState(
+    code: string,
+    playerId: string,
+    onUpdate: (state: Record<string, unknown> | null) => void
+  ): () => void {
+    const stateRef = ref(this.db, this.privateStatesPath(code, playerId));
+    return onValue(
+      stateRef,
+      (snap) => {
+        onUpdate((snap.val() as Record<string, unknown> | null) ?? null);
+      },
+      (err) => {
+        console.warn('Firebase privateState subscription error:', err);
+      }
+    );
+  }
+
+  async clearRoomPrivateData(code: string): Promise<void> {
+    await Promise.all([
+      remove(ref(this.db, this.privateStatesPath(code))).catch(() => {}),
+      remove(ref(this.db, this.privateActionsPath(code))).catch(() => {}),
+    ]);
   }
 
   async recordHistory(entry: GameHistoryEntry): Promise<void> {

@@ -59,6 +59,8 @@ export interface PixiPlayerSnapshot {
   soupEffects?: SoupEffectId[];
   /** Whether player is transformed into a cat from King Crab soup */
   isCatForm?: boolean;
+  /** Whether player has the 8-dream-ingredient Animal Crossing happy flower effect */
+  isAcHappy?: boolean;
   /** Animated follower pet driven by active fortune buff/debuff */
   petKind?: 'luck' | 'devil' | null;
 }

@@ -14,6 +14,8 @@ import {
   getBankById,
 } from './games/quick-quiz/questionBanks';
 import type { QuizQuestion, QuizSettings } from './games/quick-quiz/types';
+import { createDefaultNinjaSettings } from './games/night-of-the-ninja/cards';
+import { createDefaultTimeBombSettings } from './games/time-bomb/timeBombLogic';
 import { registerServiceWorker } from './platform/pwa';
 import { getRoomAdapter } from './platform/roomService';
 import {
@@ -322,6 +324,46 @@ export function App() {
         setRoomCode(created.meta.code);
         setCustomQuestions(null);
         setMusicTracks(initialTracks);
+        setInviteCode('');
+        syncRoomCodeToUrl(created.meta.code);
+        return;
+      }
+
+      if (selectedGameId === 'time-bomb') {
+        const defaultSettings = createDefaultTimeBombSettings();
+        const created = await adapter.createRoom(
+          selectedGameId,
+          user,
+          defaultSettings as unknown as Record<string, unknown>,
+          Math.min(8, Math.max(3, maxPlayers)),
+          theme === 'newyear'
+            ? { strictHost: true, fixedCode: NEWYEAR_ROOM_CODE }
+            : { strictHost: true }
+        );
+        setRoom(created);
+        setRoomCode(created.meta.code);
+        setCustomQuestions(null);
+        setMusicTracks(null);
+        setInviteCode('');
+        syncRoomCodeToUrl(created.meta.code);
+        return;
+      }
+
+      if (selectedGameId === 'night-of-the-ninja') {
+        const defaultSettings = createDefaultNinjaSettings();
+        const created = await adapter.createRoom(
+          selectedGameId,
+          user,
+          defaultSettings as unknown as Record<string, unknown>,
+          Math.min(11, Math.max(3, maxPlayers)),
+          theme === 'newyear'
+            ? { strictHost: true, fixedCode: NEWYEAR_ROOM_CODE }
+            : { strictHost: true }
+        );
+        setRoom(created);
+        setRoomCode(created.meta.code);
+        setCustomQuestions(null);
+        setMusicTracks(null);
         setInviteCode('');
         syncRoomCodeToUrl(created.meta.code);
         return;

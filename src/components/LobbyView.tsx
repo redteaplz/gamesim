@@ -5,10 +5,12 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Flame,
   Link2,
   Lock,
   Music,
   Plus,
+  Swords,
   Users,
   X,
   Zap,
@@ -56,6 +58,24 @@ function getGameVisual(game: GameModuleMeta): GameVisualMeta {
         playerRangeLabel: '2–16 人',
         renderIcon: () => (
           <Music className="h-6 w-6 text-white drop-shadow-xs" strokeWidth={2.4} />
+        ),
+      };
+    case 'time-bomb':
+      return {
+        gradient: 'bg-gradient-to-br from-emerald-700 via-teal-600 to-amber-500',
+        tagline: '隱藏陣營・剪線推理',
+        playerRangeLabel: '3–8 人',
+        renderIcon: () => (
+          <Flame className="h-6 w-6 text-amber-200 drop-shadow-xs" strokeWidth={2.3} />
+        ),
+      };
+    case 'night-of-the-ninja':
+      return {
+        gradient: 'bg-gradient-to-br from-indigo-900 via-slate-800 to-amber-500',
+        tagline: '輪抽暗殺・隱藏流派',
+        playerRangeLabel: '3–11 人',
+        renderIcon: () => (
+          <Swords className="h-6 w-6 text-amber-200 drop-shadow-xs" strokeWidth={2.3} />
         ),
       };
     default:
@@ -271,8 +291,15 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
             {selectedVisual.renderIcon()}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-black text-stone-900 sm:text-[15px]">
-              {selectedGame.title}
+            <div className="flex items-center gap-1.5">
+              <span className="truncate text-sm font-black text-stone-900 sm:text-[15px]">
+                {selectedGame.title}
+              </span>
+              {selectedGame.beta && (
+                <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-black tracking-wide text-amber-800 ring-1 ring-amber-300/70">
+                  BETA
+                </span>
+              )}
             </div>
             <div className="mt-0.5 text-[11px] font-medium leading-snug text-stone-500 sm:text-xs">
               {selectedVisual.tagline}・{selectedGame.durationLabel}
@@ -443,6 +470,11 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                           <span className="truncate text-sm font-black text-stone-900 sm:text-[15px]">
                             {game.title}
                           </span>
+                          {game.beta && (
+                            <span className="inline-flex shrink-0 items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-black tracking-wide text-amber-800 ring-1 ring-amber-300/70">
+                              BETA
+                            </span>
+                          )}
                           {!isAvailable && (
                             <span className="inline-flex items-center gap-0.5 rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-600">
                               <Lock className="h-2.5 w-2.5" /> 規劃中

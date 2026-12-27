@@ -36,6 +36,7 @@ export interface CrewmateRigExtras {
   isWobbling?: boolean;
   isBouncing?: boolean;
   isCatForm?: boolean;
+  isAcHappy?: boolean;
 }
 
 /**
@@ -66,6 +67,7 @@ export class CrewmateRig {
   private readonly giftBoxG = new Graphics();
   private readonly tentaclesG = new Graphics();
   private readonly chestLobsterG = new Graphics();
+  private readonly acHappyFlowersG = new Graphics();
   private readonly catFormG = new Graphics();
   private readonly deadG = new Graphics();
   private readonly deadHatG = new Graphics();
@@ -78,6 +80,7 @@ export class CrewmateRig {
   private auraHasContent = false;
   private glintHasContent = false;
   private tentaclesHaveContent = false;
+  private acFlowersHaveContent = false;
   private lobsterDrawn = false;
   private catFormDrawnForColor = '';
   private bodyColor = 0xf43f5e;
@@ -108,6 +111,9 @@ export class CrewmateRig {
     this.hatPivot.addChild(this.hatG);
     this.bodyPivot.addChild(this.mugG);
     this.bodyPivot.addChild(this.giftBoxG);
+
+    this.acHappyFlowersG.visible = false;
+    this.bodyPivot.addChild(this.acHappyFlowersG);
 
     this.catFormG.visible = false;
     this.bodyPivot.addChild(this.catFormG);
@@ -209,6 +215,7 @@ export class CrewmateRig {
     this.giftBoxG.visible = !hideBodyForSpecial && extras.unwrapping;
     this.chestLobsterG.visible = !hideBodyForSpecial && Boolean(extras.hasLobsterOnChest);
     this.tentaclesG.visible = !extras.isDead && Boolean(extras.hasTentacles);
+    this.acHappyFlowersG.visible = !extras.isDead && Boolean(extras.isAcHappy);
 
     if (extras.hasLobsterOnChest && !this.lobsterDrawn) {
       this.lobsterDrawn = true;
@@ -219,6 +226,12 @@ export class CrewmateRig {
     } else if (this.tentaclesHaveContent) {
       this.tentaclesG.clear();
       this.tentaclesHaveContent = false;
+    }
+    if (extras.isAcHappy && !extras.isDead) {
+      this.drawAcHappyFlowers(extras.timeSec);
+    } else if (this.acFlowersHaveContent) {
+      this.acHappyFlowersG.clear();
+      this.acFlowersHaveContent = false;
     }
 
     if (extras.isDead) {
@@ -235,13 +248,17 @@ export class CrewmateRig {
       return;
     }
 
-    // 4. Optional dance / soup wobble / soup bounce overlays
+    // 4. Optional dance / soup wobble / soup bounce / AC happy bounce overlays
     let danceBounceY = 0;
     let danceTilt = 0;
     if (extras.dancing && !pose.isSittingPosture && pose.legMode !== 'walking') {
       const beat = extras.timeSec * 9.5;
       danceBounceY = -Math.abs(Math.sin(beat)) * 6.5;
       danceTilt = Math.sin(beat * 0.5) * 0.14;
+    } else if (extras.isAcHappy && !pose.isSittingPosture && pose.legMode !== 'walking') {
+      const beat = extras.timeSec * 6.2;
+      danceBounceY = -Math.abs(Math.sin(beat)) * 4.5;
+      danceTilt = Math.sin(beat * 0.5) * 0.08;
     }
     let soupWobbleX = 0;
     let soupWobbleRot = 0;
@@ -1069,6 +1086,69 @@ export class CrewmateRig {
         // Little suction dots
         g.circle(midX, midY + 1.2, 1.2).fill({ color: 0xccfbf1, alpha: 0.85 });
       }
+    }
+  }
+
+  private drawAcHappyFlowers(timeSec: number): void {
+    const g = this.acHappyFlowersG;
+    g.clear();
+    this.acFlowersHaveContent = true;
+
+    // 4 cute Animal Crossing style blooming flowers floating cheerfully around the head & shoulders
+    const flowers: Array<{
+      baseX: number;
+      baseY: number;
+      petalColor: number;
+      centerColor: number;
+      phase: number;
+      r: number;
+    }> = [
+      { baseX: -22, baseY: -34, petalColor: 0xf9a8d4, centerColor: 0xfef08a, phase: 0.0, r: 4.0 },
+      { baseX: 23, baseY: -31, petalColor: 0xfde047, centerColor: 0xf97316, phase: 1.5, r: 3.6 },
+      { baseX: -19, baseY: -17, petalColor: 0xbae6fd, centerColor: 0xfef08a, phase: 3.1, r: 3.2 },
+      { baseX: 21, baseY: -16, petalColor: 0xfda4af, centerColor: 0xffffff, phase: 4.6, r: 3.4 },
+    ];
+
+    for (const f of flowers) {
+      const bob = Math.sin(timeSec * 4.5 + f.phase) * 3.0;
+      const sway = Math.cos(timeSec * 2.8 + f.phase) * 1.8;
+      const pulse = 0.85 + Math.sin(timeSec * 5.2 + f.phase) * 0.2;
+      const cx = f.baseX + sway;
+      const cy = f.baseY + bob;
+      const spin = timeSec * 1.8 + f.phase;
+      const petalDist = f.r * 0.92 * pulse;
+      const petalR = f.r * 0.62 * pulse;
+
+      // 5 rounded pastel petals
+      for (let i = 0; i < 5; i++) {
+        const ang = spin + (i * Math.PI * 2) / 5;
+        const px = cx + Math.cos(ang) * petalDist;
+        const py = cy + Math.sin(ang) * petalDist;
+        g.circle(px, py, petalR)
+          .fill(f.petalColor)
+          .stroke({ color: 0xffffff, width: 0.9, alpha: 0.9 });
+      }
+      // Sunny flower center
+      g.circle(cx, cy, f.r * 0.56 * pulse).fill(f.centerColor);
+    }
+
+    // Little golden joyful sparkles / twinkling notes between the flowers
+    for (let i = 0; i < 3; i++) {
+      const t = (timeSec * 1.4 + i * 0.33) % 1;
+      const sx = [-12, 13, 0][i] + Math.sin(timeSec * 3.2 + i * 2) * 3;
+      const sy = -42 - t * 9;
+      const alpha = Math.sin(t * Math.PI);
+      const sz = 2.0 * (0.6 + alpha * 0.6);
+      g.moveTo(sx, sy - sz * 1.6)
+        .lineTo(sx + sz * 0.55, sy - sz * 0.55)
+        .lineTo(sx + sz * 1.6, sy)
+        .lineTo(sx + sz * 0.55, sy + sz * 0.55)
+        .lineTo(sx, sy + sz * 1.6)
+        .lineTo(sx - sz * 0.55, sy + sz * 0.55)
+        .lineTo(sx - sz * 1.6, sy)
+        .lineTo(sx - sz * 0.55, sy - sz * 0.55)
+        .closePath()
+        .fill({ color: 0xfef08a, alpha: alpha * 0.95 });
     }
   }
 

@@ -27,6 +27,34 @@ export const GAME_REGISTRY: GameModuleMeta[] = [
     status: 'available',
     accent: 'from-violet-500 to-fuchsia-500',
   },
+  {
+    id: 'time-bomb',
+    title: '拆彈危機',
+    subtitle: '隱藏陣營・剪線推理・驚爆倫敦風',
+    description:
+      '拆彈小組 vs 爆破客！每人每輪面朝下發放引線牌（5→4→3→2 張），靠報牌與吹牛互相試探，輪流剪斷對手的線——集齊解除線獲勝，剪中炸彈即爆！（BETA 測試中）',
+    icon: '🧨',
+    minPlayers: 3,
+    maxPlayers: 8,
+    durationLabel: '約 5–10 分鐘',
+    status: 'available',
+    beta: true,
+    accent: 'from-emerald-700 to-amber-500',
+  },
+  {
+    id: 'night-of-the-ninja',
+    title: '忍者之夜',
+    subtitle: '輪抽暗殺・隱藏流派・騙徒奇招',
+    description:
+      '蓮花派 vs 仙鶴派（奇數加入浪人）！完整 33 張忍者牌，輪抽選牌後依順位結算，存活階級最高流派贏得榮譽標記，先得 10 分奪冠！（BETA 測試中）',
+    icon: '🥷',
+    minPlayers: 3,
+    maxPlayers: 11,
+    durationLabel: '約 10–20 分鐘',
+    status: 'available',
+    beta: true,
+    accent: 'from-indigo-800 to-amber-500',
+  },
 ];
 
 export function getGameMeta(gameId: string): GameModuleMeta {
