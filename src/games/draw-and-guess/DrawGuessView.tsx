@@ -193,7 +193,10 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [feedMessages.length]);
 
-  const elapsedMs = state ? Math.max(0, nowMs - (state.roundStartedAt || nowMs)) : 0;
+  const elapsedMs =
+    state && typeof state.roundStartedAt === 'number'
+      ? Math.max(0, nowMs - state.roundStartedAt)
+      : 0;
   const remainingSec = state
     ? Math.max(0, Math.ceil(state.phaseDurationSec - elapsedMs / 1000))
     : 0;
@@ -237,7 +240,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
       const nextState: DrawGuessGameState = {
         ...cur,
         phase: 'drawing',
-        roundStartedAt: now,
+        roundStartedAt: adapter.getServerTimestamp() as number,
         phaseDurationSec: settings.drawTimeSec || 80,
         wordLength: Array.from(choice.word).length,
         revealedHint: hint,
@@ -257,17 +260,19 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
 
       // Push system announcement
       const drawerName = playersRef.current.find((p) => p.id === cur.drawerId)?.name || '畫家';
-      void adapter.submitFeedMessage(
-        room.meta.code,
-        String(cur.roundIndex),
-        `sys_start_${now}`,
-        {
-          uid: 'system',
-          text: `🎨 ${drawerName} 選好題目了，開始作畫！（${Array.from(choice.word).length} 個字）`,
-          kind: 'system',
-          at: adapter.getServerTimestamp(),
-        }
-      );
+      void adapter
+        .submitFeedMessage(
+          room.meta.code,
+          String(cur.roundIndex),
+          `sys_start_${now}`,
+          {
+            uid: 'system',
+            text: `🎨 ${drawerName} 選好題目了，開始作畫！（${Array.from(choice.word).length} 字）`.slice(0, 40),
+            kind: 'system',
+            at: adapter.getServerTimestamp(),
+          }
+        )
+        .catch(() => {});
     } finally {
       advancingRef.current = false;
     }
@@ -280,7 +285,6 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
     if (advancingRef.current) return;
     advancingRef.current = true;
     try {
-      const now = adapter.getServerNow();
       const secret = hostSecretRef.current;
       const word = secret?.secretWord || '神秘題目';
       const category = secret?.secretBankName || cur.bankLabel;
@@ -288,7 +292,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
       const nextState: DrawGuessGameState = {
         ...cur,
         phase: 'reveal',
-        roundStartedAt: now,
+        roundStartedAt: adapter.getServerTimestamp() as number,
         phaseDurationSec: 4,
         lastWord: word,
         lastCategory: category,
@@ -316,7 +320,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
         const finished: DrawGuessGameState = {
           ...cur,
           phase: 'finished',
-          roundStartedAt: adapter.getServerNow(),
+          roundStartedAt: adapter.getServerTimestamp() as number,
           phaseDurationSec: 0,
         };
         await adapter.setGameState(
@@ -351,10 +355,10 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
           [DRAW_HOST_KEY]: nextHostSecret as unknown as Record<string, unknown>,
         });
       }
-      await adapter.setGameState(
-        room.meta.code,
-        nextState as unknown as Record<string, unknown>
-      );
+      await adapter.setGameState(room.meta.code, {
+        ...nextState,
+        roundStartedAt: adapter.getServerTimestamp() as number,
+      } as unknown as Record<string, unknown>);
     } finally {
       advancingRef.current = false;
     }
@@ -438,17 +442,19 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                   (drawerPlayerState.score || 0) + drawerGain;
               }
               await adapter.patchRoom(room.meta.code, patchUpdates);
-              await adapter.submitFeedMessage(
-                room.meta.code,
-                String(cur.roundIndex),
-                `sol_${uid}_${now}`,
-                {
-                  uid: 'system',
-                  text: `🎉 ${playerName} 猜中了！（+${pts} 分）`,
-                  kind: 'solved',
-                  at: adapter.getServerTimestamp(),
-                }
-              );
+              await adapter
+                .submitFeedMessage(
+                  room.meta.code,
+                  String(cur.roundIndex),
+                  `sol_${uid}_${now}`,
+                  {
+                    uid: 'system',
+                    text: `🎉 ${playerName} 猜中了！（+${pts} 分）`.slice(0, 40),
+                    kind: 'solved',
+                    at: adapter.getServerTimestamp(),
+                  }
+                )
+                .catch(() => {});
 
               // Check if everyone active solved
               const allSolved =
@@ -458,18 +464,20 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                 await enterRevealPhase('all_solved');
               }
             } else if (match === 'close') {
-              await adapter.submitFeedMessage(
-                room.meta.code,
-                String(cur.roundIndex),
-                `cls_${uid}_${now}`,
-                {
-                  uid: 'system',
-                  targetUid: uid,
-                  text: `🔥 「${text}」差一點點！再想想看～`,
-                  kind: 'close',
-                  at: adapter.getServerTimestamp(),
-                }
-              );
+              await adapter
+                .submitFeedMessage(
+                  room.meta.code,
+                  String(cur.roundIndex),
+                  `cls_${uid}_${now}`,
+                  {
+                    uid: 'system',
+                    targetUid: uid,
+                    text: `🔥 「${text}」差一點點！再想想看～`.slice(0, 40),
+                    kind: 'close',
+                    at: adapter.getServerTimestamp(),
+                  }
+                )
+                .catch(() => {});
               await adapter.submitFeedMessage(
                 room.meta.code,
                 String(cur.roundIndex),
