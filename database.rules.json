@@ -119,6 +119,12 @@
         }
       }
     },
+    "drawStrokes": {
+      "$roomCode": {
+        ".read": "auth != null",
+        ".write": "auth != null && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || auth.uid === root.child('rooms/' + $roomCode + '/state/drawerId').val())"
+      }
+    },
     "appConfig": {
       "theme": {
         ".read": true,

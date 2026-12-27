@@ -26,6 +26,7 @@ const ROOMS_PREFIX = 'partyhub_room_v1_';
 const QUIZZES_PREFIX = 'partyhub_quiz_v1_';
 const PRIV_STATES_PREFIX = 'partyhub_pstate_v1_';
 const PRIV_ACTIONS_PREFIX = 'partyhub_paction_v1_';
+const DRAW_STROKES_PREFIX = 'partyhub_draw_v1_';
 const HISTORY_STORAGE_KEY = 'partyhub_history_v1';
 const USER_KEY = 'partyhub_local_user_id_v1';
 const CHANNEL_NAME = 'partyhub_realtime_v1';
@@ -94,6 +95,10 @@ export class LocalRoomAdapter implements RoomAdapter {
     string,
     Set<(actions: Record<string, Record<string, unknown>>) => void>
   >();
+  private drawStrokeListeners = new Map<
+    string,
+    Set<(strokes: Record<string, Record<string, unknown>> | null) => void>
+  >();
 
   constructor() {
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -109,6 +114,8 @@ export class LocalRoomAdapter implements RoomAdapter {
             else this.emitAllPrivateStates(code);
           } else if (kind === 'paction') {
             this.emitPrivateActions(code);
+          } else if (kind === 'draw') {
+            this.emitDrawStrokes(code);
           } else {
             this.emit(code);
           }
@@ -126,6 +133,8 @@ export class LocalRoomAdapter implements RoomAdapter {
           this.emitAllPrivateStates(event.key.slice(PRIV_STATES_PREFIX.length));
         } else if (event.key.startsWith(PRIV_ACTIONS_PREFIX)) {
           this.emitPrivateActions(event.key.slice(PRIV_ACTIONS_PREFIX.length));
+        } else if (event.key.startsWith(DRAW_STROKES_PREFIX)) {
+          this.emitDrawStrokes(event.key.slice(DRAW_STROKES_PREFIX.length));
         }
       });
     }
@@ -145,6 +154,10 @@ export class LocalRoomAdapter implements RoomAdapter {
 
   private getPrivateActionsKey(code: string): string {
     return `${PRIV_ACTIONS_PREFIX}${code.toUpperCase()}`;
+  }
+
+  private getDrawStrokesKey(code: string): string {
+    return `${DRAW_STROKES_PREFIX}${code.toUpperCase()}`;
   }
 
   private readPrivateStates(
@@ -935,6 +948,91 @@ export class LocalRoomAdapter implements RoomAdapter {
   async clearRoomPrivateData(code: string): Promise<void> {
     this.writePrivateStates(code, null);
     this.writePrivateActions(code, null);
+    this.writeDrawStrokes(code, null);
+  }
+
+  private readDrawStrokes(
+    code: string
+  ): Record<string, Record<string, unknown>> | null {
+    try {
+      const raw = localStorage.getItem(this.getDrawStrokesKey(code));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Record<string, Record<string, unknown>>;
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeDrawStrokes(
+    code: string,
+    strokes: Record<string, Record<string, unknown>> | null
+  ): void {
+    const upper = code.toUpperCase();
+    try {
+      if (!strokes || Object.keys(strokes).length === 0) {
+        localStorage.removeItem(this.getDrawStrokesKey(upper));
+      } else {
+        localStorage.setItem(this.getDrawStrokesKey(upper), JSON.stringify(strokes));
+      }
+    } catch {
+      // ignore quota error
+    }
+    this.emitDrawStrokes(upper);
+    try {
+      this.channel?.postMessage({ kind: 'draw', code: upper });
+    } catch {
+      // ignore
+    }
+  }
+
+  private emitDrawStrokes(code: string): void {
+    const upper = code.toUpperCase();
+    const set = this.drawStrokeListeners.get(upper);
+    if (!set || set.size === 0) return;
+    const data = this.readDrawStrokes(upper);
+    for (const cb of set) cb(data);
+  }
+
+  async pushDrawStroke(
+    code: string,
+    stroke: Record<string, unknown>
+  ): Promise<void> {
+    const strokeId = String(stroke.id || `s_${Date.now()}`);
+    const cur = this.readDrawStrokes(code) || {};
+    cur[strokeId] = stroke;
+    this.writeDrawStrokes(code, cur);
+  }
+
+  async setDrawStrokes(
+    code: string,
+    strokes: Record<string, Record<string, unknown>>
+  ): Promise<void> {
+    this.writeDrawStrokes(code, Object.keys(strokes).length > 0 ? strokes : null);
+  }
+
+  subscribeDrawStrokes(
+    code: string,
+    onUpdate: (strokes: Record<string, Record<string, unknown>> | null) => void
+  ): () => void {
+    const upper = code.toUpperCase();
+    let set = this.drawStrokeListeners.get(upper);
+    if (!set) {
+      set = new Set();
+      this.drawStrokeListeners.set(upper, set);
+    }
+    set.add(onUpdate);
+    onUpdate(this.readDrawStrokes(upper));
+    return () => {
+      set?.delete(onUpdate);
+      if (set && set.size === 0) {
+        this.drawStrokeListeners.delete(upper);
+      }
+    };
+  }
+
+  async clearDrawStrokes(code: string): Promise<void> {
+    this.writeDrawStrokes(code, null);
   }
 
   async recordHistory(entry: GameHistoryEntry): Promise<void> {
