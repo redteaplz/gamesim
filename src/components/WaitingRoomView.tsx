@@ -65,6 +65,13 @@ import {
 import { createInitialNinjaGame } from '../games/night-of-the-ninja/ninjaLogic';
 import { NinjaSettingsPanel } from '../games/night-of-the-ninja/NinjaSettingsPanel';
 import type { NinjaSettings } from '../games/night-of-the-ninja/types';
+import { createInitialDrawGuessRound } from '../games/draw-and-guess/drawLogic';
+import { DrawGuessSettingsPanel } from '../games/draw-and-guess/DrawGuessSettingsPanel';
+import { DRAW_HOST_KEY, type DrawGuessSettings } from '../games/draw-and-guess/types';
+import {
+  createDefaultDrawGuessSettings,
+  resolveDrawBankIds,
+} from '../games/draw-and-guess/wordBanks';
 import {
   buildHistoryEntryFromRoom,
   buildHistoryId,
@@ -231,6 +238,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const isMusicQuiz = gameId === 'music-quiz';
   const isTimeBomb = gameId === 'time-bomb';
   const isNinja = gameId === 'night-of-the-ninja';
+  const isDrawGuess = gameId === 'draw-and-guess';
   const gameMeta = getGameMeta(gameId);
   const maxPlayers = room.meta.maxPlayers || 8;
   const players = Object.values(room.players || {})
@@ -253,6 +261,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const ninjaSettings: NinjaSettings = {
     ...createDefaultNinjaSettings(),
     ...(isNinja ? ((room.meta.settings || {}) as Partial<NinjaSettings>) : {}),
+  };
+  const drawGuessSettings: DrawGuessSettings = {
+    ...createDefaultDrawGuessSettings(),
+    ...(isDrawGuess ? ((room.meta.settings || {}) as Partial<DrawGuessSettings>) : {}),
   };
 
   const activePlayers = players.filter((p) => p.online !== false);
@@ -285,6 +297,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     useState<TimeBombSettings | null>(null);
   const [draftNinjaSettings, setDraftNinjaSettings] =
     useState<NinjaSettings | null>(null);
+  const [draftDrawGuessSettings, setDraftDrawGuessSettings] =
+    useState<DrawGuessSettings | null>(null);
   const [draftMusicTracks, setDraftMusicTracks] = useState<MusicTrack[] | null>(
     null
   );
@@ -405,6 +419,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       if (prev.actionTimeSec !== cur.actionTimeSec && cur.actionTimeSec != null) {
         changes.push(`每階段限時改為 ${String(cur.actionTimeSec)} 秒`);
       }
+    } else if (isDrawGuess) {
+      if (prev.drawTimeSec !== cur.drawTimeSec && cur.drawTimeSec != null) {
+        changes.push(`繪圖時間改為 ${String(cur.drawTimeSec)} 秒`);
+      }
+      if (prev.roundsPerPlayer !== cur.roundsPerPlayer && cur.roundsPerPlayer != null) {
+        changes.push(`每人作畫改為 ${String(cur.roundsPerPlayer)} 回合`);
+      }
     } else if (isMusicQuiz) {
       const prevMode = (prev.mode as string) || 'playlist';
       const curMode = (cur.mode as string) || 'playlist';
@@ -496,7 +517,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     return () => {
       window.clearTimeout(showTimer);
     };
-  }, [settingsSignature, room.meta.status, isMusicQuiz, isTimeBomb, isNinja]);
+  }, [settingsSignature, room.meta.status, isMusicQuiz, isTimeBomb, isNinja, isDrawGuess]);
 
   useEffect(() => {
     return () => {
@@ -772,11 +793,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const modalIsMusicQuiz = modalGameId === 'music-quiz';
   const modalIsTimeBomb = modalGameId === 'time-bomb';
   const modalIsNinja = modalGameId === 'night-of-the-ninja';
+  const modalIsDrawGuess = modalGameId === 'draw-and-guess';
   const modalGameMeta = getGameMeta(modalGameId);
   const modalTimeBombSettings: TimeBombSettings =
     isHost && draftTimeBombSettings ? draftTimeBombSettings : timeBombSettings;
   const modalNinjaSettings: NinjaSettings =
     isHost && draftNinjaSettings ? draftNinjaSettings : ninjaSettings;
+  const modalDrawGuessSettings: DrawGuessSettings =
+    isHost && draftDrawGuessSettings ? draftDrawGuessSettings : drawGuessSettings;
   const modalQuizSettings = isHost && draftQuizSettings ? draftQuizSettings : quizSettings;
   const modalBankIds = useMemo(
     () => resolveSelectedBankIds(modalQuizSettings, extraBanks),
@@ -1116,10 +1140,11 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       setDraftGameId(room.meta.gameId);
       setDraftTimeBombSettings({ ...timeBombSettings });
       setDraftNinjaSettings({ ...ninjaSettings });
+      setDraftDrawGuessSettings({ ...drawGuessSettings });
       if (isMusicQuiz) {
         setDraftMusicSettings({ ...musicSettings });
         setDraftQuizSettings(buildDefaultQuizSettings());
-      } else if (isTimeBomb || isNinja) {
+      } else if (isTimeBomb || isNinja || isDrawGuess) {
         setDraftQuizSettings(buildDefaultQuizSettings());
         setDraftMusicSettings(buildDefaultMusicSettings());
       } else {
@@ -1155,6 +1180,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     } else if (nextGameId === 'night-of-the-ninja') {
       if (!draftNinjaSettings) {
         setDraftNinjaSettings({ ...ninjaSettings });
+      }
+    } else if (nextGameId === 'draw-and-guess') {
+      if (!draftDrawGuessSettings) {
+        setDraftDrawGuessSettings({ ...drawGuessSettings });
       }
     } else if (nextGameId === 'music-quiz') {
       const nextMusic = draftMusicSettings ?? buildDefaultMusicSettings();
@@ -1227,6 +1256,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     setDraftMusicSettings(null);
     setDraftTimeBombSettings(null);
     setDraftNinjaSettings(null);
+    setDraftDrawGuessSettings(null);
     setDraftMusicTracks(null);
   };
 
@@ -1249,6 +1279,18 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const hasDraftChanges = (() => {
     if (!isHost || !arcadeOpen) return false;
     if (draftGameId && draftGameId !== room.meta.gameId) return true;
+    if (modalIsDrawGuess) {
+      if (!draftDrawGuessSettings) return false;
+      const savedIds = [...resolveDrawBankIds(drawGuessSettings.bankIds)].sort().join(',');
+      const draftIds = [...resolveDrawBankIds(draftDrawGuessSettings.bankIds)].sort().join(',');
+      return (
+        savedIds !== draftIds ||
+        draftDrawGuessSettings.roundsPerPlayer !== drawGuessSettings.roundsPerPlayer ||
+        draftDrawGuessSettings.drawTimeSec !== drawGuessSettings.drawTimeSec ||
+        Boolean(draftDrawGuessSettings.hintEnabled) !== Boolean(drawGuessSettings.hintEnabled) ||
+        Boolean(draftDrawGuessSettings.autoNextRound) !== Boolean(drawGuessSettings.autoNextRound)
+      );
+    }
     if (modalIsTimeBomb) {
       if (!draftTimeBombSettings) return false;
       return (
@@ -1322,7 +1364,37 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     sfx.submit();
     setSavingSettings(true);
     try {
-      if (targetGameId === 'time-bomb') {
+      if (targetGameId === 'draw-and-guess') {
+        const nextDraw: DrawGuessSettings = {
+          ...createDefaultDrawGuessSettings(),
+          ...(draftDrawGuessSettings ?? drawGuessSettings),
+          bankIds: resolveDrawBankIds(
+            (draftDrawGuessSettings ?? drawGuessSettings).bankIds
+          ),
+        };
+        if (switchingGame) {
+          await adapter.updateMeta(room.meta.code, {
+            gameId: 'draw-and-guess',
+            settings: nextDraw as unknown as Record<string, unknown>,
+          });
+        } else {
+          await adapter.updateSettings(
+            room.meta.code,
+            nextDraw as unknown as Record<string, unknown>
+          );
+        }
+        if (room.meta.historyId && adapter.updateHistory) {
+          void adapter
+            .updateHistory(room.meta.historyId, {
+              gameId: 'draw-and-guess',
+              settings: sanitizeHistorySettings(
+                nextDraw as unknown as Record<string, unknown>
+              ),
+              updatedAt: adapter.getServerNow(),
+            })
+            .catch(() => {});
+        }
+      } else if (targetGameId === 'time-bomb') {
         const nextTb: TimeBombSettings = {
           ...createDefaultTimeBombSettings(),
           ...(draftTimeBombSettings ?? timeBombSettings),
@@ -1765,9 +1837,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }, 1600);
   };
 
-  // --- Start Game (supports Quick Quiz, Music Quiz, Time Bomb & Night of the Ninja) ---
+  // --- Start Game (supports Quick Quiz, Music Quiz, Time Bomb, Night of the Ninja & Draw & Guess) ---
   const cardNeedsMorePlayers = (isTimeBomb || isNinja) && players.length < 3;
-  const canStartContent = isTimeBomb || isNinja
+  const drawNeedsMorePlayers = isDrawGuess && players.length < 2;
+  const canStartContent = isTimeBomb || isNinja || isDrawGuess
     ? true
     : isMusicQuiz
       ? musicMode === 'versus' || maxMusicCount > 0
@@ -1780,19 +1853,22 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     !hostStarting &&
     canStartContent &&
     !cardNeedsMorePlayers &&
+    !drawNeedsMorePlayers &&
     !needsMorePlayers &&
     !isPlaylistLoading;
   const startBlockedReason = cardNeedsMorePlayers
     ? '至少需 3 人（可投放模擬玩家）'
-    : needsMorePlayers
-      ? `互相出題至少需 2 人`
-      : isPlaylistLoading
-        ? '歌單載入中...'
-        : !canStartContent
-          ? isMusicQuiz
-            ? '請先至遊戲機設歌單'
-            : '請先至遊戲機設題庫'
-          : null;
+    : drawNeedsMorePlayers
+      ? '至少需 2 人（可投放模擬玩家）'
+      : needsMorePlayers
+        ? `互相出題至少需 2 人`
+        : isPlaylistLoading
+          ? '歌單載入中...'
+          : !canStartContent
+            ? isMusicQuiz
+              ? '請先至遊戲機設歌單'
+              : '請先至遊戲機設題庫'
+            : null;
 
   const handleStartGame = async () => {
     if (!canStartGame) {
@@ -1827,6 +1903,69 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     });
 
     await new Promise((resolve) => window.setTimeout(resolve, 720));
+
+    if (isDrawGuess) {
+      const startedAt = adapter.getServerNow();
+      const {
+        state: dgState,
+        drawerState,
+        hostSecret,
+      } = createInitialDrawGuessRound({
+        players,
+        settings: drawGuessSettings,
+        now: startedAt,
+        roundIndex: 0,
+      });
+
+      if (adapter.clearRoomPrivateData) {
+        await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
+      }
+      if (adapter.clearDrawStrokes) {
+        await adapter.clearDrawStrokes(room.meta.code).catch(() => {});
+      }
+      if (adapter.patchPrivateStates) {
+        await adapter.patchPrivateStates(room.meta.code, {
+          [dgState.drawerId]: drawerState as unknown as Record<string, unknown>,
+          [DRAW_HOST_KEY]: hostSecret as unknown as Record<string, unknown>,
+        });
+      }
+
+      const updates: Record<string, unknown> = {
+        'meta/status': 'playing',
+        'meta/wardrobeLock': null,
+        'meta/kickEvent': null,
+        actions: null,
+        feed: null,
+        state: dgState,
+      };
+      for (const p of players) {
+        updates[`players/${p.id}/score`] = 0;
+        updates[`players/${p.id}/correctCount`] = 0;
+        updates[`players/${p.id}/streak`] = 0;
+        updates[`players/${p.id}/maxStreak`] = 0;
+        updates[`players/${p.id}/totalResponseMs`] = 0;
+      }
+      const activeHistoryId =
+        room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
+      if (!room.meta.historyId) updates['meta/historyId'] = activeHistoryId;
+      await adapter.patchRoom(room.meta.code, updates);
+      if (room.meta.historyId && adapter.updateHistory) {
+        const playersMap = buildHistoryPlayersMap(players);
+        void adapter
+          .updateHistory(activeHistoryId, {
+            status: 'playing',
+            startedAt,
+            updatedAt: startedAt,
+            playerCount: Object.keys(playersMap).length,
+            players: playersMap,
+            settings: sanitizeHistorySettings(
+              drawGuessSettings as unknown as Record<string, unknown>
+            ),
+          })
+          .catch(() => {});
+      }
+      return;
+    }
 
     if (isTimeBomb) {
       const startedAt = adapter.getServerNow();
@@ -2961,7 +3100,19 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                   </div>
                 </div>
 
-                {modalIsTimeBomb ? (
+                {modalIsDrawGuess ? (
+                  <DrawGuessSettingsPanel
+                    settings={modalDrawGuessSettings}
+                    isHost={isHost}
+                    playerCount={players.length}
+                    onChange={(patch) =>
+                      setDraftDrawGuessSettings((prev) => ({
+                        ...(prev ?? drawGuessSettings),
+                        ...patch,
+                      }))
+                    }
+                  />
+                ) : modalIsTimeBomb ? (
                   <TimeBombSettingsPanel
                     settings={modalTimeBombSettings}
                     isHost={isHost}

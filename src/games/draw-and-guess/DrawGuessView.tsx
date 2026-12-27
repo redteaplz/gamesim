@@ -1,0 +1,1192 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  CheckCircle2,
+  Clock,
+  Crown,
+  Loader2,
+  LogOut,
+  Pencil,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Trophy,
+  Users,
+} from 'lucide-react';
+import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
+import { getSuitColor, sfx } from '../../platform/utils';
+import { DrawCanvas } from './DrawCanvas';
+import {
+  buildBotDoodleStrokes,
+  buildWordHint,
+  calculateDrawerBonusPerSolve,
+  calculateGuesserPoints,
+  checkGuessMatch,
+  createInitialDrawGuessRound,
+  pickNextHintIndex,
+} from './drawLogic';
+import {
+  DRAW_HOST_KEY,
+  type DrawGuessFeedMessage,
+  type DrawGuessGameState,
+  type DrawGuessHostSecret,
+  type DrawGuessPrivateDrawerState,
+  type DrawGuessSettings,
+  type DrawStroke,
+  type DrawWordChoice,
+} from './types';
+import { createDefaultDrawGuessSettings } from './wordBanks';
+
+interface DrawGuessViewProps {
+  room: RoomData;
+  currentUserId: string;
+  adapter: RoomAdapter;
+  onBackToLobby: () => Promise<void>;
+  onLeave: () => Promise<void>;
+}
+
+const BOT_FUNNY_GUESSES = ['大象？', '是不是貓咪', '好像餅乾', '太陽！', '彩虹？', '蘑菇嗎', '超難猜XD', '快畫出來啦'];
+
+const DIFFICULTY_META: Record<1 | 2 | 3, { label: string; cls: string }> = {
+  1: { label: '簡單', cls: 'bg-emerald-100 text-emerald-700' },
+  2: { label: '中等', cls: 'bg-amber-100 text-amber-800' },
+  3: { label: '進階', cls: 'bg-rose-100 text-rose-700' },
+};
+
+export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
+  room,
+  currentUserId,
+  adapter,
+  onBackToLobby,
+  onLeave,
+}) => {
+  const isHost = room.meta.hostId === currentUserId;
+  const settings: DrawGuessSettings = useMemo(
+    () => ({
+      ...createDefaultDrawGuessSettings(),
+      ...((room.meta.settings || {}) as Partial<DrawGuessSettings>),
+    }),
+    [room.meta.settings]
+  );
+
+  const state = (room.state || null) as DrawGuessGameState | null;
+  const players = useMemo(
+    () =>
+      Object.values(room.players || {})
+        .filter((p) => Boolean(p && p.id))
+        .sort((a, b) => (b.score || 0) - (a.score || 0)),
+    [room.players]
+  );
+
+  const activeGuessers = useMemo(
+    () =>
+      players.filter(
+        (p) => p.online !== false && p.id !== state?.drawerId
+      ),
+    [players, state?.drawerId]
+  );
+
+  const drawerPlayer = state?.drawerId ? room.players?.[state.drawerId] : undefined;
+  const isDrawer = Boolean(state && state.drawerId === currentUserId);
+  const mySolved = Boolean(state?.solved?.[currentUserId]);
+
+  const [nowMs, setNowMs] = useState(() => adapter.getServerNow());
+  const [strokes, setStrokes] = useState<DrawStroke[]>([]);
+  const [drawerPrivate, setDrawerPrivate] = useState<DrawGuessPrivateDrawerState | null>(null);
+  const [hostSecret, setHostSecret] = useState<DrawGuessHostSecret | null>(null);
+  const [guessInput, setGuessInput] = useState('');
+  const [submittingGuess, setSubmittingGuess] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [returning, setReturning] = useState(false);
+  const [closeFlash, setCloseFlash] = useState(false);
+
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const processedActionsRef = useRef<Set<string>>(new Set());
+  const lastHintCountRef = useRef<number>(0);
+  const stateRef = useRef<DrawGuessGameState | null>(state);
+  const playersRef = useRef<PlayerState[]>(players);
+  const hostSecretRef = useRef<DrawGuessHostSecret | null>(hostSecret);
+  const advancingRef = useRef(false);
+  const botTimerRef = useRef<number | null>(null);
+  const lastPlayedSolvedCountRef = useRef<number>(0);
+
+  useEffect(() => {
+    stateRef.current = state;
+    playersRef.current = players;
+    hostSecretRef.current = hostSecret;
+  });
+
+  // Countdown tick
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNowMs(adapter.getServerNow());
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [adapter]);
+
+  // Subscribe draw strokes
+  useEffect(() => {
+    if (!adapter.subscribeDrawStrokes) return;
+    return adapter.subscribeDrawStrokes(room.meta.code, (map) => {
+      if (!map) {
+        setStrokes([]);
+        return;
+      }
+      const list = Object.values(map)
+        .filter((s) => Boolean(s && typeof s.id === 'string' && Array.isArray(s.points)))
+        .map((s) => s as unknown as DrawStroke)
+        .sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+      setStrokes(list);
+    });
+  }, [adapter, room.meta.code]);
+
+  // Subscribe drawer's private word choices / secret word
+  useEffect(() => {
+    if (!adapter.subscribePrivateState) return;
+    return adapter.subscribePrivateState(room.meta.code, currentUserId, (data) => {
+      setDrawerPrivate(data as unknown as DrawGuessPrivateDrawerState | null);
+    });
+  }, [adapter, room.meta.code, currentUserId]);
+
+  // Host subscribes host secret state
+  useEffect(() => {
+    if (!isHost || !adapter.subscribePrivateState) return;
+    return adapter.subscribePrivateState(room.meta.code, DRAW_HOST_KEY, (data) => {
+      setHostSecret(data as unknown as DrawGuessHostSecret | null);
+    });
+  }, [isHost, adapter, room.meta.code]);
+
+  // Reset hint tracker on new round
+  useEffect(() => {
+    lastHintCountRef.current = state?.revealedIndices?.length || 0;
+    advancingRef.current = false;
+    lastPlayedSolvedCountRef.current = Object.keys(state?.solved || {}).length;
+  }, [state?.roundIndex, state?.phase]);
+
+  // Play SFX when someone solves
+  useEffect(() => {
+    const count = Object.keys(state?.solved || {}).length;
+    if (count > lastPlayedSolvedCountRef.current) {
+      sfx.correct();
+    }
+    lastPlayedSolvedCountRef.current = count;
+  }, [state?.solved]);
+
+  // Feed messages for current round
+  const feedBucketKey = String(state?.roundIndex ?? 0);
+  const feedMessages = useMemo(() => {
+    const bucket = room.feed?.[feedBucketKey] as Record<string, DrawGuessFeedMessage> | undefined;
+    if (!bucket) return [] as Array<{ id: string } & DrawGuessFeedMessage>;
+    return Object.entries(bucket)
+      .map(([id, msg]) => ({ id, ...msg }))
+      .filter((m) => {
+        if (!m || !m.text) return false;
+        if (m.kind === 'close' && m.targetUid && m.targetUid !== currentUserId) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => (a.at || 0) - (b.at || 0));
+  }, [room.feed, feedBucketKey, currentUserId]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [feedMessages.length]);
+
+  const elapsedMs = state ? Math.max(0, nowMs - (state.roundStartedAt || nowMs)) : 0;
+  const remainingSec = state
+    ? Math.max(0, Math.ceil(state.phaseDurationSec - elapsedMs / 1000))
+    : 0;
+  const timerPct = state
+    ? Math.max(0, Math.min(100, (1 - elapsedMs / Math.max(1000, state.phaseDurationSec * 1000)) * 100))
+    : 0;
+
+  // --- Host Helper: Start drawing phase once word is chosen ---
+  const beginDrawingPhase = async (choice: DrawWordChoice) => {
+    const cur = stateRef.current;
+    if (!isHost || !cur || cur.phase !== 'choosing') return;
+    if (advancingRef.current) return;
+    advancingRef.current = true;
+    try {
+      const now = adapter.getServerNow();
+      const nextUsed = Array.from(new Set([...(cur.usedWords || []), choice.word]));
+      const hint = buildWordHint(choice.word, []);
+
+      if (adapter.clearDrawStrokes) {
+        await adapter.clearDrawStrokes(room.meta.code).catch(() => {});
+      }
+      if (adapter.patchPrivateStates) {
+        const nextDrawerPrivate: DrawGuessPrivateDrawerState = {
+          roundIndex: cur.roundIndex,
+          choices: [choice],
+          selectedWord: choice.word,
+          selectedBankName: choice.bankName,
+        };
+        const nextHostSecret: DrawGuessHostSecret = {
+          roundIndex: cur.roundIndex,
+          secretWord: choice.word,
+          secretBankName: choice.bankName,
+          choices: [choice],
+        };
+        await adapter.patchPrivateStates(room.meta.code, {
+          [cur.drawerId]: nextDrawerPrivate as unknown as Record<string, unknown>,
+          [DRAW_HOST_KEY]: nextHostSecret as unknown as Record<string, unknown>,
+        });
+      }
+
+      const nextState: DrawGuessGameState = {
+        ...cur,
+        phase: 'drawing',
+        roundStartedAt: now,
+        phaseDurationSec: settings.drawTimeSec || 80,
+        wordLength: Array.from(choice.word).length,
+        revealedHint: hint,
+        revealedIndices: [],
+        solved: {},
+        drawerPointsEarned: 0,
+        lastWord: null,
+        lastCategory: null,
+        lastRoundEndReason: null,
+        drawVersion: (cur.drawVersion || 0) + 1,
+        usedWords: nextUsed,
+      };
+      await adapter.setGameState(
+        room.meta.code,
+        nextState as unknown as Record<string, unknown>
+      );
+
+      // Push system announcement
+      const drawerName = playersRef.current.find((p) => p.id === cur.drawerId)?.name || '畫家';
+      void adapter.submitFeedMessage(
+        room.meta.code,
+        String(cur.roundIndex),
+        `sys_start_${now}`,
+        {
+          uid: 'system',
+          text: `🎨 ${drawerName} 選好題目了，開始作畫！（${Array.from(choice.word).length} 個字）`,
+          kind: 'system',
+          at: adapter.getServerTimestamp(),
+        }
+      );
+    } finally {
+      advancingRef.current = false;
+    }
+  };
+
+  // --- Host Helper: Reveal round answer ---
+  const enterRevealPhase = async (reason: 'all_solved' | 'timeout' | 'drawer_left') => {
+    const cur = stateRef.current;
+    if (!isHost || !cur || cur.phase === 'reveal' || cur.phase === 'finished') return;
+    if (advancingRef.current) return;
+    advancingRef.current = true;
+    try {
+      const now = adapter.getServerNow();
+      const secret = hostSecretRef.current;
+      const word = secret?.secretWord || '神秘題目';
+      const category = secret?.secretBankName || cur.bankLabel;
+
+      const nextState: DrawGuessGameState = {
+        ...cur,
+        phase: 'reveal',
+        roundStartedAt: now,
+        phaseDurationSec: 4,
+        lastWord: word,
+        lastCategory: category,
+        lastRoundEndReason: reason,
+        revealedHint: Array.from(word).join(' '),
+      };
+      await adapter.setGameState(
+        room.meta.code,
+        nextState as unknown as Record<string, unknown>
+      );
+    } finally {
+      advancingRef.current = false;
+    }
+  };
+
+  // --- Host Helper: Advance to next round or finish ---
+  const advanceToNextRound = async () => {
+    const cur = stateRef.current;
+    if (!isHost || !cur || cur.phase !== 'reveal') return;
+    if (advancingRef.current) return;
+    advancingRef.current = true;
+    try {
+      const nextIndex = cur.roundIndex + 1;
+      if (nextIndex >= cur.totalRounds) {
+        const finished: DrawGuessGameState = {
+          ...cur,
+          phase: 'finished',
+          roundStartedAt: adapter.getServerNow(),
+          phaseDurationSec: 0,
+        };
+        await adapter.setGameState(
+          room.meta.code,
+          finished as unknown as Record<string, unknown>
+        );
+        sfx.fanfare();
+        return;
+      }
+
+      const now = adapter.getServerNow();
+      const {
+        state: nextState,
+        drawerState,
+        hostSecret: nextHostSecret,
+      } = createInitialDrawGuessRound({
+        players: playersRef.current,
+        settings,
+        now,
+        roundIndex: nextIndex,
+        turnOrder: cur.turnOrder,
+        usedWords: cur.usedWords,
+        drawVersion: (cur.drawVersion || 0) + 1,
+      });
+
+      if (adapter.clearDrawStrokes) {
+        await adapter.clearDrawStrokes(room.meta.code).catch(() => {});
+      }
+      if (adapter.patchPrivateStates) {
+        await adapter.patchPrivateStates(room.meta.code, {
+          [nextState.drawerId]: drawerState as unknown as Record<string, unknown>,
+          [DRAW_HOST_KEY]: nextHostSecret as unknown as Record<string, unknown>,
+        });
+      }
+      await adapter.setGameState(
+        room.meta.code,
+        nextState as unknown as Record<string, unknown>
+      );
+    } finally {
+      advancingRef.current = false;
+    }
+  };
+
+  // --- Host: Process privateActions (choose_word & guess) ---
+  useEffect(() => {
+    if (!isHost || !adapter.subscribePrivateActions) return;
+    return adapter.subscribePrivateActions(room.meta.code, (actionsMap) => {
+      const entries = Object.entries(actionsMap || {});
+      if (entries.length === 0) return;
+      const toClear: string[] = [];
+
+      const run = async () => {
+        for (const [msgId, raw] of entries) {
+          if (processedActionsRef.current.has(msgId)) continue;
+          processedActionsRef.current.add(msgId);
+          toClear.push(msgId);
+
+          const uid = String(raw.uid || '');
+          const type = String(raw.type || '');
+          const cur = stateRef.current;
+          const secret = hostSecretRef.current;
+          if (!cur || !uid) continue;
+
+          if (type === 'choose_word' && cur.phase === 'choosing' && uid === cur.drawerId) {
+            const pickedWord = String(raw.word || '');
+            const matched =
+              secret?.choices?.find((c) => c.word === pickedWord) || secret?.choices?.[0];
+            if (matched) {
+              await beginDrawingPhase(matched);
+            }
+            continue;
+          }
+
+          if (type === 'guess' && cur.phase === 'drawing') {
+            if (uid === cur.drawerId) continue;
+            if (cur.solved?.[uid]) continue;
+            const text = String(raw.text || '').trim().slice(0, 40);
+            if (!text || !secret?.secretWord) continue;
+            const msgRound = Number(raw.roundIndex ?? cur.roundIndex);
+            if (msgRound !== cur.roundIndex) continue;
+
+            const player = playersRef.current.find((p) => p.id === uid);
+            const playerName = player?.name || '玩家';
+            const match = checkGuessMatch(text, secret.secretWord);
+            const now = adapter.getServerNow();
+
+            if (match === 'exact') {
+              const solvedCount = Object.keys(cur.solved || {}).length;
+              const order = solvedCount + 1;
+              const elapsed = Math.max(0, now - (cur.roundStartedAt || now));
+              const pts = calculateGuesserPoints(elapsed, cur.phaseDurationSec, order);
+              const guessers = playersRef.current.filter(
+                (p) => p.online !== false && p.id !== cur.drawerId
+              );
+              const drawerGain = calculateDrawerBonusPerSolve(guessers.length);
+
+              const nextSolved = {
+                ...(cur.solved || {}),
+                [uid]: {
+                  playerId: uid,
+                  name: playerName,
+                  order,
+                  points: pts,
+                  responseMs: elapsed,
+                },
+              };
+              const nextDrawerEarned = (cur.drawerPointsEarned || 0) + drawerGain;
+              const drawerPlayerState = playersRef.current.find((p) => p.id === cur.drawerId);
+
+              const patchUpdates: Record<string, unknown> = {
+                [`state/solved/${uid}`]: nextSolved[uid],
+                'state/drawerPointsEarned': nextDrawerEarned,
+                [`players/${uid}/score`]: (player?.score || 0) + pts,
+                [`players/${uid}/correctCount`]: (player?.correctCount || 0) + 1,
+                [`players/${uid}/totalResponseMs`]: (player?.totalResponseMs || 0) + elapsed,
+              };
+              if (drawerPlayerState) {
+                patchUpdates[`players/${cur.drawerId}/score`] =
+                  (drawerPlayerState.score || 0) + drawerGain;
+              }
+              await adapter.patchRoom(room.meta.code, patchUpdates);
+              await adapter.submitFeedMessage(
+                room.meta.code,
+                String(cur.roundIndex),
+                `sol_${uid}_${now}`,
+                {
+                  uid: 'system',
+                  text: `🎉 ${playerName} 猜中了！（+${pts} 分）`,
+                  kind: 'solved',
+                  at: adapter.getServerTimestamp(),
+                }
+              );
+
+              // Check if everyone active solved
+              const allSolved =
+                guessers.length > 0 &&
+                guessers.every((g) => Boolean(nextSolved[g.id]));
+              if (allSolved) {
+                await enterRevealPhase('all_solved');
+              }
+            } else if (match === 'close') {
+              await adapter.submitFeedMessage(
+                room.meta.code,
+                String(cur.roundIndex),
+                `cls_${uid}_${now}`,
+                {
+                  uid: 'system',
+                  targetUid: uid,
+                  text: `🔥 「${text}」差一點點！再想想看～`,
+                  kind: 'close',
+                  at: adapter.getServerTimestamp(),
+                }
+              );
+              await adapter.submitFeedMessage(
+                room.meta.code,
+                String(cur.roundIndex),
+                `g_${msgId}`,
+                {
+                  uid,
+                  name: playerName,
+                  text,
+                  kind: 'guess',
+                  at: adapter.getServerTimestamp(),
+                }
+              );
+            } else {
+              await adapter.submitFeedMessage(
+                room.meta.code,
+                String(cur.roundIndex),
+                `g_${msgId}`,
+                {
+                  uid,
+                  name: playerName,
+                  text,
+                  kind: 'guess',
+                  at: adapter.getServerTimestamp(),
+                }
+              );
+            }
+          }
+        }
+
+        if (toClear.length > 0 && adapter.clearPrivateActions) {
+          await adapter.clearPrivateActions(room.meta.code, toClear).catch(() => {});
+        }
+      };
+
+      void run();
+    });
+  }, [isHost, adapter, room.meta.code]);
+
+  // --- Host: Timers & progressive hints ---
+  useEffect(() => {
+    if (!isHost || !state) return;
+
+    if (state.phase === 'choosing' && remainingSec <= 0) {
+      const choice = hostSecret?.choices?.[0];
+      if (choice) void beginDrawingPhase(choice);
+      return;
+    }
+
+    if (state.phase === 'drawing') {
+      if (remainingSec <= 0) {
+        void enterRevealPhase('timeout');
+        return;
+      }
+      if (settings.hintEnabled && hostSecret?.secretWord) {
+        const word = hostSecret.secretWord;
+        const ratio = elapsedMs / Math.max(1000, state.phaseDurationSec * 1000);
+        const curRevealed = state.revealedIndices || [];
+        const desiredCount =
+          ratio >= 0.75 && Array.from(word).length >= 3
+            ? Math.min(2, Array.from(word).length - 1)
+            : ratio >= 0.5 && Array.from(word).length >= 2
+              ? 1
+              : 0;
+        if (desiredCount > curRevealed.length && desiredCount > lastHintCountRef.current) {
+          const nextIdx = pickNextHintIndex(word, curRevealed);
+          if (nextIdx !== null) {
+            lastHintCountRef.current = curRevealed.length + 1;
+            const nextIndices = [...curRevealed, nextIdx];
+            const nextHint = buildWordHint(word, nextIndices);
+            void adapter.patchRoom(room.meta.code, {
+              'state/revealedIndices': nextIndices,
+              'state/revealedHint': nextHint,
+            });
+          }
+        }
+      }
+      return;
+    }
+
+    if (state.phase === 'reveal' && settings.autoNextRound && remainingSec <= 0) {
+      void advanceToNextRound();
+    }
+  }, [isHost, state?.phase, state?.roundIndex, remainingSec, elapsedMs, settings.hintEnabled, settings.autoNextRound, hostSecret?.secretWord, hostSecret?.choices]);
+
+  // --- Host: Simulated Bot behavior (choose word & doodle) ---
+  useEffect(() => {
+    if (!isHost || !state) return;
+    if (botTimerRef.current) {
+      window.clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
+
+    const drawer = playersRef.current.find((p) => p.id === state.drawerId);
+    if (state.phase === 'choosing' && drawer?.isBot && hostSecret?.choices?.length) {
+      botTimerRef.current = window.setTimeout(() => {
+        const choices = hostSecretRef.current?.choices || hostSecret.choices;
+        const pick = choices[Math.floor(Math.random() * choices.length)];
+        void beginDrawingPhase(pick);
+      }, 1400);
+    } else if (state.phase === 'drawing' && drawer?.isBot && strokes.length === 0) {
+      botTimerRef.current = window.setTimeout(() => {
+        const doodle = buildBotDoodleStrokes(state.roundIndex, adapter.getServerNow());
+        const map: Record<string, Record<string, unknown>> = {};
+        doodle.forEach((s) => {
+          map[s.id] = s as unknown as Record<string, unknown>;
+        });
+        if (adapter.setDrawStrokes) {
+          void adapter.setDrawStrokes(room.meta.code, map);
+        }
+      }, 900);
+    }
+
+    return () => {
+      if (botTimerRef.current) {
+        window.clearTimeout(botTimerRef.current);
+        botTimerRef.current = null;
+      }
+    };
+  }, [isHost, state?.phase, state?.roundIndex, state?.drawerId, hostSecret?.choices, strokes.length]);
+
+  // --- Host: Simulated Bot guesses on a stable interval ---
+  useEffect(() => {
+    if (!isHost || state?.phase !== 'drawing') return;
+    const id = window.setInterval(() => {
+      const cur = stateRef.current;
+      if (!cur || cur.phase !== 'drawing') return;
+      const now = adapter.getServerNow();
+      const elapsed = Math.max(0, now - (cur.roundStartedAt || now));
+      const rem = cur.phaseDurationSec - elapsed / 1000;
+      if (rem <= 5 || elapsed < 4000) return;
+
+      const unsolvedBots = playersRef.current.filter(
+        (p) => p.isBot && p.id !== cur.drawerId && !cur.solved?.[p.id]
+      );
+      if (unsolvedBots.length === 0) return;
+
+      const bot = unsolvedBots[Math.floor(Math.random() * unsolvedBots.length)];
+      const word = hostSecretRef.current?.secretWord;
+      const willSolve = Boolean(word && Math.random() < 0.28);
+      const guessText = willSolve
+        ? word!
+        : BOT_FUNNY_GUESSES[Math.floor(Math.random() * BOT_FUNNY_GUESSES.length)];
+      if (adapter.submitPrivateAction) {
+        void adapter.submitPrivateAction(
+          room.meta.code,
+          `bot_${bot.id}_${Date.now()}`,
+          {
+            uid: bot.id,
+            type: 'guess',
+            text: guessText,
+            roundIndex: cur.roundIndex,
+            at: adapter.getServerTimestamp(),
+          }
+        );
+      }
+    }, 6000);
+    return () => window.clearInterval(id);
+  }, [isHost, state?.phase, state?.roundIndex, adapter, room.meta.code]);
+
+  // --- Flash feedback when own guess is close ---
+  useEffect(() => {
+    const last = feedMessages[feedMessages.length - 1];
+    if (last && last.kind === 'close' && last.targetUid === currentUserId) {
+      setCloseFlash(true);
+      const t = window.setTimeout(() => setCloseFlash(false), 1800);
+      return () => window.clearTimeout(t);
+    }
+  }, [feedMessages.length, currentUserId]);
+
+  // --- Drawer Handlers ---
+  const handleChooseWord = async (choice: DrawWordChoice) => {
+    if (!isDrawer || !state || state.phase !== 'choosing') return;
+    sfx.submit();
+    if (isHost) {
+      await beginDrawingPhase(choice);
+      return;
+    }
+    if (adapter.submitPrivateAction) {
+      await adapter.submitPrivateAction(
+        room.meta.code,
+        `pick_${currentUserId}_${Date.now()}`,
+        {
+          uid: currentUserId,
+          type: 'choose_word',
+          word: choice.word,
+          at: adapter.getServerTimestamp(),
+        }
+      );
+    }
+  };
+
+  const handleEmitStroke = (stroke: DrawStroke) => {
+    if (!isDrawer || !state || state.phase !== 'drawing') return;
+    if (adapter.pushDrawStroke) {
+      void adapter.pushDrawStroke(
+        room.meta.code,
+        stroke as unknown as Record<string, unknown>
+      );
+    }
+  };
+
+  const handleUndo = () => {
+    if (!isDrawer || strokes.length === 0) return;
+    sfx.click();
+    const kept = strokes.slice(0, -1);
+    const map: Record<string, Record<string, unknown>> = {};
+    kept.forEach((s) => {
+      map[s.id] = s as unknown as Record<string, unknown>;
+    });
+    if (adapter.setDrawStrokes) {
+      void adapter.setDrawStrokes(room.meta.code, map);
+    }
+  };
+
+  const handleClear = () => {
+    if (!isDrawer) return;
+    sfx.click();
+    if (adapter.clearDrawStrokes) {
+      void adapter.clearDrawStrokes(room.meta.code);
+    }
+  };
+
+  // --- Guesser Submit ---
+  const handleSubmitGuess = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = guessInput.trim();
+    if (!text || submittingGuess || !state || state.phase !== 'drawing') return;
+    if (isDrawer || mySolved) return;
+    setGuessInput('');
+    setSubmittingGuess(true);
+    sfx.click();
+    try {
+      if (adapter.submitPrivateAction) {
+        await adapter.submitPrivateAction(
+          room.meta.code,
+          `gs_${currentUserId}_${Date.now()}`,
+          {
+            uid: currentUserId,
+            type: 'guess',
+            text: text.slice(0, 40),
+            roundIndex: state.roundIndex,
+            at: adapter.getServerTimestamp(),
+          }
+        );
+      }
+    } finally {
+      setSubmittingGuess(false);
+    }
+  };
+
+  if (!state) {
+    return (
+      <div className="flex min-h-[320px] items-center justify-center rounded-3xl border border-stone-200 bg-white/90 p-8 shadow-sm">
+        <Loader2 className="h-6 w-6 animate-spin text-sky-500" />
+        <span className="ml-2 text-sm font-bold text-stone-600">載入你畫我猜...</span>
+      </div>
+    );
+  }
+
+  const secretWordDisplay =
+    state.phase === 'reveal' || state.phase === 'finished'
+      ? state.lastWord || ''
+      : isDrawer && drawerPrivate?.roundIndex === state.roundIndex
+        ? drawerPrivate.selectedWord || ''
+        : '';
+
+  const wordHeaderText =
+    state.phase === 'choosing'
+      ? isDrawer
+        ? '請選擇本回合要畫的題目'
+        : `${drawerPlayer?.name || '畫家'} 正在選題中...`
+      : secretWordDisplay
+        ? secretWordDisplay
+        : state.revealedHint || '_ '.repeat(Math.max(1, state.wordLength || 2)).trim();
+
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-3">
+      {/* Top HUD Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200 bg-white/95 px-3 py-2.5 shadow-sm backdrop-blur">
+        <div className="flex items-center gap-2">
+          <span className="rounded-xl bg-sky-100 px-2.5 py-1 text-xs font-black text-sky-800">
+            🎨 第 {Math.min(state.roundIndex + 1, state.totalRounds)} / {state.totalRounds} 回合
+          </span>
+          <span className="hidden rounded-xl bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-600 sm:inline-flex">
+            {state.bankLabel}
+          </span>
+        </div>
+
+        {/* Center Gartic Word / Hint Bar */}
+        <div className="order-3 flex w-full flex-col items-center sm:order-2 sm:w-auto">
+          <div
+            className={`rounded-xl px-4 py-1 text-center font-black tracking-widest ${
+              secretWordDisplay
+                ? 'bg-amber-100 text-base text-amber-900'
+                : 'bg-stone-100 text-base text-stone-800'
+            }`}
+          >
+            {wordHeaderText}
+          </div>
+          {state.phase === 'drawing' && !secretWordDisplay && state.wordLength > 0 && (
+            <span className="mt-0.5 text-[10px] font-bold text-stone-400">
+              共 {state.wordLength} 個字
+            </span>
+          )}
+        </div>
+
+        <div className="order-2 flex items-center gap-2 sm:order-3">
+          {state.phase !== 'finished' && (
+            <div
+              className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-black tabular-nums ${
+                remainingSec <= 10
+                  ? 'animate-pulse bg-rose-100 text-rose-700'
+                  : 'bg-stone-900 text-white'
+              }`}
+            >
+              <Clock className="h-3.5 w-3.5" />
+              {remainingSec}s
+            </div>
+          )}
+          {isHost && (
+            <button
+              type="button"
+              disabled={returning}
+              onClick={async () => {
+                setReturning(true);
+                await onBackToLobby();
+                setReturning(false);
+              }}
+              className="cursor-pointer rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1 text-xs font-extrabold text-stone-700 transition hover:bg-stone-100 disabled:opacity-50"
+            >
+              回大廳
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={leaving}
+            onClick={async () => {
+              setLeaving(true);
+              await onLeave();
+              setLeaving(false);
+            }}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-extrabold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">離開</span>
+          </button>
+        </div>
+
+        {/* Countdown Progress Bar */}
+        {state.phase !== 'finished' && (
+          <div className="order-4 h-1.5 w-full overflow-hidden rounded-full bg-stone-100">
+            <div
+              className={`h-full rounded-full transition-all duration-200 ${
+                remainingSec <= 10
+                  ? 'bg-rose-500'
+                  : state.phase === 'choosing'
+                    ? 'bg-amber-400'
+                    : 'bg-sky-500'
+              }`}
+              style={{ width: `${timerPct}%` }}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Finished Podium */}
+      {state.phase === 'finished' ? (
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="rounded-3xl border border-amber-200 bg-white/95 p-6 text-center shadow-lg"
+        >
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
+            <Trophy className="h-8 w-8" />
+          </div>
+          <h2 className="text-2xl font-black text-stone-900">你畫我猜結算！</h2>
+          <p className="mt-1 text-xs font-bold text-stone-500">
+            最後一題答案：<strong className="text-stone-800">{state.lastWord || '—'}</strong>
+          </p>
+
+          <div className="mx-auto mt-5 max-w-md space-y-2">
+            {players.map((p, idx) => (
+              <div
+                key={p.id}
+                className={`flex items-center justify-between rounded-2xl border px-4 py-2.5 ${
+                  idx === 0
+                    ? 'border-amber-300 bg-amber-50'
+                    : idx === 1
+                      ? 'border-stone-300 bg-stone-50'
+                      : idx === 2
+                        ? 'border-orange-200 bg-orange-50/60'
+                        : 'border-stone-100 bg-white'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="w-6 text-sm font-black text-stone-500">
+                    {idx === 0 ? '👑' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
+                  </span>
+                  <span
+                    className="h-6 w-6 rounded-full border border-white shadow-sm"
+                    style={{ backgroundColor: getSuitColor(p.color, p.id).body }}
+                  />
+                  <span className="text-sm font-black text-stone-900">{p.name}</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-sm font-black text-sky-700 tabular-nums">
+                    {(p.score || 0).toLocaleString()} 分
+                  </span>
+                  <div className="text-[10px] font-bold text-stone-400">
+                    猜中 {p.correctCount || 0} 題
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+            {isHost && (
+              <button
+                type="button"
+                onClick={() => void onBackToLobby()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-stone-900 px-5 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-stone-800"
+              >
+                <RotateCcw className="h-4 w-4" /> 返回房間再來一局
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void onLeave()}
+              className="cursor-pointer rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-extrabold text-stone-700 transition hover:bg-stone-50"
+            >
+              離開房間
+            </button>
+          </div>
+        </motion.div>
+      ) : (
+        /* Main 3-Column Gartic Layout */
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[190px_minmax(0,1fr)_270px]">
+          {/* Left: Players & Scores */}
+          <div className="order-2 rounded-2xl border border-stone-200 bg-white/95 p-2.5 shadow-sm lg:order-1">
+            <div className="mb-2 flex items-center gap-1.5 px-1 text-[11px] font-black text-stone-500">
+              <Users className="h-3.5 w-3.5" /> 玩家排名（{players.length}）
+            </div>
+            <div className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:overflow-x-visible">
+              {players.map((p, idx) => {
+                const isThisDrawer = p.id === state.drawerId;
+                const solvedEntry = state.solved?.[p.id];
+                return (
+                  <div
+                    key={p.id}
+                    className={`flex shrink-0 items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs transition lg:w-full ${
+                      solvedEntry
+                        ? 'border-emerald-200 bg-emerald-50'
+                        : isThisDrawer
+                          ? 'border-sky-300 bg-sky-50'
+                          : 'border-stone-100 bg-stone-50/70'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white text-[10px] font-black text-white shadow-sm"
+                        style={{ backgroundColor: getSuitColor(p.color, p.id).body }}
+                      >
+                        {idx + 1}
+                        {isThisDrawer && (
+                          <span className="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-sky-500 text-white">
+                            <Pencil className="h-2 w-2" />
+                          </span>
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1 truncate font-black text-stone-900">
+                          <span className="truncate">{p.name}</span>
+                          {p.id === room.meta.hostId && (
+                            <Crown className="h-3 w-3 shrink-0 text-amber-500" />
+                          )}
+                        </div>
+                        <div className="text-[10px] font-bold text-stone-500 tabular-nums">
+                          {(p.score || 0).toLocaleString()} 分
+                        </div>
+                      </div>
+                    </div>
+                    {solvedEntry && (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Center: Canvas + Choosing / Reveal Overlays */}
+          <div className="order-1 relative lg:order-2">
+            <DrawCanvas
+              canDraw={isDrawer && state.phase === 'drawing'}
+              strokes={strokes}
+              drawVersion={state.drawVersion || 0}
+              currentUserId={currentUserId}
+              onEmitStroke={handleEmitStroke}
+              onUndo={handleUndo}
+              onClear={handleClear}
+            />
+
+            <AnimatePresence>
+              {state.phase === 'choosing' && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="absolute inset-0 flex flex-col items-center justify-center overflow-y-auto rounded-2xl bg-stone-900/80 p-2.5 text-white backdrop-blur-xs sm:p-4"
+                >
+                  {isDrawer && drawerPrivate?.roundIndex === state.roundIndex ? (
+                    <div className="w-full max-w-md space-y-1.5 text-center sm:space-y-3">
+                      <div className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-black text-stone-950 sm:gap-1.5 sm:px-3 sm:py-1 sm:text-xs">
+                        <Sparkles className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> 輪到你作畫！請選 1 題
+                      </div>
+                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3 sm:gap-2">
+                        {(drawerPrivate.choices || []).map((choice) => {
+                          const diff = DIFFICULTY_META[choice.difficulty] || DIFFICULTY_META[1];
+                          return (
+                            <button
+                              key={choice.word}
+                              type="button"
+                              onClick={() => void handleChooseWord(choice)}
+                              className="flex cursor-pointer flex-row items-center justify-between gap-2 rounded-xl border-2 border-white/20 bg-white px-3 py-1.5 text-stone-900 shadow-lg transition hover:-translate-y-0.5 hover:border-amber-400 hover:bg-amber-50 sm:flex-col sm:justify-center sm:gap-1.5 sm:rounded-2xl sm:p-3.5"
+                            >
+                              <span className="truncate text-sm font-black sm:text-lg">{choice.word}</span>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap text-stone-600">
+                                  {choice.bankName}
+                                </span>
+                                <span className={`rounded px-1.5 py-0.5 text-[10px] font-black whitespace-nowrap ${diff.cls}`}>
+                                  {diff.label}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[10px] font-bold text-white/80 sm:text-[11px]">
+                        剩餘 {remainingSec} 秒，逾時將自動隨機選題
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 text-center sm:space-y-2">
+                      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-sky-500/20 text-xl sm:h-12 sm:w-12 sm:text-2xl">
+                        🎨
+                      </div>
+                      <div className="text-base font-black sm:text-lg">
+                        {drawerPlayer?.name || '畫家'} 正在選題中...
+                      </div>
+                      <div className="text-[11px] font-bold text-white/70 sm:text-xs">
+                        準備好你的眼力與手速！（{remainingSec}s）
+                      </div>
+                    </div>
+                  )}
+                </motion.div>
+              )}
+
+              {state.phase === 'reveal' && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="absolute inset-0 flex flex-col items-center justify-center overflow-y-auto rounded-2xl bg-stone-900/80 p-2.5 text-center text-white backdrop-blur-xs sm:p-4"
+                >
+                  <div className="text-[11px] font-bold text-white/75 sm:text-xs">
+                    {state.lastRoundEndReason === 'all_solved'
+                      ? '🎉 全員猜中！'
+                      : '⏰ 時間到！'}
+                  </div>
+                  <div className="mt-0.5 text-2xl font-black tracking-wide text-amber-300 sm:mt-1 sm:text-3xl">
+                    {state.lastWord || '—'}
+                  </div>
+                  {state.lastCategory && (
+                    <span className="mt-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold sm:text-[11px]">
+                      題庫：{state.lastCategory}
+                    </span>
+                  )}
+
+                  {Object.keys(state.solved || {}).length > 0 ? (
+                    <div className="mt-2 flex max-w-md flex-wrap justify-center gap-1 sm:mt-3 sm:gap-1.5">
+                      {Object.values(state.solved)
+                        .sort((a, b) => a.order - b.order)
+                        .map((entry) => (
+                          <span
+                            key={entry.playerId}
+                            className="rounded-xl bg-emerald-500/25 px-2 py-0.5 text-[11px] font-extrabold text-emerald-100 sm:px-2.5 sm:py-1 sm:text-xs"
+                          >
+                            #{entry.order} {entry.name} +{entry.points}
+                          </span>
+                        ))}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-[11px] font-bold text-rose-200 sm:mt-3 sm:text-xs">
+                      本回合無人猜中，下回合加油！
+                    </p>
+                  )}
+
+                  <div className="mt-2 text-[10px] font-bold text-white/70 sm:mt-3 sm:text-[11px]">
+                    畫家獲得 +{state.drawerPointsEarned || 0} 分
+                  </div>
+
+                  {isHost && !settings.autoNextRound && (
+                    <button
+                      type="button"
+                      onClick={() => void advanceToNextRound()}
+                      className="mt-3 cursor-pointer rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-stone-950 transition hover:bg-amber-300"
+                    >
+                      {state.roundIndex + 1 >= state.totalRounds ? '查看結算' : '下一回合'}
+                    </button>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* Right: Guess Chat Feed */}
+          <div className="order-3 flex h-[300px] flex-col rounded-2xl border border-stone-200 bg-white/95 shadow-sm lg:h-[520px]">
+            <div className="flex items-center justify-between border-b border-stone-100 px-3 py-2">
+              <span className="text-xs font-black text-stone-800">💬 猜題聊天室</span>
+              <span className="text-[10px] font-bold text-stone-400">
+                {Object.keys(state.solved || {}).length}/{Math.max(1, activeGuessers.length)} 已猜中
+              </span>
+            </div>
+
+            <div className="flex-1 space-y-1.5 overflow-y-auto px-3 py-2 text-xs">
+              {feedMessages.length === 0 && (
+                <div className="py-8 text-center text-[11px] font-bold text-stone-400">
+                  在下方輸入你的答案！
+                </div>
+              )}
+              {feedMessages.map((msg) => {
+                if (msg.kind === 'solved') {
+                  return (
+                    <div
+                      key={msg.id}
+                      className="rounded-xl bg-emerald-100 px-2.5 py-1.5 font-black text-emerald-800"
+                    >
+                      {msg.text}
+                    </div>
+                  );
+                }
+                if (msg.kind === 'close') {
+                  return (
+                    <div
+                      key={msg.id}
+                      className="rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-extrabold text-amber-800"
+                    >
+                      {msg.text}
+                    </div>
+                  );
+                }
+                if (msg.kind === 'system') {
+                  return (
+                    <div
+                      key={msg.id}
+                      className="rounded-xl bg-sky-50 px-2.5 py-1.5 text-[11px] font-bold text-sky-800"
+                    >
+                      {msg.text}
+                    </div>
+                  );
+                }
+                return (
+                  <div key={msg.id} className="leading-snug text-stone-700">
+                    <span className="font-black text-stone-900">{msg.name || '玩家'}：</span>
+                    <span className="font-semibold">{msg.text}</span>
+                  </div>
+                );
+              })}
+              <div ref={chatEndRef} />
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSubmitGuess(e)}
+              className="border-t border-stone-100 p-2"
+            >
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={guessInput}
+                  maxLength={40}
+                  disabled={state.phase !== 'drawing' || isDrawer || mySolved}
+                  onChange={(e) => setGuessInput(e.target.value)}
+                  placeholder={
+                    isDrawer
+                      ? '你正在作畫中...'
+                      : mySolved
+                        ? '已猜中！欣賞畫作中'
+                        : state.phase !== 'drawing'
+                          ? '等待開始作畫...'
+                          : '輸入你的答案...'
+                  }
+                  className={`min-w-0 flex-1 rounded-xl border px-3 py-2 text-xs font-bold outline-none transition ${
+                    closeFlash
+                      ? 'border-amber-400 bg-amber-50'
+                      : 'border-stone-200 bg-stone-50 focus:border-sky-400 focus:bg-white'
+                  } disabled:cursor-not-allowed disabled:opacity-60`}
+                />
+                <button
+                  type="submit"
+                  disabled={
+                    state.phase !== 'drawing' ||
+                    isDrawer ||
+                    mySolved ||
+                    !guessInput.trim() ||
+                    submittingGuess
+                  }
+                  className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-sky-500 text-white transition hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

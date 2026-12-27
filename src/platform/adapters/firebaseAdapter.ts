@@ -386,6 +386,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       remove(ref(this.db, this.quizPath(upper))).catch(() => {}),
       remove(ref(this.db, `privateStates/${upper}`)).catch(() => {}),
       remove(ref(this.db, `privateActions/${upper}`)).catch(() => {}),
+      remove(ref(this.db, `drawStrokes/${upper}`)).catch(() => {}),
     ]);
     await remove(ref(this.db, this.roomPath(upper))).catch(() => {});
   }
@@ -939,7 +940,51 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     await Promise.all([
       remove(ref(this.db, this.privateStatesPath(code))).catch(() => {}),
       remove(ref(this.db, this.privateActionsPath(code))).catch(() => {}),
+      remove(ref(this.db, this.drawStrokesPath(code))).catch(() => {}),
     ]);
+  }
+
+  private drawStrokesPath(code: string, strokeId = ''): string {
+    const upper = code.trim().toUpperCase();
+    return strokeId ? `drawStrokes/${upper}/${strokeId}` : `drawStrokes/${upper}`;
+  }
+
+  async pushDrawStroke(
+    code: string,
+    stroke: Record<string, unknown>
+  ): Promise<void> {
+    const strokeId = String(stroke.id || `s_${Date.now()}`);
+    await set(ref(this.db, this.drawStrokesPath(code, strokeId)), stroke);
+  }
+
+  async setDrawStrokes(
+    code: string,
+    strokes: Record<string, Record<string, unknown>>
+  ): Promise<void> {
+    await set(
+      ref(this.db, this.drawStrokesPath(code)),
+      Object.keys(strokes).length > 0 ? strokes : null
+    );
+  }
+
+  subscribeDrawStrokes(
+    code: string,
+    onUpdate: (strokes: Record<string, Record<string, unknown>> | null) => void
+  ): () => void {
+    const strokesRef = ref(this.db, this.drawStrokesPath(code));
+    return onValue(
+      strokesRef,
+      (snap) => {
+        onUpdate((snap.val() as Record<string, Record<string, unknown>> | null) ?? null);
+      },
+      (err) => {
+        console.warn('Firebase drawStrokes subscription error:', err);
+      }
+    );
+  }
+
+  async clearDrawStrokes(code: string): Promise<void> {
+    await remove(ref(this.db, this.drawStrokesPath(code))).catch(() => {});
   }
 
   async recordHistory(entry: GameHistoryEntry): Promise<void> {

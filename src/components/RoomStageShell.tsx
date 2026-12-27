@@ -15,6 +15,7 @@ import type { QuizGameState, QuizQuestion } from '../games/quick-quiz/types';
 import { QuickQuizView } from '../games/quick-quiz/QuickQuizView';
 import { TimeBombView } from '../games/time-bomb/TimeBombView';
 import { NightOfTheNinjaView } from '../games/night-of-the-ninja/NightOfTheNinjaView';
+import { DrawGuessView } from '../games/draw-and-guess/DrawGuessView';
 import { LobbyRoomStage } from './LobbyRoomStage';
 import { WaitingRoomView } from './WaitingRoomView';
 
@@ -112,7 +113,8 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   const isMusicQuiz = gameId === 'music-quiz';
   const isTimeBomb = gameId === 'time-bomb';
   const isNinja = gameId === 'night-of-the-ninja';
-  const isCardGame = isTimeBomb || isNinja;
+  const isDrawGuess = gameId === 'draw-and-guess';
+  const isCardGame = isTimeBomb || isNinja || isDrawGuess;
   const status = room.meta.status;
   const isWaiting = status === 'waiting';
   const isPlaying = status === 'playing';
@@ -656,6 +658,28 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
                   currentUserId={currentUserId}
                   adapter={adapter}
                   onBackToLobby={() => void onLeave()}
+                />
+              );
+            case 'draw-and-guess':
+              return (
+                <DrawGuessView
+                  room={room}
+                  currentUserId={currentUserId}
+                  adapter={adapter}
+                  onBackToLobby={async () => {
+                    if (room.meta.hostId === currentUserId) {
+                      if (adapter.clearRoomPrivateData) {
+                        await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
+                      }
+                      await adapter.patchRoom(room.meta.code, {
+                        'meta/status': 'waiting',
+                        state: null,
+                        feed: null,
+                        actions: null,
+                      });
+                    }
+                  }}
+                  onLeave={onLeave}
                 />
               );
             case 'music-quiz':

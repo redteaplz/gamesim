@@ -55,6 +55,19 @@ export const GAME_REGISTRY: GameModuleMeta[] = [
     beta: true,
     accent: 'from-indigo-800 to-amber-500',
   },
+  {
+    id: 'draw-and-guess',
+    title: '你畫我猜',
+    subtitle: 'Gartic 畫板搶答・7 組預設題庫・漸進提示',
+    description:
+      '輪流擔任畫家從 3 題中挑選 1 題即時作畫，支援畫筆、橡皮擦、油漆桶與復原！其他人打字搶答，越早猜中分數越高。',
+    icon: '🎨',
+    minPlayers: 2,
+    maxPlayers: 30,
+    durationLabel: '約 6–12 分鐘',
+    status: 'available',
+    accent: 'from-sky-500 to-emerald-500',
+  },
 ];
 
 export function getGameMeta(gameId: string): GameModuleMeta {

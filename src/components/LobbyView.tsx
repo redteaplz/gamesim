@@ -9,6 +9,7 @@ import {
   Link2,
   Lock,
   Music,
+  Palette,
   Plus,
   Swords,
   Users,
@@ -76,6 +77,15 @@ function getGameVisual(game: GameModuleMeta): GameVisualMeta {
         playerRangeLabel: '3–11 人',
         renderIcon: () => (
           <Swords className="h-6 w-6 text-amber-200 drop-shadow-xs" strokeWidth={2.3} />
+        ),
+      };
+    case 'draw-and-guess':
+      return {
+        gradient: 'bg-gradient-to-br from-sky-500 via-cyan-500 to-emerald-500',
+        tagline: '你畫我猜・7 組題庫',
+        playerRangeLabel: '2–30 人',
+        renderIcon: () => (
+          <Palette className="h-6 w-6 text-white drop-shadow-xs" strokeWidth={2.3} />
         ),
       };
     default:
