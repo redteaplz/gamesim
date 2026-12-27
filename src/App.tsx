@@ -232,6 +232,39 @@ export function App() {
     };
   }, [adapter, roomCode, gameId, musicMode, musicPlaylistVersion]);
 
+  useEffect(() => {
+    if (!roomCode || gameId !== 'quick-quiz') return;
+    let cancelled = false;
+    void Promise.all([
+      adapter.loadSharedQuestionBank
+        ? adapter.loadSharedQuestionBank<QuizQuestion>().catch(() => null)
+        : Promise.resolve(null),
+      adapter.loadCustomQuiz<QuizQuestion>(roomCode).catch(() => null),
+    ]).then(([shared, roomQuiz]) => {
+      if (cancelled) return;
+      const validRoomQuiz = Array.isArray(roomQuiz)
+        ? roomQuiz.filter(
+            (q): q is QuizQuestion =>
+              Boolean(
+                q &&
+                  typeof q === 'object' &&
+                  typeof q.id === 'string' &&
+                  typeof q.prompt === 'string' &&
+                  Array.isArray(q.options) &&
+                  q.options.length === 4
+              )
+          )
+        : [];
+      const merged = new Map<string, QuizQuestion>();
+      for (const q of validRoomQuiz) merged.set(q.id, q);
+      for (const q of shared || []) merged.set(q.id, q);
+      setCustomQuestions(merged.size > 0 ? Array.from(merged.values()) : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [adapter, roomCode, gameId]);
+
   const handleCreateRoom = async (selectedGameId: string, maxPlayers: number) => {
     setError('');
     setLoading(true);

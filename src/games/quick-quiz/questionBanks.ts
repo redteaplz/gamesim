@@ -1618,16 +1618,35 @@ export function shuffleIds(ids: string[]): string[] {
 }
 
 export const SECRET_BANK_ID = 'secret';
+export const PCSH_BANK_ID = 'pcsh';
+export const PCSH_BANK_NAME = '板橋高中';
+export const PCSH_BANK_ICON = '🏫';
 
-export function getSelectableBuiltinBanks(): QuestionBank[] {
-  return BUILTIN_QUESTION_BANKS;
+export function buildPcshBank(questions?: QuizQuestion[] | null): QuestionBank | null {
+  if (!questions || questions.length === 0) return null;
+  return {
+    id: PCSH_BANK_ID,
+    name: PCSH_BANK_NAME,
+    icon: PCSH_BANK_ICON,
+    description: `${PCSH_BANK_NAME}精選題庫（${questions.length} 題）`,
+    questions: cloneQuestions(questions),
+  };
 }
 
-export function resolveSelectedBankIds(settings: {
-  bankId?: string;
-  bankIds?: string[];
-}): string[] {
-  const validIds = new Set(BUILTIN_QUESTION_BANKS.map((b) => b.id));
+export function getSelectableBuiltinBanks(extraBanks?: QuestionBank[]): QuestionBank[] {
+  if (!extraBanks || extraBanks.length === 0) return BUILTIN_QUESTION_BANKS;
+  return [...BUILTIN_QUESTION_BANKS, ...extraBanks.filter((b) => b.questions.length > 0)];
+}
+
+export function resolveSelectedBankIds(
+  settings: {
+    bankId?: string;
+    bankIds?: string[];
+  },
+  extraBanks?: QuestionBank[]
+): string[] {
+  const allBanks = getSelectableBuiltinBanks(extraBanks);
+  const validIds = new Set(allBanks.map((b) => b.id));
   if (Array.isArray(settings.bankIds) && settings.bankIds.length > 0) {
     const filtered = Array.from(
       new Set(settings.bankIds.filter((id) => validIds.has(id)))
@@ -1635,7 +1654,7 @@ export function resolveSelectedBankIds(settings: {
     if (filtered.length > 0) return filtered;
   }
   if (settings.bankId === MIXED_BANK_ID) {
-    return BUILTIN_QUESTION_BANKS.map((b) => b.id);
+    return allBanks.map((b) => b.id);
   }
   if (settings.bankId && validIds.has(settings.bankId)) {
     return [settings.bankId];
@@ -1643,10 +1662,14 @@ export function resolveSelectedBankIds(settings: {
   return [DEFAULT_BANK_ID];
 }
 
-export function formatSelectedBankNames(bankIds: string[]): string {
-  const valid = BUILTIN_QUESTION_BANKS.filter((b) => bankIds.includes(b.id));
-  if (valid.length === 0) return BUILTIN_QUESTION_BANKS[0].name;
-  if (valid.length === BUILTIN_QUESTION_BANKS.length) {
+export function formatSelectedBankNames(
+  bankIds: string[],
+  extraBanks?: QuestionBank[]
+): string {
+  const allBanks = getSelectableBuiltinBanks(extraBanks);
+  const valid = allBanks.filter((b) => bankIds.includes(b.id));
+  if (valid.length === 0) return allBanks[0].name;
+  if (valid.length === allBanks.length) {
     return `全部題庫（${valid.length}）`;
   }
   return valid.map((b) => b.name).join(' + ');
@@ -1654,33 +1677,35 @@ export function formatSelectedBankNames(bankIds: string[]): string {
 
 export function countAvailableQuestions(
   bankIds: string[],
-  includeSecretCount = 0
+  includeSecretCount = 0,
+  extraBanks?: QuestionBank[]
 ): number {
+  const allBanks = getSelectableBuiltinBanks(extraBanks);
   const set = new Set(bankIds);
   let count = 0;
-  for (const b of BUILTIN_QUESTION_BANKS) {
+  for (const b of allBanks) {
     if (set.has(b.id)) count += b.questions.length;
   }
   return count + Math.max(0, includeSecretCount);
 }
 
 /**
- * Draw question IDs across multiple selected built-in banks.
- * When secretQuestions are provided, ALL of them are prioritized into the draw first
- * (shuffled; capped at totalLimit if secret count exceeds totalLimit),
- * and any remaining slots are filled randomly from the other selected built-in banks.
- * The final list is shuffled so secret questions blend naturally throughout the match.
+ * Draw question IDs across multiple selected banks (including optional dynamic shared banks
+ * like 板橋高中). When secretQuestions are provided separately, ALL of them are prioritized
+ * into the draw first and remaining slots are filled randomly from the selected banks.
  */
 export function buildMultiBankQuestionIds(
   bankIds: string[],
   secretQuestions?: QuizQuestion[] | null,
-  totalLimit?: number
+  totalLimit?: number,
+  extraBanks?: QuestionBank[]
 ): string[] {
-  const validBuiltinIds = new Set(bankIds);
-  const builtinPoolIds = shuffleIds(
-    BUILTIN_QUESTION_BANKS.filter((b) => validBuiltinIds.has(b.id)).flatMap((b) =>
-      b.questions.map((q) => q.id)
-    )
+  const allBanks = getSelectableBuiltinBanks(extraBanks);
+  const validBankIds = new Set(bankIds);
+  const poolIds = shuffleIds(
+    allBanks
+      .filter((b) => validBankIds.has(b.id))
+      .flatMap((b) => b.questions.map((q) => q.id))
   );
   const secretList =
     secretQuestions && secretQuestions.length > 0
@@ -1689,23 +1714,23 @@ export function buildMultiBankQuestionIds(
 
   if (secretList.length === 0) {
     return typeof totalLimit === 'number' && totalLimit > 0
-      ? builtinPoolIds.slice(0, totalLimit)
-      : builtinPoolIds;
+      ? poolIds.slice(0, totalLimit)
+      : poolIds;
   }
 
   const limit =
     typeof totalLimit === 'number' && totalLimit > 0
       ? totalLimit
-      : secretList.length + builtinPoolIds.length;
+      : secretList.length + poolIds.length;
 
   const chosenSecret = secretList.slice(0, limit);
   const remain = Math.max(0, limit - chosenSecret.length);
   const secretSet = new Set(chosenSecret);
-  const fillFromBuiltin = builtinPoolIds
+  const fillFromPool = poolIds
     .filter((id) => !secretSet.has(id))
     .slice(0, remain);
 
-  return shuffleIds([...chosenSecret, ...fillFromBuiltin]);
+  return shuffleIds([...chosenSecret, ...fillFromPool]);
 }
 
 export function buildBankQuestionIds(bankId: string, shuffle = false): string[] {

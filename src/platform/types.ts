@@ -42,6 +42,7 @@ export interface PlayerLobbyPose {
   r?: LobbyRoomMapId | null; // synced New Year map ('plaza' | 'garden')
   carry?: string | null; // single carried hotpot ingredient id
   hp?: HotpotDropRecord | null; // latest hotpot drop by this player
+  fish?: 'waiting' | 'bite' | null; // synced backyard pond fishing state
   t: number; // timestamp
 }
 
@@ -298,6 +299,7 @@ export interface RoomAdapter {
   clearActions(code: string, bucket?: string): Promise<void>;
   saveCustomQuiz(code: string, questions: unknown[]): Promise<void>;
   loadCustomQuiz<T = unknown>(code: string): Promise<T[] | null>;
+  loadSharedQuestionBank?<T = unknown>(): Promise<T[] | null>;
   recordHistory?(entry: GameHistoryEntry): Promise<void>;
   updateHistory?(
     historyId: string,

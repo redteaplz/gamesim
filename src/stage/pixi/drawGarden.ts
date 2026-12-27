@@ -617,7 +617,10 @@ export function drawGardenDynamic(
   const pondY = pond.cy;
   const pondRx = pond.rx;
   const pondRy = pond.ry;
-  const fishState = state?.fishState ?? 'idle';
+  const activeFishers = state?.activeFishers ?? [];
+  const hasAnyBite =
+    state?.fishState === 'bite' || activeFishers.some((f) => f.state === 'bite');
+  const fishState = hasAnyBite ? 'bite' : (state?.fishState ?? 'idle');
 
   // Swimming koi / fish silhouettes gently cruising beneath the surface
   const fishes: Array<{ color: number; speed: number; phase: number; radiusX: number; radiusY: number }> = [
@@ -672,21 +675,72 @@ export function drawGardenDynamic(
     ).stroke({ color: 0xe0f2fe, width: 1.4, alpha: (1 - rp) * 0.42 });
   }
 
-  // Fishing bobber when casting / biting
-  if (fishState === 'waiting' || fishState === 'bite') {
-    const bx = pondX + pondRx * 0.14;
-    const plunge = fishState === 'bite' ? Math.sin(timeSec * 28) * 5 * s : Math.sin(timeSec * 4) * 2 * s;
-    const by = pondY + plunge;
-    const ringSpd = fishState === 'bite' ? 2.6 : 1.0;
-    const bp = (timeSec * ringSpd) % 1;
+  // Synced fishing rods, lines, bobbers & bite alerts for every active fisher
+  const fishersToDraw =
+    activeFishers.length > 0
+      ? activeFishers
+      : state?.fishState === 'waiting' || state?.fishState === 'bite'
+        ? [
+            {
+              id: '_local',
+              xPct: ((pondX + pondRx * 0.92 + 12) / w) * 100,
+              yPct: (pondY / h) * 100 + 4,
+              state: state.fishState,
+            },
+          ]
+        : [];
+
+  for (let i = 0; i < fishersToDraw.length; i++) {
+    const fisher = fishersToDraw[i];
+    const isBite = fisher.state === 'bite';
+    let idHash = 0;
+    for (let k = 0; k < fisher.id.length; k++) {
+      idHash = (idHash * 31 + fisher.id.charCodeAt(k)) | 0;
+    }
+    const spreadAng = ((Math.abs(idHash) % 100) / 100 - 0.5) * 1.1;
+    const spreadDist = 0.08 + ((Math.abs(idHash >> 4) % 100) / 100) * 0.24;
+    const bx = pondX + Math.sin(spreadAng) * pondRx * 0.46 + (fishersToDraw.length === 1 ? pondRx * 0.12 : 0);
+    const byBase = pondY + Math.cos(spreadAng) * pondRy * spreadDist;
+    const plunge = isBite
+      ? Math.sin(timeSec * 28 + i) * 5 * s
+      : Math.sin(timeSec * 4 + i * 1.3) * 2 * s;
+    const by = byBase + plunge;
+
+    // Angled wooden fishing rod + taut line from fisher's hand toward bobber
+    const fx = (fisher.xPct / 100) * w;
+    const fy = (fisher.yPct / 100) * h - 18 * s;
+    const dirSign = fx >= pondX ? -1 : 1;
+    const rodTipX = fx + dirSign * (24 * s) + (isBite ? dirSign * Math.sin(timeSec * 24 + i) * 2.5 * s : 0);
+    const rodTipY = fy - 18 * s + (isBite ? Math.sin(timeSec * 24 + i) * 3.5 * s : 0);
+    g.moveTo(fx + dirSign * 6 * s, fy + 4 * s)
+      .quadraticCurveTo(fx + dirSign * 16 * s, fy - 12 * s, rodTipX, rodTipY)
+      .stroke({ color: 0x92400e, width: 2.8 * s, cap: 'round' });
+    g.moveTo(rodTipX, rodTipY)
+      .quadraticCurveTo((rodTipX + bx) * 0.5, Math.min(rodTipY, by) + (isBite ? 2 * s : 14 * s), bx, by - 3 * s)
+      .stroke({ color: isBite ? 0xfef08a : 0xf1f5f9, width: isBite ? 1.5 : 1.0, alpha: 0.85 });
+
+    // Expanding ripple ring
+    const ringSpd = isBite ? 2.6 : 1.0;
+    const bp = (timeSec * ringSpd + i * 0.37) % 1;
     g.ellipse(bx, by + 2 * s, (8 + bp * 26) * s, (5 + bp * 16) * s).stroke({
-      color: fishState === 'bite' ? 0xfde047 : 0xffffff,
-      width: fishState === 'bite' ? 2.6 : 1.5,
+      color: isBite ? 0xfde047 : 0xffffff,
+      width: isBite ? 2.6 : 1.5,
       alpha: (1 - bp) * 0.85,
     });
     // Red & white fishing float
     g.circle(bx, by - 2 * s, 5.5 * s).fill(0xffffff).stroke({ color: 0x1e293b, width: 1 });
     g.circle(bx, by - 4 * s, 4.2 * s).fill(0xef4444);
+
+    // Floating exclamation indicator when biting (visible to all players!)
+    if (isBite) {
+      const bobEx = by - 20 * s + Math.sin(timeSec * 20 + i) * 3 * s;
+      g.roundRect(bx - 3 * s, bobEx - 10 * s, 6 * s, 11 * s, 2.5 * s)
+        .fill(0xfde047)
+        .stroke({ color: 0x713f12, width: 1.2 });
+      g.circle(bx, bobEx + 4 * s, 2.4 * s)
+        .fill(0xfde047)
+        .stroke({ color: 0x713f12, width: 1.1 });
+    }
   }
 
   // --- 3. Multi-Stage Animated Crops in the 6 Tilled Soil Plots ---

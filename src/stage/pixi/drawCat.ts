@@ -11,9 +11,53 @@ const HAPPY_REACTIONS = [
   '好舒服喵♡',
 ];
 
+const CAT_SLOT_MS = 10_000;
+
+function hashStr(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function hash01(seed: number): number {
+  let x = (seed ^ 0x9e3779b9) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+}
+
+function pickDeterministicWaypoint(
+  slot: number,
+  openPlaza: boolean,
+  roomSeedNum: number
+): { x: number; y: number } {
+  const baseSeed = Math.imul(slot, 1103515245) ^ Math.imul(roomSeedNum, 2654435761);
+  for (let i = 0; i < 14; i++) {
+    let tx = 16 + hash01(baseSeed + i * 17 + 1) * 68;
+    let ty = 28 + hash01(baseSeed + i * 17 + 2) * 54;
+    if (!openPlaza) {
+      const safe = pushOutsideObstacles(tx, ty);
+      tx = safe.x;
+      ty = safe.y;
+    } else {
+      // Keep away from the exact center hotpot circle (50, 56)
+      if (Math.hypot(tx - 50, ty - 56) < 16) continue;
+    }
+    return {
+      x: Math.max(12, Math.min(88, tx)),
+      y: Math.max(26, Math.min(86, ty)),
+    };
+  }
+  return { x: slot % 2 === 0 ? 30 : 70, y: 72 };
+}
+
 /**
  * Detailed animated wandering ginger-cream tabby cat that lives in the lobby room.
- * Players can click/pet it for a joyful hop, tail wag, heart burst, and reaction bubble.
+ * Roaming position and idle/sleep modes are deterministically derived from the
+ * server-aligned clock so every device sees the exact same cat state with zero extra RTDB writes.
  */
 export class LobbyCatEntity {
   public readonly container = new Container();
@@ -23,25 +67,20 @@ export class LobbyCatEntity {
 
   public xPct = 28;
   public yPct = 72;
-  private targetX = 28;
-  private targetY = 72;
   private facing: 1 | -1 = 1;
   private mode: CatMode = 'sit';
-  private modeTimer = 3.0;
+  private happyTimer = 0;
 
-  private blinkTimer = 2.4;
   private isBlinking = false;
-  private earTwitchTimer = 3.6;
   private earTwitch = 0;
 
   private walkPhase = 0;
   private hopElapsed = -1;
   private bubbleTimer = 0;
   private reactionIdx = 0;
-  private zzzTimer = 0;
+  private lastZzzSlot = -1;
 
   private scalePx = 1;
-  private openPlaza = false;
 
   constructor() {
     this.bubbleText = new Text({
@@ -61,11 +100,12 @@ export class LobbyCatEntity {
     this.bubbleText.visible = false;
   }
 
-  public interact(): { xPct: number; yPct: number; reaction: string } {
-    const reaction = HAPPY_REACTIONS[this.reactionIdx % HAPPY_REACTIONS.length];
+  public interact(customReaction?: string): { xPct: number; yPct: number; reaction: string } {
+    const reaction =
+      customReaction || HAPPY_REACTIONS[this.reactionIdx % HAPPY_REACTIONS.length];
     this.reactionIdx += 1;
     this.mode = 'happy';
-    this.modeTimer = 2.2;
+    this.happyTimer = 2.2;
     this.hopElapsed = 0;
     this.showBubble(reaction, 2.2);
     return { xPct: this.xPct, yPct: this.yPct, reaction };
@@ -85,60 +125,22 @@ export class LobbyCatEntity {
     return Math.hypot(px - cx, py - cy) <= 28 * this.scalePx;
   }
 
-  private pickNextTarget(): void {
-    for (let i = 0; i < 12; i++) {
-      let tx = 16 + Math.random() * 68;
-      let ty = 28 + Math.random() * 54;
-      if (!this.openPlaza) {
-        const safe = pushOutsideObstacles(tx, ty);
-        tx = safe.x;
-        ty = safe.y;
-      } else {
-        // Keep away from the exact center hotpot circle (50, 56)
-        const distPot = Math.hypot(tx - 50, ty - 56);
-        if (distPot < 15) continue;
-      }
-      if (Math.hypot(tx - this.xPct, ty - this.yPct) > 10) {
-        this.targetX = Math.max(12, Math.min(88, tx));
-        this.targetY = Math.max(26, Math.min(86, ty));
-        return;
-      }
-    }
-    this.targetX = this.xPct < 50 ? 68 : 30;
-    this.targetY = 70;
-  }
-
   public update(
     dtSec: number,
     stageW: number,
     stageH: number,
     timeSec: number,
-    openPlaza: boolean
+    openPlaza: boolean,
+    nowMs = Date.now(),
+    roomSeed = 'lobby'
   ): void {
-    this.openPlaza = openPlaza;
     this.scalePx = Math.min(1.12, Math.max(0.84, stageW / 860));
 
-    // Blink logic
-    this.blinkTimer -= dtSec;
-    if (this.blinkTimer <= 0) {
-      if (this.isBlinking) {
-        this.isBlinking = false;
-        this.blinkTimer = 2.2 + Math.random() * 3.0;
-      } else {
-        this.isBlinking = true;
-        this.blinkTimer = 0.14;
-      }
-    }
-
-    // Ear twitch logic
-    this.earTwitchTimer -= dtSec;
-    if (this.earTwitchTimer <= 0) {
-      this.earTwitch = 1.0;
-      this.earTwitchTimer = 2.8 + Math.random() * 4.2;
-    }
-    if (this.earTwitch > 0) {
-      this.earTwitch = Math.max(0, this.earTwitch - dtSec * 4.5);
-    }
+    // Deterministic blink & ear twitch synchronized by clock
+    const blinkCycle = ((nowMs % 3800) + 3800) % 3800;
+    this.isBlinking = blinkCycle > 3650;
+    const twitchCycle = ((nowMs % 5100) + 5100) % 5100;
+    this.earTwitch = twitchCycle < 240 ? 1 - twitchCycle / 240 : 0;
 
     // Happy hop envelope
     let hopY = 0;
@@ -162,56 +164,55 @@ export class LobbyCatEntity {
       }
     }
 
-    // Mode timer & transitions
-    this.modeTimer -= dtSec;
-    if (this.mode === 'walk') {
-      const dx = this.targetX - this.xPct;
-      const dy = this.targetY - this.yPct;
-      const dist = Math.hypot(dx, dy);
-      const speed = 7.8; // relaxed cat stroll (% per sec)
-      if (dist < 0.8 || this.modeTimer <= 0) {
-        const r = Math.random();
-        if (r < 0.36) {
-          this.mode = 'sit';
-          this.modeTimer = 3.2 + Math.random() * 3.5;
-        } else if (r < 0.6) {
-          this.mode = 'sleep';
-          this.modeTimer = 4.5 + Math.random() * 4.5;
-        } else if (r < 0.78) {
-          this.mode = 'stretch';
-          this.modeTimer = 2.0 + Math.random() * 0.8;
-        } else {
-          this.mode = 'idle';
-          this.modeTimer = 2.2 + Math.random() * 2.4;
-        }
+    // Deterministic room-wide roaming schedule from server-aligned clock
+    const roomSeedNum = hashStr(roomSeed || 'lobby');
+    const slot = Math.floor(nowMs / CAT_SLOT_MS);
+    const slotElapsedMs = nowMs - slot * CAT_SLOT_MS;
+    const prevSpot = pickDeterministicWaypoint(slot - 1, openPlaza, roomSeedNum);
+    const nextSpot = pickDeterministicWaypoint(slot, openPlaza, roomSeedNum);
+    const dx = nextSpot.x - prevSpot.x;
+    const dy = nextSpot.y - prevSpot.y;
+    const dist = Math.hypot(dx, dy);
+    const speedPctPerSec = 8.2;
+    const walkDurMs = Math.max(1200, Math.min(5400, (dist / speedPctPerSec) * 1000));
+
+    let scheduledMode: CatMode;
+    if (slotElapsedMs < walkDurMs && dist > 0.6) {
+      const p = Math.max(0, Math.min(1, slotElapsedMs / walkDurMs));
+      this.xPct = prevSpot.x + dx * p;
+      this.yPct = prevSpot.y + dy * p;
+      if (Math.abs(dx) > 0.15) this.facing = dx >= 0 ? 1 : -1;
+      this.walkPhase = (slotElapsedMs / 1000) * 9.5;
+      scheduledMode = 'walk';
+    } else {
+      this.xPct = nextSpot.x;
+      this.yPct = nextSpot.y;
+      if (Math.abs(dx) > 0.15) this.facing = dx >= 0 ? 1 : -1;
+      const modeRoll = hash01(Math.imul(slot, 7919) ^ roomSeedNum);
+      if (modeRoll < 0.36) {
+        scheduledMode = 'sit';
+      } else if (modeRoll < 0.64) {
+        scheduledMode = 'sleep';
+      } else if (modeRoll < 0.84) {
+        scheduledMode = 'stretch';
       } else {
-        const step = Math.min(dist, speed * dtSec);
-        this.xPct += (dx / dist) * step;
-        this.yPct += (dy / dist) * step;
-        if (Math.abs(dx) > 0.15) this.facing = dx >= 0 ? 1 : -1;
-        this.walkPhase += dtSec * 9.5;
-      }
-    } else if (this.modeTimer <= 0) {
-      const r = Math.random();
-      if (this.mode === 'happy' || r < 0.68) {
-        this.pickNextTarget();
-        this.mode = 'walk';
-        this.modeTimer = 5.5 + Math.random() * 4.0;
-      } else if (r < 0.84) {
-        this.mode = 'sit';
-        this.modeTimer = 2.8 + Math.random() * 3.0;
-      } else {
-        this.mode = 'stretch';
-        this.modeTimer = 2.2;
+        scheduledMode = 'idle';
       }
     }
 
-    // Sleep Zzz bubble
+    if (this.happyTimer > 0) {
+      this.happyTimer -= dtSec;
+      this.mode = 'happy';
+    } else {
+      this.mode = scheduledMode;
+    }
+
+    // Sleep Zzz bubble (deterministic interval)
     if (this.mode === 'sleep' && this.bubbleTimer <= 0) {
-      this.zzzTimer -= dtSec;
-      if (this.zzzTimer <= 0) {
-        this.zzzTimer = 2.2;
-        this.showBubble('Zzz…', 1.5);
+      const zzzSlot = Math.floor(nowMs / 2400);
+      if (zzzSlot !== this.lastZzzSlot) {
+        this.lastZzzSlot = zzzSlot;
+        this.showBubble('Zzz…', 1.45);
       }
     }
 

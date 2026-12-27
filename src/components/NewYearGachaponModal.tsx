@@ -183,7 +183,9 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                         <Sparkles className="h-3 w-3" />
                         {lastReward.kind === 'outfit'
                           ? '獲得稀有衣服！'
-                          : '獲得食材！'}
+                          : lastReward.ingredient.id === 'cat_food'
+                            ? '獲得貓飼料！'
+                            : '獲得食材！'}
                       </div>
                       <div className="text-4xl leading-none drop-shadow">
                         {lastReward.kind === 'outfit' ? (
@@ -205,8 +207,10 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                         {lastReward.kind === 'outfit'
                           ? `${lastReward.outfit.desc}（已收入角色衣櫥）`
                           : lastReward.bonusPts
-                            ? `手上已有食材，已折抵 +${lastReward.bonusPts} 積分！`
-                            : '已拿到手上！回中央下鍋試試看～'}
+                            ? `手上已有物品，已折抵 +${lastReward.bonusPts} 積分！`
+                            : lastReward.ingredient.id === 'cat_food'
+                              ? '已拿到手上！'
+                              : '已拿到手上！回中央下鍋試試看～'}
                       </div>
                       {lastReward.kind === 'outfit' && (
                         <button
