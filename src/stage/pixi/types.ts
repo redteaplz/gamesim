@@ -74,9 +74,17 @@ export interface GardenPlotVisual {
   cropId?: string | null;
 }
 
+export interface GardenFisherVisual {
+  id: string;
+  xPct: number;
+  yPct: number;
+  state: 'waiting' | 'bite';
+}
+
 export interface GardenVisualState {
   plots: GardenPlotVisual[];
   fishState: 'idle' | 'waiting' | 'bite';
+  activeFishers?: GardenFisherVisual[];
   boxCooldownPct: number; // 0 = ready, >0..1 cooling down
 }
 
@@ -85,6 +93,7 @@ export interface PixiStageSnapshot {
   openPlaza?: boolean;
   mapId?: LobbyRoomMapId;
   gardenState?: GardenVisualState;
+  catSeed?: string;
   stageMode: StageMode;
   isWaiting: boolean;
   isPlayingStage: boolean;

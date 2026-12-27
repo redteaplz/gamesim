@@ -9,6 +9,7 @@ import {
   MessageCircle,
   Mic2,
   Music,
+  Pencil,
   Search,
   SlidersHorizontal,
   Target,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   CUSTOM_PLAYLIST_ID,
+  DEFAULT_PLAYLIST_ID,
   deduplicateTracks,
   loadPresetPlaylist,
   loadSavedCustomPlaylist,
@@ -32,11 +34,14 @@ import type {
 } from '../games/music-quiz/types';
 import {
   buildMultiBankQuestionIds,
+  buildPcshBank,
   countAvailableQuestions,
   CUSTOM_BANK_ID,
+  DEFAULT_BANK_ID,
   formatSelectedBankNames,
   getSelectableBuiltinBanks,
   MIXED_BANK_ID,
+  PCSH_BANK_ID,
   resolveQuestionById,
   resolveQuestionsFromSettings,
   resolveSelectedBankIds,
@@ -52,7 +57,7 @@ import {
   buildHistoryPlayersMap,
   sanitizeHistorySettings,
 } from '../platform/gameHistory';
-import { getGameMeta } from '../platform/gameRegistry';
+import { GAME_REGISTRY, getGameMeta } from '../platform/gameRegistry';
 import {
   estimateWalkWaitMs,
   generateChairs,
@@ -168,6 +173,8 @@ const QUICK_CHAT_CATEGORIES: Array<{
     id: 'newyear',
     label: '跨年祝福',
     messages: [
+      '🎆 放煙火',
+      '🥂 乾杯',
       '🎆 2027 新年快樂！',
       '🥂 乾杯！辛苦一年啦',
       '💰 新年暴富發大財',
@@ -192,7 +199,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   currentUserId,
   customQuestions,
   musicTracks,
-  onCustomQuestionsLoaded: _onCustomQuestionsLoaded,
+  onCustomQuestionsLoaded,
   onMusicTracksLoaded,
   adapter,
   onLeave,
@@ -236,6 +243,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [arcadeOpen, setArcadeOpen] = useState(false);
+  const [draftGameId, setDraftGameId] = useState<string | null>(null);
+  const [sharedPcshQuestions, setSharedPcshQuestions] = useState<QuizQuestion[]>([]);
+  const prevGameIdRef = useRef<string>(room.meta.gameId);
   const [draftQuizSettings, setDraftQuizSettings] =
     useState<QuizSettings | null>(null);
   const [draftSecretEnabled, setDraftSecretEnabled] = useState<boolean | null>(
@@ -280,6 +290,38 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   });
 
   // Watch synced room.meta.settings and notify all lobby players whenever the host modifies settings
+  // Load shared 板橋高中 question bank for all hosts/players (from Firebase RTDB secretBanks/default)
+  useEffect(() => {
+    if (!adapter.loadSharedQuestionBank) return;
+    let cancelled = false;
+    void adapter
+      .loadSharedQuestionBank<QuizQuestion>()
+      .then((loaded) => {
+        if (!cancelled && loaded && loaded.length > 0) {
+          setSharedPcshQuestions(loaded);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [adapter]);
+
+  // Notice when host switches the active game inside the room
+  useEffect(() => {
+    const prevId = prevGameIdRef.current;
+    prevGameIdRef.current = room.meta.gameId;
+    if (prevId === room.meta.gameId || room.meta.status !== 'waiting') return;
+    const nextMeta = getGameMeta(room.meta.gameId);
+    setSettingsNotice(`房主已將遊戲切換為「${nextMeta.icon} ${nextMeta.title}」`);
+    if (settingsNoticeTimerRef.current) {
+      window.clearTimeout(settingsNoticeTimerRef.current);
+    }
+    settingsNoticeTimerRef.current = window.setTimeout(() => {
+      setSettingsNotice('');
+    }, 3600);
+  }, [room.meta.gameId, room.meta.status]);
+
   const settingsSignature = JSON.stringify(room.meta.settings || {});
   useEffect(() => {
     const cur = (room.meta.settings || {}) as Record<string, unknown>;
@@ -604,21 +646,38 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const canNativeShare =
     typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
+  // Shared 板橋高中 question bank (accessible to all hosts; falls back to admin secretBankQuestions when loaded)
+  const pcshQuestions = useMemo(() => {
+    if (sharedPcshQuestions.length > 0) return sharedPcshQuestions;
+    if (secretBankQuestions && secretBankQuestions.length > 0) {
+      return secretBankQuestions;
+    }
+    return [];
+  }, [sharedPcshQuestions, secretBankQuestions]);
+  const pcshBank = useMemo(() => buildPcshBank(pcshQuestions), [pcshQuestions]);
+  const extraBanks = useMemo(() => (pcshBank ? [pcshBank] : []), [pcshBank]);
+  const mergedExtraQuestions = useMemo(() => {
+    const map = new Map<string, QuizQuestion>();
+    for (const q of customQuestions || []) map.set(q.id, q);
+    for (const q of pcshQuestions) map.set(q.id, q);
+    return map.size > 0 ? Array.from(map.values()) : null;
+  }, [customQuestions, pcshQuestions]);
+
   // Quick Quiz state helpers
   const banks = useMemo(() => {
     void customVersion;
-    return getSelectableBuiltinBanks();
-  }, [customVersion]);
+    return getSelectableBuiltinBanks(extraBanks);
+  }, [customVersion, extraBanks]);
   const hasSecretBankAccess = Boolean(
-    isHost && secretBankQuestions && secretBankQuestions.length > 0
+    isHost && !pcshBank && secretBankQuestions && secretBankQuestions.length > 0
   );
   const secretCount = hasSecretBankAccess ? secretBankQuestions!.length : 0;
   const resolvedQuestions = useMemo(
     () =>
       isMusicQuiz
         ? []
-        : resolveQuestionsFromSettings(quizSettings, customQuestions),
-    [isMusicQuiz, quizSettings, customQuestions]
+        : resolveQuestionsFromSettings(quizSettings, mergedExtraQuestions),
+    [isMusicQuiz, quizSettings, mergedExtraQuestions]
   );
 
   // Music Quiz state helpers
@@ -639,21 +698,22 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   }, [customVersion]);
 
   // Modal display helpers: Host edits local drafts; guests always view live synced settings
+  const modalGameId = isHost && draftGameId ? draftGameId : room.meta.gameId;
+  const modalIsMusicQuiz = modalGameId === 'music-quiz';
+  const modalGameMeta = getGameMeta(modalGameId);
   const modalQuizSettings = isHost && draftQuizSettings ? draftQuizSettings : quizSettings;
   const modalBankIds = useMemo(
-    () => resolveSelectedBankIds(modalQuizSettings),
-    [modalQuizSettings]
+    () => resolveSelectedBankIds(modalQuizSettings, extraBanks),
+    [modalQuizSettings, extraBanks]
   );
   const modalSecretEnabled =
     isHost && hasSecretBankAccess
       ? (draftSecretEnabled ?? secretBankEnabled)
       : false;
-  const modalBankLabel = modalSecretEnabled
-    ? `${formatSelectedBankNames(modalBankIds)} + 秘密題庫`
-    : formatSelectedBankNames(modalBankIds);
+  const modalBankLabel = formatSelectedBankNames(modalBankIds, extraBanks);
   const modalMaxQuestionCount = Math.max(
     1,
-    countAvailableQuestions(modalBankIds, modalSecretEnabled ? secretCount : 0)
+    countAvailableQuestions(modalBankIds, modalSecretEnabled ? secretCount : 0, extraBanks)
   );
 
   const modalMusicSettings = isHost && draftMusicSettings ? draftMusicSettings : musicSettings;
@@ -721,11 +781,18 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   const handleMovePose = (pose: PlayerLobbyPose) => {
+    const nextRoom = pose.r !== undefined ? pose.r : (me?.pos?.r ?? null);
     const mergedPose: PlayerLobbyPose = {
       ...pose,
-      r: pose.r !== undefined ? pose.r : (me?.pos?.r ?? null),
+      r: nextRoom,
       carry: pose.carry !== undefined ? pose.carry : (me?.pos?.carry ?? null),
       hp: pose.hp !== undefined ? pose.hp : (me?.pos?.hp ?? null),
+      fish:
+        nextRoom === 'plaza'
+          ? null
+          : pose.fish !== undefined
+            ? pose.fish
+            : (me?.pos?.fish ?? null),
     };
     const shouldUnready =
       !isNewYear &&
@@ -932,20 +999,100 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
   };
 
+  const buildDefaultQuizSettings = (): QuizSettings => {
+    const defaultIds = [DEFAULT_BANK_ID];
+    const maxAvail = countAvailableQuestions(defaultIds, 0, extraBanks);
+    return {
+      bankIds: defaultIds,
+      bankId: DEFAULT_BANK_ID,
+      bankName: formatSelectedBankNames(defaultIds, extraBanks),
+      questionCount: Math.min(10, Math.max(1, maxAvail)),
+      timeLimitSec: 30,
+      autoRevealWhenAllAnswered: true,
+      autoNextRound: true,
+      totalAvailable: maxAvail,
+      questionIds: [],
+    };
+  };
+
+  const buildDefaultMusicSettings = (): MusicQuizSettings => {
+    const defaultPreset =
+      PRESET_PLAYLISTS.find((p) => p.id === DEFAULT_PLAYLIST_ID) ||
+      PRESET_PLAYLISTS[0];
+    return {
+      mode: 'playlist',
+      playlistId: defaultPreset.id,
+      playlistName: defaultPreset.name,
+      playlistVersion: Date.now(),
+      roundCount: 10,
+      timeLimitSec: 30,
+      pickTimeLimitSec: 45,
+      targetScore: 3000,
+      autoRevealWhenAllSolved: true,
+      autoNextRound: true,
+      totalAvailable: defaultPreset.seedQueries.length,
+      trackIds: [],
+    };
+  };
+
   const openArcadeModalNow = () => {
     if (isHost) {
+      setDraftGameId(room.meta.gameId);
       if (isMusicQuiz) {
         setDraftMusicSettings({ ...musicSettings });
+        setDraftQuizSettings(buildDefaultQuizSettings());
       } else {
+        const initialBankIds = resolveSelectedBankIds(quizSettings, extraBanks);
+        if (
+          secretBankEnabled &&
+          pcshBank &&
+          !initialBankIds.includes(PCSH_BANK_ID)
+        ) {
+          initialBankIds.push(PCSH_BANK_ID);
+        }
         setDraftQuizSettings({
           ...quizSettings,
-          bankIds: resolveSelectedBankIds(quizSettings),
+          bankIds: initialBankIds,
         });
         setDraftSecretEnabled(secretBankEnabled);
+        setDraftMusicSettings(buildDefaultMusicSettings());
       }
       setDraftMusicTracks(null);
     }
     setArcadeOpen(true);
+  };
+
+  const handleSelectDraftGame = (nextGameId: string) => {
+    if (!isHost || loadingPlaylistId || savingSettings) return;
+    if (nextGameId === modalGameId) return;
+    sfx.click();
+    setDraftGameId(nextGameId);
+    if (nextGameId === 'music-quiz') {
+      const nextMusic = draftMusicSettings ?? buildDefaultMusicSettings();
+      if (!draftMusicSettings) setDraftMusicSettings(nextMusic);
+      if (
+        nextMusic.mode !== 'versus' &&
+        (!draftMusicTracks || draftMusicTracks.length === 0)
+      ) {
+        const targetPresetId = nextMusic.playlistId || DEFAULT_PLAYLIST_ID;
+        if (targetPresetId === CUSTOM_PLAYLIST_ID) {
+          const saved = loadSavedCustomPlaylist();
+          if (saved.length > 0) {
+            setDraftMusicTracks(saved);
+            setDraftMusicSettings({
+              ...nextMusic,
+              totalAvailable: saved.length,
+              trackIds: saved.map((t) => t.id),
+              roundCount: Math.min(nextMusic.roundCount || 10, saved.length),
+            });
+          }
+        } else {
+          void handleSelectPlaylist(targetPresetId);
+        }
+      }
+    } else if (!draftQuizSettings) {
+      setDraftQuizSettings(buildDefaultQuizSettings());
+    }
   };
 
   const handleArcadeClick = (prop: RoomPropDef) => {
@@ -985,6 +1132,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   const resetArcadeDrafts = () => {
+    setDraftGameId(null);
     setDraftQuizSettings(null);
     setDraftSecretEnabled(null);
     setDraftMusicSettings(null);
@@ -1009,7 +1157,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
   const hasDraftChanges = (() => {
     if (!isHost || !arcadeOpen) return false;
-    if (isMusicQuiz) {
+    if (draftGameId && draftGameId !== room.meta.gameId) return true;
+    if (modalIsMusicQuiz) {
       if (!draftMusicSettings) return false;
       if (draftMusicTracks !== null) return true;
       return (
@@ -1026,8 +1175,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       );
     }
     if (!draftQuizSettings) return false;
-    const savedIds = [...resolveSelectedBankIds(quizSettings)].sort().join(',');
-    const draftIds = [...resolveSelectedBankIds(draftQuizSettings)]
+    const savedIds = [...resolveSelectedBankIds(quizSettings, extraBanks)].sort().join(',');
+    const draftIds = [...resolveSelectedBankIds(draftQuizSettings, extraBanks)]
       .sort()
       .join(',');
     const secretChanged =
@@ -1057,69 +1206,117 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       return;
     }
 
+    const targetGameId = draftGameId || room.meta.gameId;
+    const switchingGame = targetGameId !== room.meta.gameId;
     sfx.submit();
     setSavingSettings(true);
     try {
-      if (isMusicQuiz && draftMusicSettings) {
-        if (draftMusicTracks && draftMusicTracks.length > 0) {
-          await adapter.saveCustomQuiz(room.meta.code, draftMusicTracks);
-          onMusicTracksLoaded(draftMusicTracks);
+      if (targetGameId === 'music-quiz') {
+        const nextMusic: MusicQuizSettings = {
+          ...(draftMusicSettings ?? buildDefaultMusicSettings()),
+        };
+        let tracksToSave = draftMusicTracks;
+        if (
+          nextMusic.mode !== 'versus' &&
+          (!tracksToSave || tracksToSave.length === 0) &&
+          switchingGame
+        ) {
+          if (nextMusic.playlistId === CUSTOM_PLAYLIST_ID) {
+            tracksToSave = loadSavedCustomPlaylist();
+          } else {
+            tracksToSave = await loadPresetPlaylist(
+              nextMusic.playlistId || DEFAULT_PLAYLIST_ID
+            );
+          }
         }
-        await adapter.updateSettings(
-          room.meta.code,
-          draftMusicSettings as unknown as Record<string, unknown>
-        );
+        if (tracksToSave && tracksToSave.length > 0) {
+          await adapter.saveCustomQuiz(room.meta.code, tracksToSave);
+          onMusicTracksLoaded(tracksToSave);
+          nextMusic.trackIds = tracksToSave.map((t) => t.id);
+          nextMusic.totalAvailable = tracksToSave.length;
+          nextMusic.roundCount = Math.min(
+            nextMusic.roundCount || 10,
+            tracksToSave.length
+          );
+          nextMusic.playlistVersion = Date.now();
+        }
+        if (switchingGame) {
+          await adapter.updateMeta(room.meta.code, {
+            gameId: 'music-quiz',
+            settings: nextMusic as unknown as Record<string, unknown>,
+          });
+        } else {
+          await adapter.updateSettings(
+            room.meta.code,
+            nextMusic as unknown as Record<string, unknown>
+          );
+        }
         if (room.meta.historyId && adapter.updateHistory) {
           void adapter
             .updateHistory(room.meta.historyId, {
+              gameId: 'music-quiz',
               settings: sanitizeHistorySettings(
-                draftMusicSettings as unknown as Record<string, unknown>
+                nextMusic as unknown as Record<string, unknown>
               ),
               updatedAt: adapter.getServerNow(),
             })
             .catch(() => {});
         }
-      } else if (!isMusicQuiz && draftQuizSettings) {
-        const nextBankIds = resolveSelectedBankIds(draftQuizSettings);
+      } else {
+        const baseQuiz = draftQuizSettings ?? buildDefaultQuizSettings();
+        const nextBankIds = resolveSelectedBankIds(baseQuiz, extraBanks);
+        const includePcsh = nextBankIds.includes(PCSH_BANK_ID) && pcshQuestions.length > 0;
         const nextSecretEnabled =
           hasSecretBankAccess && draftSecretEnabled !== null
             ? draftSecretEnabled
             : secretBankEnabled;
-        const publicTotal = countAvailableQuestions(
-          nextBankIds,
-          room.meta.strictHost && nextSecretEnabled ? 0 : 0
-        );
         const effectiveMax = countAvailableQuestions(
           nextBankIds,
-          nextSecretEnabled ? secretCount : 0
+          nextSecretEnabled ? secretCount : 0,
+          extraBanks
         );
         const nextQuestionCount = Math.min(
-          Math.max(1, draftQuizSettings.questionCount),
+          Math.max(1, baseQuiz.questionCount || 10),
           Math.max(1, effectiveMax)
         );
+        if (includePcsh) {
+          await adapter.saveCustomQuiz(room.meta.code, pcshQuestions);
+          onCustomQuestionsLoaded(pcshQuestions);
+        }
         const next: QuizSettings = {
-          ...draftQuizSettings,
+          ...baseQuiz,
           bankIds: nextBankIds,
           bankId: nextBankIds.length === 1 ? nextBankIds[0] : MIXED_BANK_ID,
-          bankName: formatSelectedBankNames(nextBankIds),
+          bankName: formatSelectedBankNames(nextBankIds, extraBanks),
           questionCount: nextQuestionCount,
-          // Keep secret bank count/IDs hidden from public RTDB settings in strictHost rooms
-          totalAvailable: room.meta.strictHost ? publicTotal : effectiveMax,
+          totalAvailable: room.meta.strictHost && nextSecretEnabled
+            ? countAvailableQuestions(nextBankIds, 0, extraBanks)
+            : effectiveMax,
           questionIds: room.meta.strictHost
             ? []
-            : buildMultiBankQuestionIds(nextBankIds),
+            : buildMultiBankQuestionIds(nextBankIds, null, undefined, extraBanks),
         };
         delete next.questions;
-        await adapter.updateSettings(
-          room.meta.code,
-          next as unknown as Record<string, unknown>
-        );
+        if (switchingGame) {
+          await adapter.updateMeta(room.meta.code, {
+            gameId: 'quick-quiz',
+            settings: next as unknown as Record<string, unknown>,
+          });
+        } else {
+          await adapter.updateSettings(
+            room.meta.code,
+            next as unknown as Record<string, unknown>
+          );
+        }
         if (hasSecretBankAccess && draftSecretEnabled !== null) {
           onSecretBankEnabledChange?.(draftSecretEnabled);
+        } else if (pcshBank) {
+          onSecretBankEnabledChange?.(includePcsh);
         }
         if (room.meta.historyId && adapter.updateHistory) {
           void adapter
             .updateHistory(room.meta.historyId, {
+              gameId: 'quick-quiz',
               settings: sanitizeHistorySettings(
                 next as unknown as Record<string, unknown>
               ),
@@ -1194,7 +1391,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const handleToggleBank = (bankId: string) => {
     if (!isHost) return;
     sfx.click();
-    const curIds = resolveSelectedBankIds(draftQuizSettings ?? quizSettings);
+    const curIds = resolveSelectedBankIds(draftQuizSettings ?? quizSettings, extraBanks);
     const exists = curIds.includes(bankId);
     const nextIds = exists
       ? curIds.filter((id) => id !== bankId)
@@ -1204,12 +1401,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
     const maxAvail = countAvailableQuestions(
       nextIds,
-      modalSecretEnabled ? secretCount : 0
+      modalSecretEnabled ? secretCount : 0,
+      extraBanks
     );
     handleUpdateQuizSettings({
       bankIds: nextIds,
       bankId: nextIds.length === 1 ? nextIds[0] : MIXED_BANK_ID,
-      bankName: formatSelectedBankNames(nextIds),
+      bankName: formatSelectedBankNames(nextIds, extraBanks),
       totalAvailable: maxAvail,
       questionCount: Math.min(
         (draftQuizSettings ?? quizSettings).questionCount || 10,
@@ -1224,12 +1422,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const allIds = banks.map((b) => b.id);
     const maxAvail = countAvailableQuestions(
       allIds,
-      modalSecretEnabled ? secretCount : 0
+      modalSecretEnabled ? secretCount : 0,
+      extraBanks
     );
     handleUpdateQuizSettings({
       bankIds: allIds,
       bankId: MIXED_BANK_ID,
-      bankName: formatSelectedBankNames(allIds),
+      bankName: formatSelectedBankNames(allIds, extraBanks),
       totalAvailable: maxAvail,
       questionCount: Math.min(
         (draftQuizSettings ?? quizSettings).questionCount || 10,
@@ -1243,10 +1442,11 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     sfx.click();
     const nextEnabled = !modalSecretEnabled;
     setDraftSecretEnabled(nextEnabled);
-    const curIds = resolveSelectedBankIds(draftQuizSettings ?? quizSettings);
+    const curIds = resolveSelectedBankIds(draftQuizSettings ?? quizSettings, extraBanks);
     const maxAvail = countAvailableQuestions(
       curIds,
-      nextEnabled ? secretCount : 0
+      nextEnabled ? secretCount : 0,
+      extraBanks
     );
     handleUpdateQuizSettings({
       questionCount: Math.min(
@@ -1315,6 +1515,18 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const handleSaveCustomPlaylist = (tracks: MusicTrack[]) => {
     saveCustomPlaylist(tracks);
     setCustomVersion((v) => v + 1);
+    if (tracks.length === 0) {
+      setDraftMusicTracks([]);
+      handleUpdateMusicSettings({
+        playlistId: CUSTOM_PLAYLIST_ID,
+        playlistName: '自訂歌單',
+        trackIds: [],
+        totalAvailable: 0,
+        playlistVersion: Date.now(),
+        roundCount: 1,
+      });
+      return;
+    }
     setDraftMusicTracks(tracks);
     const currentRound = (draftMusicSettings ?? musicSettings).roundCount || 10;
     handleUpdateMusicSettings({
@@ -1615,23 +1827,32 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       return;
     }
 
-    // Quick Quiz Start: multi-bank random draw (prioritizes ALL secret questions when enabled in admin room)
-    const selectedBankIds = resolveSelectedBankIds(quizSettings);
+    // Quick Quiz Start: multi-bank random draw (including shared 板橋高中 bank when checked)
+    const selectedBankIds = resolveSelectedBankIds(quizSettings, extraBanks);
+    const includePcsh =
+      selectedBankIds.includes(PCSH_BANK_ID) && pcshQuestions.length > 0;
     const useSecret = Boolean(
-      hasSecretBankAccess && secretBankEnabled && secretBankQuestions
+      !includePcsh && hasSecretBankAccess && secretBankEnabled && secretBankQuestions
     );
     const requestedCount = Math.max(1, quizSettings.questionCount || 10);
     const orderedIds = buildMultiBankQuestionIds(
       selectedBankIds,
       useSecret ? secretBankQuestions : null,
-      requestedCount
+      requestedCount,
+      extraBanks
     );
+    if (includePcsh) {
+      await adapter.saveCustomQuiz(room.meta.code, pcshQuestions).catch(() => {});
+    }
     await adapter.clearQuizSubmissions(room.meta.code);
 
     const totalRounds = orderedIds.length;
     const isStrict = Boolean(room.meta.strictHost);
     const firstQuestion = isStrict
-      ? resolveQuestionById(orderedIds[0], useSecret ? secretBankQuestions : null)
+      ? resolveQuestionById(
+          orderedIds[0],
+          useSecret ? secretBankQuestions : mergedExtraQuestions
+        )
       : null;
 
     if (isStrict) {
@@ -2377,7 +2598,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                     )}
                   </div>
                   <p className="mt-0.5 text-[11px] font-semibold text-stone-500">
-                    {gameMeta.icon} {gameMeta.title}
+                    {modalGameMeta.icon} {modalGameMeta.title}
                     {!isHost
                       ? '｜目前房間規則如下'
                       : '｜調整完成後按「確認套用」才會同步給所有玩家'}
@@ -2396,7 +2617,51 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
               {/* Scrollable Settings Content */}
               <div className="flex-1 overflow-y-auto p-5">
-                {isMusicQuiz ? (
+                {/* In-Room Game Switcher */}
+                <div className="mb-5">
+                  <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
+                    <span>切換遊戲</span>
+                    {draftGameId && draftGameId !== room.meta.gameId && (
+                      <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-extrabold text-amber-800">
+                        套用後切換為「{modalGameMeta.title}」
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {GAME_REGISTRY.map((g) => {
+                      const active = modalGameId === g.id;
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          disabled={!isHost || loadingPlaylistId !== null || savingSettings}
+                          onClick={() => handleSelectDraftGame(g.id)}
+                          className={`flex items-center gap-2 rounded-2xl border px-3 py-2.5 text-left transition ${
+                            active
+                              ? 'border-stone-900 bg-stone-900 text-white shadow-sm'
+                              : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-rose-300 hover:bg-rose-50/40 disabled:cursor-not-allowed disabled:opacity-55'
+                          }`}
+                        >
+                          <span className="text-lg leading-none">{g.icon}</span>
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-black">
+                              {g.title}
+                            </div>
+                            <div
+                              className={`truncate text-[10px] font-semibold ${
+                                active ? 'text-stone-300' : 'text-stone-400'
+                              }`}
+                            >
+                              {g.durationLabel}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {modalIsMusicQuiz ? (
                   /* ========== MUSIC QUIZ SETTINGS ========== */
                   <div className="space-y-4">
                     <h4 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
@@ -2716,6 +2981,28 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                               </span>
                             </button>
                           </div>
+                          {isHost &&
+                            (savedCustomPlaylistCount > 0 ||
+                              modalMusicSettings.playlistId === CUSTOM_PLAYLIST_ID) && (
+                              <button
+                                type="button"
+                                disabled={loadingPlaylistId !== null}
+                                onClick={() => {
+                                  sfx.click();
+                                  const saved = loadSavedCustomPlaylist();
+                                  if (saved.length > 0 && (!draftMusicTracks || draftMusicTracks.length === 0)) {
+                                    setDraftMusicTracks(saved);
+                                  }
+                                  setPlaylistModalOpen(true);
+                                }}
+                                className="mt-2 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 text-xs font-extrabold text-violet-800 transition hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-55"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                <span>
+                                  編輯自訂歌單（搜歌／增刪／匯入）
+                                </span>
+                              </button>
+                            )}
                           {loadingPlaylistId && playlistProgress && (
                             <div className="mt-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-[11px] font-bold text-violet-800">
                               <div className="mb-1 flex items-center justify-between">
@@ -3133,7 +3420,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         )}
       </AnimatePresence>
 
-      {isMusicQuiz && (
+      {modalIsMusicQuiz && (
         <PlaylistEditorModal
           open={playlistModalOpen}
           playlistName={modalMusicSettings.playlistName}

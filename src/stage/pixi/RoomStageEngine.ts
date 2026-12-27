@@ -582,9 +582,9 @@ export class RoomStageEngine {
     });
   }
 
-  public triggerCatInteract(): void {
+  public triggerCatInteract(reaction?: string): void {
     if (!this.ready || this.destroyed) return;
-    const res = this.cat.interact();
+    const res = this.cat.interact(reaction);
     sfx.catMeow();
     const cx = (res.xPct / 100) * this.width;
     const cy = (res.yPct / 100) * this.height - 22;
@@ -863,7 +863,15 @@ export class RoomStageEngine {
     // 1c. Interactive wandering lobby cat (visible in lobby room & New Year plaza)
     this.cat.container.visible = !isGarden;
     if (!isGarden) {
-      this.cat.update(dtSec, w, h, this.timeSec, Boolean(snap.openPlaza));
+      this.cat.update(
+        dtSec,
+        w,
+        h,
+        this.timeSec,
+        Boolean(snap.openPlaza),
+        nowMs,
+        snap.catSeed ?? 'lobby'
+      );
       this.cat.container.zIndex = Math.round(this.cat.yPct * 10);
     }
     if (isGarden) {

@@ -412,9 +412,13 @@ interface NewYearHotpotCenterProps {
   commonCount: number;
   commonCounts?: Record<string, number>;
   specialLogs: HotpotLogEntry[];
+  allDrops?: HotpotLogEntry[];
+  clockNow?: number;
   splashTick: number;
+  interactionLocked?: boolean;
   onDrop: () => void;
   onDrinkSoup: () => void;
+  onLockedInteract?: () => void;
 }
 
 export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
@@ -423,32 +427,48 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
   commonCount,
   commonCounts = {},
   specialLogs,
+  allDrops,
+  clockNow,
   splashTick,
+  interactionLocked = false,
   onDrop,
   onDrinkSoup,
+  onLockedInteract,
 }) => {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [activeDrop, setActiveDrop] = useState<{
     key: string;
     ingredient: HotpotIngredientDef;
   } | null>(null);
-  const lastLogIdRef = useRef<string | null>(specialLogs[0]?.id ?? null);
+  const dropSource = allDrops && allDrops.length > 0 ? allDrops : specialLogs;
+  const lastDropIdRef = useRef<string | null>(dropSource[0]?.id ?? null);
+  const clockNowRef = useRef<number>(clockNow ?? Date.now());
+  useEffect(() => {
+    clockNowRef.current = clockNow ?? Date.now();
+  }, [clockNow]);
 
   const collectedSet = useMemo(() => new Set(collectedDreamIds), [collectedDreamIds]);
   const dreamCount = collectedSet.size;
   const isGoldenPot = dreamCount >= DREAM_INGREDIENT_COUNT;
 
-  // Trigger drop-in splash animation whenever a new dream/mine ingredient arrives
+  // Trigger drop-in splash animation whenever ANY new ingredient (common, dream, or mine) arrives
   useEffect(() => {
-    const latest = specialLogs[0];
-    if (!latest || latest.id === lastLogIdRef.current) return;
-    lastLogIdRef.current = latest.id;
+    const latest = dropSource[0];
+    if (!latest || latest.id === lastDropIdRef.current) return;
+    lastDropIdRef.current = latest.id;
+    // Skip stale historical drops when returning from the backyard garden
+    if (
+      latest.at !== Number.MAX_SAFE_INTEGER &&
+      Math.abs(clockNowRef.current - latest.at) > 15_000
+    ) {
+      return;
+    }
     setActiveDrop({ key: latest.id, ingredient: latest.ingredient });
     const timer = window.setTimeout(() => {
       setActiveDrop((cur) => (cur?.key === latest.id ? null : cur));
     }, 950);
     return () => window.clearTimeout(timer);
-  }, [specialLogs]);
+  }, [dropSource]);
 
   // Normal warm broth by default; turns radiant GOLDEN once all 8 dream ingredients are collected
   const soupPalette = isGoldenPot
@@ -457,6 +477,10 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
 
   const handlePotClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (interactionLocked) {
+      onLockedInteract?.();
+      return;
+    }
     if (carriedIngredient) {
       onDrop();
       return;
@@ -960,8 +984,8 @@ export const HotpotToastStack: React.FC<{ logs: HotpotLogEntry[] }> = ({ logs })
   if (recent.length === 0) return null;
   return (
     <div
-      className="pointer-events-none absolute left-1/2 top-[27%] flex -translate-x-1/2 flex-col items-center gap-1"
-      style={{ zIndex: 290 }}
+      className="pointer-events-none absolute left-1/2 top-[26%] flex -translate-x-1/2 flex-col items-center gap-1"
+      style={{ zIndex: 325 }}
     >
       <AnimatePresence>
         {recent.map((entry) => {
@@ -1022,6 +1046,9 @@ interface NewYearGardenOverlayProps {
   onReturnToPlaza: () => void;
   onWalkTo?: (xPct: number, yPct: number) => void;
   walkCancelTick?: number;
+  interactionLocked?: boolean;
+  onLockedInteract?: () => void;
+  onFishStateChange?: (fish: 'waiting' | 'bite' | null, standPos?: { x: number; y: number }) => void;
   onGardenStateChange?: (state: GardenVisualState) => void;
   onGardenBurst?: (xPct: number, yPct: number, kind: 'plant' | 'harvest' | 'fish' | 'box') => void;
   onGardenPlotAnim?: (
@@ -1045,6 +1072,9 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   onReturnToPlaza,
   onWalkTo,
   walkCancelTick = 0,
+  interactionLocked = false,
+  onLockedInteract,
+  onFishStateChange,
   onGardenStateChange,
   onGardenBurst,
   onGardenPlotAnim,
@@ -1226,13 +1256,74 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         cropId: p.crop?.id ?? null,
       };
     });
-    const emitKey = `${fishState}|${visualPlots
+    const pondFallbackX = Math.min(92, ((pondMetrics.cx + pondMetrics.rx * 0.92 + 12) / stageSize.w) * 100);
+    const pondFallbackY = Math.min(88, (pondMetrics.cy / stageSize.h) * 100 + 4);
+    const activeFishers: Array<{
+      id: string;
+      xPct: number;
+      yPct: number;
+      state: 'waiting' | 'bite';
+    }> = [];
+    for (const p of playersInGarden) {
+      const fState = p.id === currentUserId ? (fishState === 'idle' ? null : fishState) : (p.pos?.fish ?? null);
+      if (fState === 'waiting' || fState === 'bite') {
+        activeFishers.push({
+          id: p.id,
+          xPct: typeof p.pos?.x === 'number' ? p.pos.x : pondFallbackX,
+          yPct: typeof p.pos?.y === 'number' ? p.pos.y : pondFallbackY,
+          state: fState,
+        });
+      }
+    }
+    if (
+      (fishState === 'waiting' || fishState === 'bite') &&
+      !activeFishers.some((f) => f.id === currentUserId)
+    ) {
+      activeFishers.push({
+        id: currentUserId,
+        xPct: pondFallbackX,
+        yPct: pondFallbackY,
+        state: fishState,
+      });
+    }
+    const fisherKey = activeFishers
+      .map((f) => `${f.id}:${f.state}:${Math.round(f.xPct)}:${Math.round(f.yPct)}`)
+      .join('|');
+    const emitKey = `${fishState}#${fisherKey}#${visualPlots
       .map((vp) => `${vp.status}:${vp.cropId ?? ''}:${Math.round(vp.progress * 10)}`)
       .join(',')}`;
     if (emitKey === lastGardenEmitKeyRef.current) return;
     lastGardenEmitKeyRef.current = emitKey;
-    onGardenStateChange({ plots: visualPlots, fishState, boxCooldownPct: 0 });
-  }, [plots, fishState, nowMs, onGardenStateChange]);
+    onGardenStateChange({
+      plots: visualPlots,
+      fishState,
+      activeFishers,
+      boxCooldownPct: 0,
+    });
+  }, [
+    plots,
+    fishState,
+    playersInGarden,
+    currentUserId,
+    pondMetrics.cx,
+    pondMetrics.cy,
+    pondMetrics.rx,
+    stageSize.w,
+    stageSize.h,
+    nowMs,
+    onGardenStateChange,
+  ]);
+
+  useEffect(() => {
+    if (interactionLocked && fishState !== 'idle') {
+      if (fishTimerRef.current) {
+        window.clearTimeout(fishTimerRef.current);
+        fishTimerRef.current = null;
+      }
+      setFishState('idle');
+      onFishStateChange?.(null);
+    }
+  }, [interactionLocked, fishState, onFishStateChange]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -1247,6 +1338,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   }, []);
 
   const handlePlotClick = (idx: number) => {
+    if (interactionLocked) {
+      onLockedInteract?.();
+      return;
+    }
     if (pendingPlotIdx === idx) return;
     const plot = plots[idx];
     if (!onGardenPlotAction) return;
@@ -1362,6 +1457,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   const trashCenterYPct = (trashPos.cy / stageSize.h) * 100;
 
   const handleFishClick = () => {
+    if (interactionLocked) {
+      onLockedInteract?.();
+      return;
+    }
     if (fishState === 'idle') {
       if (carriedIngredient) {
         sfx.wrong();
@@ -1375,10 +1474,12 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           sfx.click();
           onGardenBurst?.(pondCenterXPct, pondCenterYPct, 'fish');
           setFishState('waiting');
+          onFishStateChange?.('waiting', { x: pondStandXPct, y: pondStandYPct });
           showNotice('🎣 拋竿中... 看到驚嘆號就點一下收竿！');
           const delay = 1400 + Math.random() * 1400;
           fishTimerRef.current = window.setTimeout(() => {
             setFishState('bite');
+            onFishStateChange?.('bite', { x: pondStandXPct, y: pondStandYPct });
             sfx.ready();
           }, delay);
         },
@@ -1390,6 +1491,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     if (fishState === 'waiting') {
       if (fishTimerRef.current) window.clearTimeout(fishTimerRef.current);
       setFishState('idle');
+      onFishStateChange?.(null, { x: pondStandXPct, y: pondStandYPct });
       showNotice('再等一下魚才上鉤喔～');
       return;
     }
@@ -1397,6 +1499,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       const curBuff = nyBuff && nyBuff.until > getNowRef.current() ? nyBuff : null;
       if (curBuff?.kind === 'bad') {
         setFishState('idle');
+        onFishStateChange?.(null, { x: pondStandXPct, y: pondStandYPct });
         sfx.wrong();
         onGardenBurst?.(pondCenterXPct, pondCenterYPct, 'fish');
         showNotice('💀 小凶水逆中！釣竿晃了半天什麼都沒釣到…');
@@ -1408,6 +1511,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         collectedDreamIdsRef.current
       );
       setFishState('idle');
+      onFishStateChange?.(null, { x: pondStandXPct, y: pondStandYPct });
       sfx.powerup();
       onGardenBurst?.(pondCenterXPct, pondCenterYPct, 'fish');
       onAcquireIngredient(catchItem, { x: pondStandXPct, y: pondStandYPct });
@@ -1416,6 +1520,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   };
 
   const handleTrashClick = () => {
+    if (interactionLocked) {
+      onLockedInteract?.();
+      return;
+    }
     if (!carriedIngredient) {
       sfx.click();
       showNotice('🗑️ 垃圾桶：手上拿著不要的食材時點我就能丟棄喔！');

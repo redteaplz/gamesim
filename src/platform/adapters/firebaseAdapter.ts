@@ -806,6 +806,27 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     return Array.isArray(val) ? (val as T[]) : null;
   }
 
+  async loadSharedQuestionBank<T = unknown>(): Promise<T[] | null> {
+    try {
+      const snap = await get(ref(this.db, 'secretBanks/default/questions'));
+      if (!snap.exists()) return null;
+      const val = snap.val();
+      if (!Array.isArray(val)) return null;
+      return val.filter((q) =>
+        Boolean(
+          q &&
+            typeof q === 'object' &&
+            typeof (q as { id?: unknown }).id === 'string' &&
+            typeof (q as { prompt?: unknown }).prompt === 'string' &&
+            Array.isArray((q as { options?: unknown }).options) &&
+            (q as { options: unknown[] }).options.length === 4
+        )
+      ) as T[];
+    } catch {
+      return null;
+    }
+  }
+
   async recordHistory(entry: GameHistoryEntry): Promise<void> {
     await set(ref(this.db, `gameHistory/${entry.id}`), entry);
   }

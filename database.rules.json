@@ -108,7 +108,7 @@
       }
     },
     "secretBanks": {
-      ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'",
+      ".read": "auth != null",
       ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'"
     },
     "gameHistory": {
