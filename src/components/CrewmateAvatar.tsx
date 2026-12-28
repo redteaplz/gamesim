@@ -2,6 +2,10 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { getHatOption, getSuitColor } from '../platform/utils';
 import { getHatGraphic } from './HatGraphic';
+import {
+  CrewmateOutfitBackLayer,
+  CrewmateOutfitFrontLayer,
+} from './OutfitGraphic';
 
 interface CrewmateHatProps {
   hat?: string | null;
@@ -46,6 +50,7 @@ export const CrewmateHat: React.FC<CrewmateHatProps> = ({ hat, scale = 1 }) => {
 interface CrewmateBodyProps {
   color?: string;
   hat?: string | null;
+  outfit?: string | null;
   seed: string;
   facing?: 'left' | 'right';
   /** Optional unit vector in screen coords pointing toward target (e.g. table center when seated) */
@@ -64,6 +69,7 @@ interface CrewmateBodyProps {
 export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
   color,
   hat,
+  outfit = null,
   seed,
   facing = 'right',
   lookDir = null,
@@ -261,38 +267,50 @@ export const CrewmateBody: React.FC<CrewmateBodyProps> = ({
 
       {/* Main Bean Torso (wider & nestled lower when seated, upright when standing) */}
       <div
-        className={`relative flex items-center justify-center border-stone-900/85 shadow-sm transition-transform duration-200 ${torsoClass}`}
+        className="relative z-10 transition-transform duration-200"
         style={{
-          background: `linear-gradient(155deg, ${suit.body} 55%, ${suit.shade} 100%)`,
           transformOrigin: 'bottom center',
           transform: sitting ? 'scaleX(1.08) scaleY(0.86)' : 'scale(1)',
         }}
       >
-        {/* Classic Glossy Sky-Blue Glass Visor (hidden on pure back-facing seats) */}
-        {!isFacingAway && (
-          <div
-            className={`relative overflow-hidden border-stone-900/75 bg-gradient-to-b from-sky-200 via-cyan-300 to-sky-500 shadow-inner transition-transform duration-200 ${visorClass}`}
-            style={{
-              transform: `translate(${visorOffsetX}px, ${visorOffsetY}px)`,
-            }}
-          >
-            {/* Specular Reflection Highlight */}
+        {/* Back outfit layer (hair, capes, dual swords, staff, shoulder pylons, scrolls) */}
+        {outfit && <CrewmateOutfitBackLayer outfitId={outfit} />}
+
+        {/* Front outfit layer (uniform, capelet, collar, bangs, straw hat, headband, earrings) */}
+        {outfit && <CrewmateOutfitFrontLayer outfitId={outfit} />}
+
+        <div
+          className={`relative flex items-center justify-center border-stone-900/85 shadow-sm ${torsoClass}`}
+          style={{
+            background: `linear-gradient(155deg, ${suit.body} 55%, ${suit.shade} 100%)`,
+          }}
+        >
+          {/* Classic Glossy Sky-Blue Glass Visor (hidden on pure back-facing seats) */}
+          {!isFacingAway && (
+            <div
+              className={`relative z-20 overflow-hidden border-stone-900/75 bg-gradient-to-b from-sky-200 via-cyan-300 to-sky-500 shadow-inner transition-transform duration-200 ${visorClass}`}
+              style={{
+                transform: `translate(${visorOffsetX}px, ${visorOffsetY}px)`,
+              }}
+            >
+              {/* Specular Reflection Highlight */}
+              <span
+                className={`absolute left-1 top-0.5 rounded-full bg-white/85 ${
+                  isPreview ? 'h-2 w-5' : 'h-1 w-2.5 sm:h-1.5 sm:w-3'
+                }`}
+              />
+            </div>
+          )}
+
+          {/* Crisp lap/hip crease curve showing seated posture on chair cushion */}
+          {sitting && !isFacingAway && (
             <span
-              className={`absolute left-1 top-0.5 rounded-full bg-white/85 ${
-                isPreview ? 'h-2 w-5' : 'h-1 w-2.5 sm:h-1.5 sm:w-3'
+              className={`pointer-events-none absolute inset-x-1 bottom-0.5 rounded-full border-b-2 border-stone-900/25 ${
+                isPreview ? 'h-2.5' : 'h-1.5'
               }`}
             />
-          </div>
-        )}
-
-        {/* Crisp lap/hip crease curve showing seated posture on chair cushion */}
-        {sitting && !isFacingAway && (
-          <span
-            className={`pointer-events-none absolute inset-x-1 bottom-0.5 rounded-full border-b-2 border-stone-900/25 ${
-              isPreview ? 'h-2.5' : 'h-1.5'
-            }`}
-          />
-        )}
+          )}
+        </div>
       </div>
 
       {/* Animated Ceramic Coffee Mug & Steam when drinking at the coffee bar */}

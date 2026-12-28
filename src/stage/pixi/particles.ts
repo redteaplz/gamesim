@@ -34,6 +34,9 @@ interface Particle {
   swayAmp: number;
   swayFreq: number;
   phase: number;
+  groundY: number | null;
+  onGround: boolean;
+  groundLife: number;
   g: Graphics;
 }
 
@@ -73,6 +76,9 @@ export class ParticleSystem {
         swayAmp: 0,
         swayFreq: 0,
         phase: 0,
+        groundY: null,
+        onGround: false,
+        groundLife: 0,
         g,
       });
     }
@@ -101,6 +107,7 @@ export class ParticleSystem {
     vRot?: number;
     swayAmp?: number;
     swayFreq?: number;
+    groundY?: number;
   }): void {
     const p = this.acquire();
     if (!p) return;
@@ -122,6 +129,9 @@ export class ParticleSystem {
     p.swayAmp = opts.swayAmp ?? 0;
     p.swayFreq = opts.swayFreq ?? 2;
     p.phase = Math.random() * Math.PI * 2;
+    p.groundY = opts.groundY ?? null;
+    p.onGround = false;
+    p.groundLife = 0;
 
     const g = p.g;
     g.clear();
@@ -512,28 +522,30 @@ export class ParticleSystem {
     });
   }
 
-  public emitFlowerShower(x: number, y: number, count = 28): void {
+  public emitFlowerShower(x: number, y: number, count = 26, groundY?: number): void {
     const colors = [0xf9a8d4, 0xfbcfe8, 0xfda4af, 0xfb7185, 0xfef08a, 0xfed7aa, 0xffffff];
+    const resolvedGroundY = groundY ?? y + 60;
     for (let i = 0; i < count; i++) {
-      const ang = -Math.PI * 0.92 + Math.random() * Math.PI * 0.84;
-      const spd = 48 + Math.random() * 78;
-      const isSparkle = i % 5 === 0;
+      const isSparkle = i % 6 === 0;
+      const spreadX = (Math.random() - 0.5) * 16;
+      const upVel = 128 + Math.random() * 58;
       this.emit({
         kind: isSparkle ? 'sparkle' : 'petal',
-        x: x + (Math.random() - 0.5) * 20,
-        y: y + (Math.random() - 0.5) * 10,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 36 - Math.random() * 26,
-        gravity: isSparkle ? 32 : 52,
-        size: isSparkle ? 3.4 + Math.random() * 2.2 : 4.8 + Math.random() * 3.0,
-        endSize: isSparkle ? 0.3 : 3.2,
-        maxLife: 1.85 + Math.random() * 1.15,
+        x: x + spreadX,
+        y: y + (Math.random() - 0.5) * 6,
+        vx: (Math.random() - 0.5) * 44,
+        vy: -upVel,
+        gravity: isSparkle ? 140 : 155,
+        size: isSparkle ? 2.8 + Math.random() * 1.6 : 4.2 + Math.random() * 2.2,
+        endSize: isSparkle ? 1.8 : 3.6,
+        maxLife: 4.5,
         color: colors[i % colors.length],
         alpha: 0.96,
         rotation: Math.random() * Math.PI * 2,
-        vRot: (Math.random() - 0.5) * 6.5,
-        swayAmp: 12 + Math.random() * 14,
-        swayFreq: 2.6 + Math.random() * 1.8,
+        vRot: (Math.random() - 0.5) * 5.2,
+        swayAmp: 6 + Math.random() * 6,
+        swayFreq: 2.8 + Math.random() * 1.6,
+        groundY: resolvedGroundY + (Math.random() - 0.5) * 8,
       });
     }
   }
@@ -544,6 +556,17 @@ export class ParticleSystem {
       const p = this.pool[i];
       if (!p.active) continue;
       p.life += dt;
+      if (p.onGround) {
+        p.groundLife += dt;
+        const gFade = 1 - p.groundLife / 0.45;
+        if (gFade <= 0) {
+          p.active = false;
+          p.g.visible = false;
+          continue;
+        }
+        p.g.alpha = Math.max(0, p.alpha * gFade);
+        continue;
+      }
       if (p.life >= p.maxLife) {
         p.active = false;
         p.g.visible = false;
@@ -552,9 +575,26 @@ export class ParticleSystem {
       const t = p.life / p.maxLife;
       const easeOut = 1 - Math.pow(1 - t, 2.2);
       p.vy += p.gravity * dt;
+      // Gentle air drag on falling petals so descent feels soft & fluttering
+      if (p.groundY !== null && p.vy > 48) {
+        p.vy = 48 + (p.vy - 48) * Math.exp(-dt * 4);
+      }
+      if (p.groundY !== null) {
+        p.vx *= Math.exp(-dt * 0.7);
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.rotation += p.vRot * dt;
+
+      if (p.groundY !== null && p.vy > 0 && p.y >= p.groundY) {
+        p.y = p.groundY;
+        p.onGround = true;
+        p.groundLife = 0;
+        const swayX =
+          p.swayAmp > 0 ? Math.sin(p.life * p.swayFreq + p.phase) * p.swayAmp : 0;
+        p.g.position.set(p.x + swayX, p.y);
+        continue;
+      }
 
       const swayX =
         p.swayAmp > 0 ? Math.sin(p.life * p.swayFreq + p.phase) * p.swayAmp : 0;
@@ -563,11 +603,15 @@ export class ParticleSystem {
       p.g.position.set(p.x + swayX, p.y);
       p.g.scale.set(Math.max(0.01, s));
       p.g.rotation = p.rotation;
-      // Smooth fade in for ambient snow/steam, fade out near end
+      // Smooth fade in for ambient snow/steam, fade out near end (grounded petals stay bright until landing!)
       const fadeIn =
         p.kind === 'snow' || p.kind === 'steam' ? Math.min(1, t * 5) : 1;
       const fadeOut =
-        p.kind === 'ring' ? Math.pow(1 - t, 1.5) : 1 - Math.pow(t, 1.8);
+        p.groundY !== null
+          ? 1
+          : p.kind === 'ring'
+            ? Math.pow(1 - t, 1.5)
+            : 1 - Math.pow(t, 1.8);
       p.g.alpha = Math.max(0, p.alpha * fadeIn * fadeOut);
     }
   }

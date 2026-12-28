@@ -3,6 +3,7 @@ import type { FortuneEffect, GiftEffect } from '../../platform/types';
 import { getSuitColor } from '../../platform/utils';
 import type { CrewmateRigPose } from './animations/types';
 import { drawHat } from './drawHat';
+import { drawAnimeOutfitPixi } from './drawAnimeOutfits';
 import { lerp } from './spring';
 
 function hexToNum(hex: string): number {
@@ -56,6 +57,7 @@ export class CrewmateRig {
   private readonly leftLegG = new Graphics();
   private readonly rightLegG = new Graphics();
   private readonly torsoG = new Graphics();
+  private readonly rareOutfitBackG = new Graphics();
   private readonly rareOutfitG = new Graphics();
   private readonly visorContainer = new Container();
   private readonly visorG = new Graphics();
@@ -77,6 +79,7 @@ export class CrewmateRig {
   private lastColorKey = '';
   private lastHatKey = '';
   private lastOutfitKey = '';
+  private outfitVisible = false;
   private hasSyncedAppearance = false;
   private lastLegGeoKey = '';
   private auraHasContent = false;
@@ -98,6 +101,7 @@ export class CrewmateRig {
     this.root.addChild(this.bodyPivot);
 
     this.bodyPivot.addChild(this.tentaclesG);
+    this.bodyPivot.addChild(this.rareOutfitBackG);
     this.bodyPivot.addChild(this.sideBackpackG);
     this.bodyPivot.addChild(this.legsContainer);
     this.legsContainer.addChild(this.leftLegG);
@@ -210,7 +214,9 @@ export class CrewmateRig {
     this.deadHatG.visible = extras.isDead && hasHat;
     this.catFormG.visible = showCat;
     this.torsoG.visible = !hideBodyForSpecial;
-    this.rareOutfitG.visible = !hideBodyForSpecial && Boolean(this.lastOutfitKey);
+    this.rareOutfitG.visible = !hideBodyForSpecial && this.outfitVisible;
+    this.rareOutfitBackG.visible = !hideBodyForSpecial && this.outfitVisible;
+    this.rareOutfitBackG.alpha = 1;
     this.legsContainer.visible = !hideBodyForSpecial;
     this.sideBackpackG.visible = !hideBodyForSpecial;
     this.backFacingPackG.visible = !hideBodyForSpecial;
@@ -689,324 +695,11 @@ export class CrewmateRig {
     }
   }
 
-  private drawFittedTunicPath(
-    g: Graphics,
-    topY: number,
-    inset = 0
-  ): Graphics {
-    // Matches Crewmate torso: roundRect(-14.5, -37.5, 29, 32, 13.5)
-    // Lower curve runs cleanly from (±14.5, -19) down to (±1, -5.5) with radius 13.5.
-    const hw = 14.5 - inset;
-    const sideBottomY = -19.0;
-    const bottomY = -5.5 - inset * 0.7;
-    const ctrlY = -5.5 - inset * 0.65;
-    return g
-      .moveTo(-hw, topY)
-      .lineTo(hw, topY)
-      .lineTo(hw, sideBottomY)
-      .bezierCurveTo(hw, ctrlY + 0.1, 8.2 - inset * 0.5, bottomY, 0, bottomY)
-      .bezierCurveTo(-8.2 + inset * 0.5, bottomY, -hw, ctrlY + 0.1, -hw, sideBottomY)
-      .closePath();
-  }
-
   private drawRareOutfit(outfitId: string | null): void {
-    const g = this.rareOutfitG;
-    g.clear();
-    if (!outfitId) {
-      g.visible = false;
-      return;
-    }
-    g.visible = true;
-
-    const topY = -20.2;
-
-    switch (outfitId) {
-      case 'royal_gold': {
-        // Tailored crimson imperial Tang suit robe hugging the rounded capsule torso
-        this.drawFittedTunicPath(g, topY, -0.2)
-          .fill(0x991b1b)
-          .stroke({ color: 0x1c1917, width: 2.0, join: 'round' });
-        // Rich right-side cylindrical shade
-        g.moveTo(6.0, topY + 0.6)
-          .lineTo(13.8, topY + 0.6)
-          .lineTo(13.8, -18.8)
-          .bezierCurveTo(13.8, -9.8, 9.6, -6.7, 3.8, -6.2)
-          .bezierCurveTo(7.4, -10.5, 7.6, -15.5, 6.0, topY + 0.6)
-          .closePath()
-          .fill({ color: 0x450a0a, alpha: 0.36 });
-        // Soft left silk highlight
-        g.moveTo(-11.8, topY + 1.8)
-          .quadraticCurveTo(-12.6, -13.5, -7.8, -9.2)
-          .stroke({ color: 0xfca5a5, width: 1.5, alpha: 0.34, cap: 'round' });
-
-        // Gold brocade lower hem band following the curved bottom edge
-        g.moveTo(-12.8, -11.4)
-          .quadraticCurveTo(0, -4.6, 12.8, -11.4)
-          .stroke({ color: 0xf59e0b, width: 3.1, cap: 'round' });
-        g.moveTo(-12.1, -11.5)
-          .quadraticCurveTo(0, -5.2, 12.1, -11.5)
-          .stroke({ color: 0xfef08a, width: 1.15, cap: 'round' });
-
-        // Subtle cloud/dragon-scale diamond embroidery on hips
-        g.poly([-8.2, -14.8, -6.4, -13.4, -8.2, -12.0, -10.0, -13.4]).fill({
-          color: 0xfbbf24,
-          alpha: 0.42,
-        });
-        g.poly([8.2, -14.8, 10.0, -13.4, 8.2, -12.0, 6.4, -13.4]).fill({
-          color: 0xfbbf24,
-          alpha: 0.42,
-        });
-
-        // Curved Mandarin gold collar rim tucked snugly under the visor
-        g.moveTo(-14.2, topY)
-          .quadraticCurveTo(0, topY + 3.2, 14.2, topY)
-          .stroke({ color: 0xfbbf24, width: 2.3, cap: 'round' });
-        g.moveTo(-13.8, topY + 0.6)
-          .quadraticCurveTo(0, topY + 3.7, 13.8, topY + 0.6)
-          .stroke({ color: 0x7f1d1d, width: 0.9, cap: 'round' });
-
-        // Center golden placket + ornate Mandarin frog buttons (盤扣)
-        g.roundRect(-1.5, topY + 1.8, 3.0, 12.2, 1.2)
-          .fill(0xfbbf24)
-          .stroke({ color: 0x92400e, width: 0.8 });
-        for (const by of [-15.8, -12.3]) {
-          g.moveTo(-4.8, by)
-            .lineTo(4.8, by)
-            .stroke({ color: 0xfde047, width: 1.5, cap: 'round' });
-          g.circle(-4.6, by, 1.25).fill(0xfef08a).stroke({ color: 0x92400e, width: 0.6 });
-          g.circle(4.6, by, 1.25).fill(0xfef08a).stroke({ color: 0x92400e, width: 0.6 });
-        }
-        // Jade imperial waist medallion
-        g.circle(0, -11.2, 2.1)
-          .fill(0x10b981)
-          .stroke({ color: 0xfef08a, width: 1.1 });
-        g.circle(-0.5, -11.7, 0.7).fill({ color: 0xd1fae5, alpha: 0.9 });
-        break;
-      }
-
-      case 'starlight_tux': {
-        // Tailored midnight-navy tuxedo jacket hugging the capsule silhouette
-        this.drawFittedTunicPath(g, topY, -0.2)
-          .fill(0x172554)
-          .stroke({ color: 0x0f172a, width: 2.0, join: 'round' });
-        // Right-side velvet shadow
-        g.moveTo(6.2, topY + 0.6)
-          .lineTo(13.8, topY + 0.6)
-          .lineTo(13.8, -18.8)
-          .bezierCurveTo(13.8, -9.8, 9.6, -6.7, 3.8, -6.2)
-          .bezierCurveTo(7.4, -10.5, 7.6, -15.5, 6.2, topY + 0.6)
-          .closePath()
-          .fill({ color: 0x020617, alpha: 0.42 });
-
-        // Crisp white V-pleated dress shirt front
-        g.poly([-6.4, topY + 0.2, 6.4, topY + 0.2, 0, -8.8]).fill(0xf8fafc);
-        // Subtle shirt pleats + pearl studs
-        g.moveTo(-2.4, topY + 2.0).lineTo(-1.0, -10.8).stroke({ color: 0xcbd5e1, width: 0.7 });
-        g.moveTo(2.4, topY + 2.0).lineTo(1.0, -10.8).stroke({ color: 0xcbd5e1, width: 0.7 });
-        g.circle(0, -13.6, 0.9).fill(0x1e293b);
-        g.circle(0, -11.1, 0.9).fill(0x1e293b);
-
-        // Glossy sculpted satin shawl lapels
-        g.poly([-10.2, topY + 0.2, -6.2, topY + 0.2, -0.2, -8.8, -3.2, -9.8])
-          .fill(0x0f172a)
-          .stroke({ color: 0x3b82f6, width: 0.7, alpha: 0.5 });
-        g.poly([10.2, topY + 0.2, 6.2, topY + 0.2, 0.2, -8.8, 3.2, -9.8])
-          .fill(0x0f172a)
-          .stroke({ color: 0x3b82f6, width: 0.7, alpha: 0.5 });
-
-        // Golden waist cummerbund / curved satin belt trim
-        g.moveTo(-13.2, -13.2)
-          .quadraticCurveTo(-5.8, -9.2, -0.8, -8.6)
-          .moveTo(13.2, -13.2)
-          .quadraticCurveTo(5.8, -9.2, 0.8, -8.6)
-          .stroke({ color: 0xfacc15, width: 1.3, alpha: 0.75, cap: 'round' });
-
-        // Refined golden bow tie centered right under visor
-        g.poly([-4.6, -19.2, 0, -17.3, -4.4, -15.4])
-          .fill(0xfacc15)
-          .stroke({ color: 0x854d0e, width: 0.8, join: 'round' });
-        g.poly([4.6, -19.2, 0, -17.3, 4.4, -15.4])
-          .fill(0xfacc15)
-          .stroke({ color: 0x854d0e, width: 0.8, join: 'round' });
-        g.roundRect(-1.4, -18.5, 2.8, 2.5, 0.9)
-          .fill(0xfef08a)
-          .stroke({ color: 0x854d0e, width: 0.7 });
-
-        // Pocket square & brass buttons
-        g.poly([6.5, -15.0, 9.6, -15.4, 9.1, -13.6, 6.4, -13.8]).fill(0xfde047);
-        g.circle(-5.8, -11.4, 1.0).fill(0xfacc15);
-        g.circle(5.8, -11.4, 1.0).fill(0xfacc15);
-
-        // Starlight sparkles
-        g.circle(-9.6, -13.6, 1.05).fill(0xfef08a);
-        g.circle(-7.2, -16.8, 0.65).fill(0xe0f2fe);
-        g.circle(8.4, -11.5, 0.9).fill(0xfde047);
-        g.circle(10.6, -16.8, 0.65).fill(0xe0f2fe);
-        break;
-      }
-
-      case 'sakura_kimono': {
-        // Draped blush sakura kimono following the rounded lower silhouette
-        this.drawFittedTunicPath(g, topY, -0.2)
-          .fill(0xfce7f3)
-          .stroke({ color: 0x1c1917, width: 2.0, join: 'round' });
-        // Soft rose gradient shadow on right & lower hem
-        g.moveTo(5.6, topY + 0.6)
-          .lineTo(13.8, topY + 0.6)
-          .lineTo(13.8, -18.8)
-          .bezierCurveTo(13.8, -9.8, 9.6, -6.7, 3.8, -6.2)
-          .bezierCurveTo(7.4, -10.5, 7.2, -15.5, 5.6, topY + 0.6)
-          .closePath()
-          .fill({ color: 0xf472b6, alpha: 0.28 });
-        // Bottom sakura-rose hem band
-        g.moveTo(-12.6, -11.2)
-          .quadraticCurveTo(0, -4.7, 12.6, -11.2)
-          .stroke({ color: 0xec4899, width: 2.8, cap: 'round' });
-
-        // Authentic overlapping ivory inner collar + crimson outer collar (left over right)
-        g.moveTo(-10.8, topY + 0.2)
-          .lineTo(3.4, -11.8)
-          .stroke({ color: 0xffffff, width: 3.4, cap: 'round' });
-        g.moveTo(10.4, topY + 0.2)
-          .lineTo(1.2, -12.6)
-          .stroke({ color: 0xf43f5e, width: 2.1, cap: 'round' });
-        g.moveTo(-9.2, topY + 0.2)
-          .lineTo(3.2, -11.8)
-          .stroke({ color: 0xf43f5e, width: 1.9, cap: 'round' });
-
-        // Wide curved deep-crimson obi sash hugging the waist
-        g.moveTo(-14.2, -14.8)
-          .quadraticCurveTo(0, -11.6, 14.2, -14.8)
-          .lineTo(13.8, -10.6)
-          .quadraticCurveTo(0, -7.2, -13.8, -10.6)
-          .closePath()
-          .fill(0xbe123c)
-          .stroke({ color: 0x881337, width: 1.0, join: 'round' });
-        // Gold obijime silk cord across the obi
-        g.moveTo(-13.8, -12.7)
-          .quadraticCurveTo(0, -9.4, 13.8, -12.7)
-          .stroke({ color: 0xfde047, width: 1.35 });
-        // Ornate rectangular gold obi brooch (帯留)
-        g.roundRect(-2.7, -13.1, 5.4, 4.1, 1.3)
-          .fill(0xfef08a)
-          .stroke({ color: 0xb45309, width: 0.9 });
-        g.circle(0, -11.05, 1.1).fill(0xf43f5e);
-
-        // Tiny delicate sakura petals floating on skirt
-        for (const [px, py, r] of [
-          [-8.2, -8.8, 1.4],
-          [-5.0, -7.6, 1.1],
-          [7.4, -8.4, 1.35],
-          [9.5, -16.8, 1.2],
-          [-8.8, -17.2, 1.15],
-        ] as const) {
-          g.circle(px, py, r).fill(0xf472b6);
-          g.circle(px - 0.3, py - 0.3, r * 0.4).fill(0xfdf2f8);
-        }
-        break;
-      }
-
-      case 'cyber_neon': {
-        // Matte obsidian-slate sculpted tech jacket fitted tightly to torso
-        this.drawFittedTunicPath(g, topY, -0.2)
-          .fill(0x0f172a)
-          .stroke({ color: 0x1c1917, width: 2.0, join: 'round' });
-        // Inner cyan rim bevel hugging the outer seam
-        this.drawFittedTunicPath(g, topY + 0.5, 1.0).stroke({
-          color: 0x22d3ee,
-          width: 1.1,
-          alpha: 0.65,
-        });
-        // Angled armor side panels
-        g.poly([-13.8, topY + 1.0, -7.8, topY + 2.0, -6.2, -9.2, -12.6, -12.4]).fill(0x1e293b);
-        g.poly([13.8, topY + 1.0, 7.8, topY + 2.0, 6.2, -9.2, 12.6, -12.4]).fill(0x1e293b);
-
-        // Glowing cyan high-tech collar & V-core harness
-        g.moveTo(-13.6, topY + 0.3)
-          .quadraticCurveTo(0, topY + 3.4, 13.6, topY + 0.3)
-          .stroke({ color: 0x22d3ee, width: 1.8, cap: 'round' });
-        g.moveTo(-8.8, -17.4)
-          .lineTo(0, -13.0)
-          .lineTo(8.8, -17.4)
-          .stroke({ color: 0x67e8f9, width: 1.7, join: 'round', cap: 'round' });
-
-        // Curved magenta neon utility belt
-        g.moveTo(-13.9, -12.2)
-          .quadraticCurveTo(0, -8.5, 13.9, -12.2)
-          .stroke({ color: 0xd946ef, width: 2.6, cap: 'round' });
-        g.moveTo(-13.2, -12.2)
-          .quadraticCurveTo(0, -8.7, 13.2, -12.2)
-          .stroke({ color: 0xf5d0fe, width: 0.85, cap: 'round' });
-
-        // Glowing hexagonal chest core buckle
-        g.poly([0, -13.2, 2.9, -11.4, 2.9, -8.6, 0, -6.9, -2.9, -8.6, -2.9, -11.4])
-          .fill(0x06b6d4)
-          .stroke({ color: 0xe0f2fe, width: 0.9 });
-        g.circle(0, -10.0, 1.35).fill(0xfef08a);
-
-        // Micro-circuit status LEDs
-        g.roundRect(-10.8, -14.8, 3.2, 1.2, 0.6).fill(0x22d3ee);
-        g.roundRect(7.6, -14.8, 3.2, 1.2, 0.6).fill(0xe879f9);
-        break;
-      }
-
-      case 'jade_cloud': {
-        // Imperial emerald-jade silk Hanfu robe fitted to capsule curve
-        this.drawFittedTunicPath(g, topY, -0.2)
-          .fill(0x047857)
-          .stroke({ color: 0x1c1917, width: 2.0, join: 'round' });
-        // Deep jade cylindrical right shadow
-        g.moveTo(5.8, topY + 0.6)
-          .lineTo(13.8, topY + 0.6)
-          .lineTo(13.8, -18.8)
-          .bezierCurveTo(13.8, -9.8, 9.6, -6.7, 3.8, -6.2)
-          .bezierCurveTo(7.4, -10.5, 7.4, -15.5, 5.8, topY + 0.6)
-          .closePath()
-          .fill({ color: 0x064e3b, alpha: 0.42 });
-
-        // Curved mint-gold cloud trim along lower hem
-        g.moveTo(-12.4, -11.0)
-          .quadraticCurveTo(0, -4.6, 12.4, -11.0)
-          .stroke({ color: 0xfde68a, width: 2.4, cap: 'round' });
-        g.circle(-7.2, -9.2, 1.8).fill({ color: 0x6ee7b7, alpha: 0.72 });
-        g.circle(7.2, -9.2, 1.8).fill({ color: 0x6ee7b7, alpha: 0.72 });
-        g.circle(-5.2, -8.3, 1.3).fill({ color: 0xa7f3d0, alpha: 0.78 });
-        g.circle(5.2, -8.3, 1.3).fill({ color: 0xa7f3d0, alpha: 0.78 });
-
-        // Graceful cream & gold overlapping cross-collar (交領)
-        g.moveTo(-11.2, topY + 0.2)
-          .lineTo(3.8, -12.2)
-          .stroke({ color: 0xfef3c7, width: 3.1, cap: 'round' });
-        g.moveTo(10.8, topY + 0.2)
-          .lineTo(1.4, -13.0)
-          .stroke({ color: 0xfbbf24, width: 2.0, cap: 'round' });
-        g.moveTo(-9.6, topY + 0.2)
-          .lineTo(3.4, -12.0)
-          .stroke({ color: 0xf59e0b, width: 1.1, cap: 'round' });
-
-        // Gold-brocade waistband hugging belly contour
-        g.moveTo(-14.1, -13.6)
-          .quadraticCurveTo(0, -10.0, 14.1, -13.6)
-          .lineTo(13.8, -10.8)
-          .quadraticCurveTo(0, -7.4, -13.8, -10.8)
-          .closePath()
-          .fill(0xf59e0b)
-          .stroke({ color: 0x92400e, width: 0.9, join: 'round' });
-
-        // Hanging jade disc pendant (玉佩) with crimson tassel cord
-        g.moveTo(0, -10.2).lineTo(0, -7.0).stroke({ color: 0xef4444, width: 1.2 });
-        g.circle(0, -10.8, 2.35)
-          .fill(0x6ee7b7)
-          .stroke({ color: 0xfef08a, width: 1.1 });
-        g.circle(0, -10.8, 0.85).fill(0x047857);
-        g.roundRect(-1.0, -7.4, 2.0, 2.0, 0.7).fill(0xef4444);
-        break;
-      }
-
-      default:
-        g.visible = false;
-        break;
-    }
+    const res = drawAnimeOutfitPixi(this.rareOutfitBackG, this.rareOutfitG, outfitId);
+    this.outfitVisible = res.visible;
+    this.rareOutfitG.visible = res.visible;
+    this.rareOutfitBackG.visible = res.visible;
   }
 
   private drawUnwrapGiftBox(progress: number): void {

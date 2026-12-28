@@ -148,7 +148,7 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
   },
   {
     id: 'dog_food',
-    name: '狗飼料',
+    name: '狗骨頭',
     emoji: '🦴',
     tier: 'mine',
     source: 'gacha',
@@ -1695,7 +1695,11 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           sfx.powerup();
           onAcquireIngredient(wonCrop, { x: targetX, y: targetY });
           onGardenPlotAnim?.(idx, 'harvest', wonCrop.id);
-          showNotice(`採收了 ${wonCrop.emoji} ${wonCrop.name}！快回廣場下鍋吧`);
+          showNotice(
+            wonCrop.id === 'taro'
+              ? '火鍋會加芋頭嗎'
+              : `採收了 ${wonCrop.emoji} ${wonCrop.name}！快回廣場下鍋吧`
+          );
         } finally {
           setPendingPlotIdx(null);
         }

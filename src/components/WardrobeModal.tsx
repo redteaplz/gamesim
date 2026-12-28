@@ -11,7 +11,8 @@ import {
 } from '../platform/utils';
 import { CrewmateBody } from './CrewmateAvatar';
 import { HatThumbnail } from './HatGraphic';
-import { getNyOutfitById, NY_RARE_OUTFITS } from './NewYearDecor';
+import { ANIME_OUTFITS, getAnimeOutfitById } from './animeOutfits';
+import { OutfitCardPreview } from './OutfitGraphic';
 
 interface WardrobeModalProps {
   open: boolean;
@@ -58,12 +59,17 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
   const myColor = previewColor ?? me?.color;
   const myHat = previewHat;
   const myOutfit = previewOutfit;
+  const equippedOutfit = me?.nyOutfit ?? null;
   const ownedOutfits = me?.nyOutfits ?? [];
+  const validOwnedCount = ANIME_OUTFITS.filter((o) => ownedOutfits.includes(o.id)).length;
+  const isPreviewingLocked = Boolean(
+    myOutfit && getAnimeOutfitById(myOutfit) && !ownedOutfits.includes(myOutfit)
+  );
   const currentSuit = getSuitColor(myColor, currentUserId);
   const currentHatOpt = getHatOption(myHat);
-  const currentOutfitOpt = getNyOutfitById(myOutfit);
+  const currentOutfitOpt = getAnimeOutfitById(myOutfit);
   const renderRareOutfits =
-    Boolean(onSelectOutfit) && (showRareOutfits || ownedOutfits.length > 0);
+    Boolean(onSelectOutfit) && (showRareOutfits || validOwnedCount > 0);
 
   // Allow duplicates in large rooms (>16 max players) or when all options are exhausted
   const allowDuplicateColors =
@@ -132,8 +138,8 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                 <div className="relative flex shrink-0 flex-col items-center pt-5">
                   <div className="absolute bottom-0 h-3 w-16 rounded-full bg-stone-900/20 blur-[2px]" />
                   <motion.div
-                    key={`${currentSuit.id}-${myHat || 'none'}`}
-                    initial={{ scale: 0.9, y: 4 }}
+                    key={`${currentSuit.id}-${myHat || 'none'}-${myOutfit || 'default'}`}
+                    initial={{ scale: 0.92, y: 4 }}
                     animate={{ scale: 1, y: 0 }}
                     transition={{ type: 'spring', stiffness: 420, damping: 22 }}
                     className="scale-[0.82] origin-bottom sm:scale-100"
@@ -141,6 +147,7 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                     <CrewmateBody
                       color={myColor}
                       hat={myHat}
+                      outfit={myOutfit}
                       seed={currentUserId}
                       facing="right"
                       size="preview"
@@ -150,7 +157,7 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
 
                 <div className="min-w-0 text-left">
                   <div className="text-[10px] font-extrabold tracking-wide text-amber-800/75">
-                    即時預覽
+                    {isPreviewingLocked ? '試穿預覽（尚未解鎖）' : '即時預覽'}
                   </div>
                   <div className="truncate text-lg font-black text-stone-900 sm:text-xl">
                     {me?.name || '玩家'}
@@ -172,12 +179,18 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                       <span>{currentHatOpt ? currentHatOpt.name : '無頭飾'}</span>
                     </span>
                     {currentOutfitOpt && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-extrabold text-rose-800 shadow-2xs sm:px-3 sm:text-xs">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-stone-800 shadow-2xs sm:text-xs">
                         <span>{currentOutfitOpt.emoji}</span>
                         <span>{currentOutfitOpt.name}</span>
                       </span>
                     )}
                   </div>
+                  {currentOutfitOpt && (
+                    <div className="mt-1 text-[10px] font-bold text-amber-900/75">
+                      聯名作品：《{currentOutfitOpt.series}》
+                      {isPreviewingLocked && '・前往轉蛋機抽取解鎖'}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -334,93 +347,128 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                 </div>
               </div>
 
-              {/* Section 3: Rare Outfits (unlocked via New Year Gachapon) */}
+              {/* Section 3: Anime Collaboration Fashion System (unlocked via Gachapon) */}
               {renderRareOutfits && (
                 <div>
                   <div className="mb-2 flex items-center justify-between">
                     <h3 className="flex items-center gap-1.5 text-xs font-black text-stone-900 sm:text-sm">
-                      <span className="text-sm leading-none">👘</span> 稀有衣服
+                      <span className="text-sm leading-none">✨</span> 動漫聯名時裝
                     </h3>
-                    <span className="text-[11px] font-bold text-stone-400">
-                      已解鎖 {ownedOutfits.length}/{NY_RARE_OUTFITS.length}・轉蛋機獲得
+                    <span className="text-[11px] font-extrabold text-amber-700">
+                      已收集 {validOwnedCount}/{ANIME_OUTFITS.length} 套・轉蛋機獲得
                     </span>
                   </div>
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        sfx.click();
-                        setPreviewOutfit(null);
-                        onSelectOutfit?.(null);
-                      }}
-                      className={`flex w-full cursor-pointer items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left transition ${
-                        !myOutfit
-                          ? 'border-amber-400 bg-amber-50 ring-1 ring-amber-300'
-                          : 'border-stone-200 bg-white hover:bg-stone-50'
-                      }`}
-                    >
-                      <div>
-                        <div className="text-xs font-black text-stone-800">
-                          預設服裝
-                        </div>
-                        <div className="text-[10px] font-semibold text-stone-500">
-                          卸下稀有衣服，恢復原本太空裝顏色
-                        </div>
-                      </div>
-                      {!myOutfit && (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white">
-                          <Check className="h-3 w-3" /> 穿戴中
-                        </span>
-                      )}
-                    </button>
 
-                    {NY_RARE_OUTFITS.map((outfit) => {
+                  {/* Collection progress bar */}
+                  <div className="mb-2.5 h-2 w-full overflow-hidden rounded-full bg-stone-100">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-amber-400 via-rose-400 to-violet-500 transition-all duration-300"
+                      style={{
+                        width: `${Math.round((validOwnedCount / ANIME_OUTFITS.length) * 100)}%`,
+                      }}
+                    />
+                  </div>
+
+                  {/* Default outfit button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.click();
+                      setPreviewOutfit(null);
+                      onSelectOutfit?.(null);
+                    }}
+                    className={`mb-2.5 flex w-full cursor-pointer items-center justify-between rounded-2xl border px-3.5 py-2 text-left transition ${
+                      !equippedOutfit && !myOutfit
+                        ? 'border-amber-400 bg-amber-50 ring-1 ring-amber-300'
+                        : 'border-stone-200 bg-white hover:bg-stone-50'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-xs font-black text-stone-800">
+                        預設太空服
+                      </div>
+                      <div className="text-[10px] font-semibold text-stone-500">
+                        卸下聯名時裝，恢復原本角色顏色
+                      </div>
+                    </div>
+                    {!equippedOutfit && (
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white">
+                        <Check className="h-3 w-3" /> 穿戴中
+                      </span>
+                    )}
+                  </button>
+
+                  {/* 2-column Anime Outfit Card Grid */}
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {ANIME_OUTFITS.map((outfit) => {
                       const owned = ownedOutfits.includes(outfit.id);
-                      const equipped = myOutfit === outfit.id;
+                      const isEquipped = equippedOutfit === outfit.id;
+                      const isPreviewed = myOutfit === outfit.id;
                       return (
                         <button
                           key={outfit.id}
                           type="button"
-                          disabled={!owned}
                           onClick={() => {
-                            if (!owned) return;
-                            sfx.powerup();
-                            const nextId = equipped ? null : outfit.id;
-                            setPreviewOutfit(nextId);
-                            onSelectOutfit?.(nextId);
+                            if (owned) {
+                              sfx.powerup();
+                              const nextId = isEquipped ? null : outfit.id;
+                              setPreviewOutfit(nextId);
+                              onSelectOutfit?.(nextId);
+                            } else {
+                              sfx.click();
+                              setPreviewOutfit(outfit.id);
+                            }
                           }}
-                          className={`flex w-full items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition ${
-                            equipped
-                              ? 'cursor-pointer border-rose-400 bg-rose-50 ring-1 ring-rose-300'
-                              : owned
-                                ? 'cursor-pointer border-stone-200 bg-white hover:border-amber-300 hover:bg-amber-50/40'
-                                : 'cursor-not-allowed border-stone-100 bg-stone-50 opacity-70'
+                          className={`group relative flex w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-2xl border p-2.5 text-left transition active:scale-[0.98] ${
+                            isEquipped
+                              ? 'border-rose-400 bg-rose-50/70 ring-2 ring-rose-300'
+                              : isPreviewed && !owned
+                                ? 'border-amber-400 bg-amber-50/60 ring-2 ring-amber-300/80'
+                                : owned
+                                  ? 'border-amber-200 bg-amber-50/30 hover:border-amber-300'
+                                  : 'border-stone-200/80 bg-stone-50/80 hover:border-amber-300'
                           }`}
                         >
-                          <div
-                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-xl shadow-xs ${outfit.swatchClass}`}
-                          >
-                            {outfit.emoji}
+                          <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-stone-200/60 bg-white shadow-inner">
+                            <OutfitCardPreview
+                              outfitId={outfit.id}
+                              size={48}
+                              locked={!owned}
+                              className="relative z-10 mt-1"
+                            />
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 text-xs font-black text-stone-900">
-                              <span>{outfit.name}</span>
-                              {!owned && <Lock className="h-3 w-3 text-stone-400" />}
+
+                          <div className="min-w-0 flex-1 pr-9">
+                            <div className="truncate text-[10px] font-bold text-stone-500">
+                              《{outfit.series}》
                             </div>
-                            <div className="truncate text-[10px] font-semibold text-stone-500">
-                              {owned ? outfit.desc : `${outfit.desc}・轉蛋機獲得`}
+                            <div className="mt-0.5 flex items-center gap-1 text-xs font-black text-stone-900">
+                              <span className="truncate">{outfit.name}</span>
+                              {!owned && <Lock className="h-3 w-3 shrink-0 text-stone-400" />}
+                            </div>
+                            <div className="mt-0.5 line-clamp-1 text-[10px] font-semibold text-stone-500">
+                              {outfit.desc}
                             </div>
                           </div>
+
                           <span
-                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
-                              equipped
+                            className={`absolute right-2 top-2 rounded-full px-1.5 py-0.5 text-[9px] font-black ${
+                              isEquipped
                                 ? 'bg-rose-500 text-white'
-                                : owned
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-stone-200 text-stone-500'
+                                : isPreviewed && !owned
+                                  ? 'bg-amber-400 text-stone-950'
+                                  : owned
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-stone-200 text-stone-500'
                             }`}
                           >
-                            {equipped ? '穿戴中' : owned ? '換上' : '未解鎖'}
+                            {isEquipped
+                              ? '穿戴中'
+                              : isPreviewed && !owned
+                                ? '試穿中'
+                                : owned
+                                  ? '換上'
+                                  : '試穿'}
                           </span>
                         </button>
                       );
