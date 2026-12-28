@@ -404,7 +404,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                               <div className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-900 shadow-xs">
                                 <Sparkles className="h-3 w-3" />
                                 {lastReward.ingredient.id === 'cat_food'
-                                  ? '獲得貓飼料！'
+                                  ? '獲得貓罐頭！'
                                   : lastReward.ingredient.id === 'dog_food'
                                     ? '獲得狗骨頭！'
                                     : '獲得食材！'}
@@ -486,7 +486,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                   {/* Direct 10-Point Pet Feed Exchange */}
                   <div className="w-full rounded-2xl border border-stone-200 bg-stone-50 p-2.5">
                     <div className="mb-1.5 text-left text-[11px] font-black text-stone-700">
-                      🍽️ 直接兌換貓飼料／狗骨頭（各 {PET_FOOD_COST_PTS} 積分）
+                      🍽️ 直接兌換貓罐頭／狗骨頭（各 {PET_FOOD_COST_PTS} 積分）
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <button
@@ -503,8 +503,8 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                             : 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400'
                         }`}
                       >
-                        <span>🥫</span>
-                        <span>貓飼料 {PET_FOOD_COST_PTS}</span>
+                        <IngredientIcon id="cat_food" emoji="🥫" className="inline-block h-4 w-4" />
+                        <span>貓罐頭 {PET_FOOD_COST_PTS}</span>
                       </button>
                       <button
                         type="button"

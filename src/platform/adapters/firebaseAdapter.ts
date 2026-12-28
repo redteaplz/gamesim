@@ -149,7 +149,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       hat: null,
       score: 0,
       online: true,
-      ready: true,
+      ready: false,
       joinedAt: now,
       pos: { x: spawn.x, y: spawn.y, c: null, pr: null, em: null, t: now },
       correctCount: 0,
@@ -278,7 +278,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
           hat: existing.hat ?? null,
           score: typeof existing.score === 'number' ? existing.score : 0,
           online: true,
-          ready: Boolean(existing.ready),
+          ready: room.meta.status === 'waiting' ? false : Boolean(existing.ready),
           joinedAt: typeof existing.joinedAt === 'number' ? existing.joinedAt : now,
           correctCount:
             typeof existing.correctCount === 'number' ? existing.correctCount : 0,

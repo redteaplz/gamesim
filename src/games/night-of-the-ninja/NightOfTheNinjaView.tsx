@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { CrewmateBody } from '../../components/CrewmateAvatar';
 import { buildHistoryPlayersMap } from '../../platform/gameHistory';
+import { buildReturnToWaitingPlayersPatch } from '../../platform/plazaRewards';
 import type { RoomAdapter, RoomData } from '../../platform/types';
 import { generateId, sfx } from '../../platform/utils';
 import { computeOpponentArcSeats } from '../card-core/tableLayout';
@@ -480,7 +481,10 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
             <button
               type="button"
               onClick={() =>
-                void adapter.updateMeta(roomCode, { status: 'waiting' })
+                void adapter.patchRoom(roomCode, {
+                  'meta/status': 'waiting',
+                  ...buildReturnToWaitingPlayersPatch(room, adapter.getServerNow()),
+                })
               }
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-stone-900 px-5 py-2.5 text-sm font-black text-white hover:bg-stone-800"
             >

@@ -365,7 +365,7 @@ export class LocalRoomAdapter implements RoomAdapter {
       hat: null,
       score: 0,
       online: true,
-      ready: true,
+      ready: false,
       joinedAt: now,
       pos: { x: spawn.x, y: spawn.y, c: null, pr: null, em: null, t: now },
       correctCount: 0,
@@ -450,6 +450,7 @@ export class LocalRoomAdapter implements RoomAdapter {
           color: assignedColor,
           hat: existing.hat ?? null,
           online: true,
+          ...(room.meta.status === 'waiting' ? { ready: false } : {}),
         }
       : {
           id: user.id,

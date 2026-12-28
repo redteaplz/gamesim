@@ -895,18 +895,35 @@ export class LobbyCatEntity {
             .stroke({ color: 0x64748b, width: 1.2 * s, cap: 'round' });
         }
       } else {
-        // Warm amber cat food bowl
-        g.ellipse(bx, by + 0.4 * s, 9.2 * s, 4.2 * s)
-          .fill(0xf59e0b)
-          .stroke({ color: 0x78350f, width: 1.3 * s });
-        g.ellipse(bx, by - 2.0 * s, 8.2 * s, 3.0 * s)
-          .fill(0xfef3c7)
-          .stroke({ color: 0x92400e, width: 1.0 * s });
-        // Kibble mound shrinking as cat chomps
-        g.ellipse(bx, by - 2.6 * s, 6.2 * s * remain, 2.6 * s * remain).fill(0x92400e);
-        if (progress < 0.7) {
-          g.circle(bx - 2.2 * s * remain, by - 3.4 * s * remain, 1.3 * s).fill(0xb45309);
-          g.circle(bx + 1.8 * s * remain, by - 3.2 * s * remain, 1.2 * s).fill(0x78350f);
+        // Opened metallic cat food tin can (貓罐頭) with tilted pull-tab lid & savory salmon pâté
+        // Tilted lid behind rim
+        g.ellipse(bx - 5.5 * s, by - 5.8 * s, 6.2 * s, 2.6 * s)
+          .fill(0xe2e8f0)
+          .stroke({ color: 0x475569, width: 1.1 * s });
+        g.circle(bx - 9.2 * s, by - 6.8 * s, 1.3 * s)
+          .fill(0xf8fafc)
+          .stroke({ color: 0x475569, width: 0.9 * s });
+        // Can cylinder body (coral-orange wrap label)
+        g.roundRect(bx - 8.2 * s, by - 2.6 * s, 16.4 * s, 6.2 * s, 1.8 * s)
+          .fill(0xf97316)
+          .stroke({ color: 0x7c2d12, width: 1.2 * s });
+        g.ellipse(bx, by + 3.0 * s, 8.2 * s, 2.5 * s)
+          .fill(0xea580c)
+          .stroke({ color: 0x7c2d12, width: 1.2 * s });
+        // White label band & mini paw/fish dot accent
+        g.roundRect(bx - 7.4 * s, by - 0.5 * s, 14.8 * s, 2.7 * s, 0.8 * s).fill(0xfff7ed);
+        g.ellipse(bx - 1.2 * s, by + 0.9 * s, 2.3 * s, 1.0 * s).fill(0x0284c7);
+        g.poly([bx + 1.0 * s, by + 0.9 * s, bx + 2.6 * s, by + 0.1 * s, bx + 2.6 * s, by + 1.7 * s]).fill(0x0284c7);
+        // Metallic silver rim
+        g.ellipse(bx, by - 2.4 * s, 8.4 * s, 3.0 * s)
+          .fill(0xcbd5e1)
+          .stroke({ color: 0x475569, width: 1.1 * s });
+        // Inner dark cavity + shrinking salmon-brown pâté
+        g.ellipse(bx, by - 2.4 * s, 6.9 * s, 2.1 * s).fill(0x7c2d12);
+        if (progress < 0.88) {
+          g.ellipse(bx, by - 2.8 * s, 6.1 * s * remain, 2.0 * s * remain).fill(0xfb7185);
+          g.circle(bx - 1.8 * s * remain, by - 3.3 * s * remain, 1.15 * s).fill(0xfda4af);
+          g.circle(bx + 1.6 * s * remain, by - 3.1 * s * remain, 1.1 * s).fill(0xbe123c);
         }
       }
       // Flying happy crumbs
