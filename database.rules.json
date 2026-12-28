@@ -130,6 +130,11 @@
         ".read": true,
         ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'",
         ".validate": "newData.val() === 'default' || newData.val() === 'christmas' || newData.val() === 'newyear'"
+      },
+      "maintenance": {
+        ".read": true,
+        ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'",
+        ".validate": "newData.hasChildren(['enabled', 'message', 'updatedAt']) && newData.child('enabled').isBoolean() && newData.child('message').isString() && newData.child('message').val().length <= 500 && newData.child('updatedAt').isNumber()"
       }
     },
     "secretBanks": {
