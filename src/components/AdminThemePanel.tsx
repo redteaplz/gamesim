@@ -131,7 +131,7 @@ export const AdminThemePanel: React.FC<AdminThemePanelProps> = ({
           跨年祈福籤筒一覽（{NEWYEAR_FORTUNES.length} 種）
         </div>
         <p className="mt-1 text-[11px] font-medium text-stone-600">
-          啟用「跨年圍爐」主題後，大廳將移除中央大桌解放超大廣場（支援 30 人），並提供跨年倒數、放煙火、圍爐丟料、天燈許願牆與 2027 祈福抽籤：
+          啟用「跨年圍爐」主題後，大廳將移除中央大桌解放超大廣場（支援 30 人），並提供跨年倒數、放煙火、圍爐丟料、轉蛋商店與 2027 祈福抽籤：
         </p>
         <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {NEWYEAR_FORTUNES.map((fortune) => (

@@ -13,6 +13,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
+import { buildTop3PlazaPtsPatch } from '../../platform/plazaRewards';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import { getSuitColor, sfx } from '../../platform/utils';
 import { DrawCanvas } from './DrawCanvas';
@@ -186,7 +187,8 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
         }
         return true;
       })
-      .sort((a, b) => (a.at || 0) - (b.at || 0));
+      .sort((a, b) => (a.at || 0) - (b.at || 0))
+      .slice(-50);
   }, [room.feed, feedBucketKey, currentUserId]);
 
   useEffect(() => {
@@ -323,10 +325,14 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
           roundStartedAt: adapter.getServerTimestamp() as number,
           phaseDurationSec: 0,
         };
-        await adapter.setGameState(
-          room.meta.code,
-          finished as unknown as Record<string, unknown>
-        );
+        await adapter.patchRoom(room.meta.code, {
+          state: finished as unknown as Record<string, unknown>,
+          [`feed/${cur.roundIndex}`]: null,
+          ...buildTop3PlazaPtsPatch(playersRef.current),
+        });
+        if (adapter.clearDrawStrokes) {
+          await adapter.clearDrawStrokes(room.meta.code).catch(() => {});
+        }
         sfx.fanfare();
         return;
       }
@@ -355,10 +361,13 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
           [DRAW_HOST_KEY]: nextHostSecret as unknown as Record<string, unknown>,
         });
       }
-      await adapter.setGameState(room.meta.code, {
-        ...nextState,
-        roundStartedAt: adapter.getServerTimestamp() as number,
-      } as unknown as Record<string, unknown>);
+      await adapter.patchRoom(room.meta.code, {
+        state: {
+          ...nextState,
+          roundStartedAt: adapter.getServerTimestamp() as number,
+        },
+        [`feed/${cur.roundIndex}`]: null,
+      });
     } finally {
       advancingRef.current = false;
     }
@@ -682,7 +691,17 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
   const handleUndo = () => {
     if (!isDrawer || strokes.length === 0) return;
     sfx.click();
-    const kept = strokes.slice(0, -1);
+    const last = strokes[strokes.length - 1];
+    const targetGroup = last.groupId || last.id;
+    const idsToRemove = strokes
+      .filter((s) => (s.groupId || s.id) === targetGroup)
+      .map((s) => s.id);
+    if (adapter.removeDrawStrokes && idsToRemove.length > 0) {
+      void adapter.removeDrawStrokes(room.meta.code, idsToRemove);
+      return;
+    }
+    const idSet = new Set(idsToRemove);
+    const kept = strokes.filter((s) => !idSet.has(s.id));
     const map: Record<string, Record<string, unknown>> = {};
     kept.forEach((s) => {
       map[s.id] = s as unknown as Record<string, unknown>;

@@ -5,17 +5,19 @@ export type FollowerPetKind =
   | 'devil'
   | 'shiba'
   | 'kitty'
+  | 'fox'
+  | 'duck'
   | 'snowman'
   | 'ingot';
 
 /**
- * Animated floating companion pet that follows behind a player rig:
- * - 'luck': Cute 小福神 (little fortune spirit)
- * - 'devil': Cute 小惡魔 (little imp)
- * - 'shiba': Round Shiba Inu pup wagging its curled tail
- * - 'kitty': Calico kitten floating on a soft cloud
- * - 'snowman': Cute scarfed mini snowman hopping along
- * - 'ingot': Sparkling smiling golden ingot
+ * Animated companion pet that follows behind a player rig:
+ * - 'luck': Cute 小福神 (floating auspicious spirit)
+ * - 'devil': Cute 小惡魔 (floating little imp)
+ * - 'shiba': Round Shiba Inu pup walking on the ground
+ * - 'kitty': Calico kitten walking on the ground
+ * - 'fox': Cute little orange fox walking on the ground (replaces snowman)
+ * - 'duck': Cute yellow duckling waddling on the ground (replaces ingot)
  */
 export class FollowerPetEntity {
   public readonly container = new Container();
@@ -71,8 +73,9 @@ export class FollowerPetEntity {
 
     this.container.visible = true;
 
-    // Desired spot gently hovering behind and slightly above the player
-    const isGrounded = this.kind === 'shiba' || this.kind === 'snowman';
+    // Only fortune spirit & little devil float in the air; all animal pets walk grounded!
+    const isFloating = this.kind === 'luck' || this.kind === 'devil';
+    const isGrounded = !isFloating;
     const goalX = targetPlayerXPx - faceSign * 30 * baseScale;
     const goalY = targetPlayerYPx + (isGrounded ? 4 : -10) * baseScale;
 
@@ -87,13 +90,15 @@ export class FollowerPetEntity {
     }
 
     const bob =
-      this.kind === 'snowman'
-        ? -Math.abs(Math.sin(t * 4.8)) * 5.5
-        : this.kind === 'shiba'
-          ? -Math.abs(Math.sin(t * 6.2)) * 2.8
-          : this.kind === 'luck' || this.kind === 'kitty' || this.kind === 'ingot'
-            ? Math.sin(t * 3.6) * 4.2
-            : Math.sin(t * 5.2) * 3.6;
+      this.kind === 'duck'
+        ? -Math.abs(Math.sin(t * 7.2)) * 2.2
+        : this.kind === 'fox' || this.kind === 'snowman'
+          ? -Math.abs(Math.sin(t * 6.4)) * 3.0
+          : this.kind === 'shiba' || this.kind === 'kitty'
+            ? -Math.abs(Math.sin(t * 6.0)) * 2.4
+            : this.kind === 'luck'
+              ? Math.sin(t * 3.6) * 4.2
+              : Math.sin(t * 5.2) * 3.6;
 
     // Spring pop-in / shrink-out curve
     const popScale =
@@ -106,11 +111,13 @@ export class FollowerPetEntity {
     this.container.zIndex = Math.round(targetPlayerYPx * 0.1) - 1;
     this.container.alpha = Math.min(1, this.scaleProgress * 1.3);
 
-    // Subtle facing toward player
+    // Subtle waddle/facing tilt
     const tilt =
       this.kind === 'devil'
         ? Math.sin(t * 4.1) * 0.12
-        : Math.sin(t * 2.6) * 0.08;
+        : this.kind === 'duck' || this.kind === 'ingot'
+          ? Math.sin(t * 7.2) * 0.11
+          : Math.sin(t * 2.8) * 0.06;
     this.bodyG.scale.set(faceSign * s, s);
     this.bodyG.rotation = tilt * faceSign;
     this.fxG.scale.set(s, s);
@@ -136,11 +143,13 @@ export class FollowerPetEntity {
       case 'kitty':
         this.drawCalicoKitty(t);
         break;
+      case 'fox':
       case 'snowman':
-        this.drawMiniSnowman(t);
+        this.drawMiniFox(t);
         break;
+      case 'duck':
       case 'ingot':
-        this.drawFortuneIngot(t);
+        this.drawYellowDuck(t);
         break;
     }
     this.lastRenderKind = this.kind;
@@ -372,119 +381,144 @@ export class FollowerPetEntity {
     g.clear();
     fx.clear();
 
-    // Soft pastel cloud cushion
-    const p = Math.sin(t * 3.8) * 0.6;
-    g.circle(-7, 2 + p, 4.5).fill(0xfff1f2).stroke({ color: 0xfda4af, width: 1 });
-    g.circle(0, 3 - p * 0.4, 5.4).fill(0xffffff).stroke({ color: 0xfda4af, width: 1 });
-    g.circle(7, 2 + p, 4.5).fill(0xfff1f2).stroke({ color: 0xfda4af, width: 1 });
+    // Cute curled calico tail behind hip wagging smoothly
+    const tailSway = Math.sin(t * 7.2) * 3.5;
+    g.moveTo(-7, -3.5)
+      .quadraticCurveTo(-13.5, -5.5, -12.5 + tailSway * 0.5, -13.5)
+      .stroke({ color: 0x57534e, width: 4.8, cap: 'round' });
+    g.moveTo(-7, -3.5)
+      .quadraticCurveTo(-13.5, -5.5, -12.5 + tailSway * 0.5, -13.5)
+      .stroke({ color: 0xf97316, width: 2.8, cap: 'round' });
 
-    // Floating tiny hearts
-    const hy = -28 - ((t * 10) % 10);
-    fx.circle(10, hy, 1.6).fill({ color: 0xfb7185, alpha: 0.7 });
-
-    // Round white kitten body with calico orange & dark spots
-    g.ellipse(0, -6.5, 8.8, 7.6)
+    // Grounded walking calico body (no floating cloud!)
+    g.ellipse(0, -3.8, 9.0, 6.2)
       .fill(0xfffbeb)
       .stroke({ color: 0x57534e, width: 1.4 });
-    g.ellipse(-4.5, -8, 3.6, 3.2).fill(0xf97316);
-    g.ellipse(5, -5.5, 3.2, 2.6).fill(0x44403c);
+    g.ellipse(-4.2, -5.4, 3.6, 2.8).fill(0xf97316);
+    g.ellipse(4.6, -3.0, 3.2, 2.4).fill(0x44403c);
 
-    // Waving lucky paw
-    const wave = Math.sin(t * 5.4) * 2.2;
-    g.circle(7.8, -9 + wave, 2.7).fill(0xffffff).stroke({ color: 0x57534e, width: 1.1 });
+    // Stepping little paws on the ground
+    const stride = Math.sin(t * 8.2) * 1.8;
+    g.roundRect(-5.8 + stride, -0.4, 3.6, 4.2, 1.8).fill(0xffffff).stroke({ color: 0x57534e, width: 1.1 });
+    g.roundRect(2.8 - stride, -0.4, 3.6, 4.2, 1.8).fill(0xffffff).stroke({ color: 0x57534e, width: 1.1 });
 
     // Kitten ears & head
-    g.poly([-7.5, -18, -7, -26.5, -1, -21]).fill(0xf97316).stroke({ color: 0x57534e, width: 1.3, join: 'round' });
-    g.poly([1, -21, 7.2, -26.5, 7.8, -18]).fill(0x44403c).stroke({ color: 0x57534e, width: 1.3, join: 'round' });
-    g.ellipse(0, -16.5, 9.2, 7.8)
+    g.poly([-7.0, -15.5, -6.5, -23.5, -0.8, -18.2]).fill(0xf97316).stroke({ color: 0x57534e, width: 1.2, join: 'round' });
+    g.poly([1.2, -18.2, 7.0, -23.5, 7.5, -15.5]).fill(0x44403c).stroke({ color: 0x57534e, width: 1.2, join: 'round' });
+    g.ellipse(0.5, -13.8, 8.6, 7.2)
       .fill(0xffffff)
       .stroke({ color: 0x57534e, width: 1.4 });
-    g.ellipse(-4.5, -20.2, 4.2, 2.8).fill(0xf97316);
-    g.ellipse(4.8, -20, 3.8, 2.5).fill(0x44403c);
+    g.ellipse(-4.0, -17.4, 3.9, 2.5).fill(0xf97316);
+    g.ellipse(4.8, -17.2, 3.6, 2.3).fill(0x44403c);
 
-    // Cute ^ ^ eyes, cheeks & tiny bell
-    g.moveTo(-4.8, -16.2).quadraticCurveTo(-3.2, -18.2, -1.6, -16.2).stroke({ color: 0x292524, width: 1.4, cap: 'round' });
-    g.moveTo(1.6, -16.2).quadraticCurveTo(3.2, -18.2, 4.8, -16.2).stroke({ color: 0x292524, width: 1.4, cap: 'round' });
-    g.ellipse(-5.2, -14.2, 2, 1.1).fill({ color: 0xfda4af, alpha: 0.75 });
-    g.ellipse(5.2, -14.2, 2, 1.1).fill({ color: 0xfda4af, alpha: 0.75 });
-    g.circle(0, -14.8, 1.1).fill(0xfb7185);
-    g.circle(0, -10.5, 2.1).fill(0xfacc15).stroke({ color: 0xb45309, width: 0.9 });
+    // Cute ^ ^ eyes, cheeks & tiny gold bell
+    g.moveTo(-4.2, -13.5).quadraticCurveTo(-2.6, -15.5, -1.0, -13.5).stroke({ color: 0x292524, width: 1.4, cap: 'round' });
+    g.moveTo(2.0, -13.5).quadraticCurveTo(3.6, -15.5, 5.2, -13.5).stroke({ color: 0x292524, width: 1.4, cap: 'round' });
+    g.ellipse(-4.6, -11.5, 1.9, 1.0).fill({ color: 0xfda4af, alpha: 0.75 });
+    g.ellipse(5.6, -11.5, 1.9, 1.0).fill({ color: 0xfda4af, alpha: 0.75 });
+    g.circle(0.6, -12.0, 1.1).fill(0xfb7185);
+    g.roundRect(-4.2, -7.8, 9.6, 2.2, 1.1).fill(0xef4444);
+    g.circle(2.8, -5.8, 1.8).fill(0xfacc15).stroke({ color: 0xb45309, width: 0.8 });
   }
 
-  private drawMiniSnowman(t: number): void {
+  private drawMiniFox(t: number): void {
     const g = this.bodyG;
     const fx = this.fxG;
     g.clear();
     fx.clear();
 
-    // Twinkling snowflakes around mini snowman
-    for (let i = 0; i < 2; i++) {
-      const ang = t * 2 + i * Math.PI;
-      fx.circle(Math.cos(ang) * 15, -14 + Math.sin(ang) * 6, 1.8)
-        .fill({ color: 0xe0f2fe, alpha: 0.9 });
-    }
+    // Big fluffy white-tipped fox tail sweeping smoothly
+    const sway = Math.sin(t * 7.8) * 3.0;
+    g.moveTo(-7, -3.5)
+      .quadraticCurveTo(-16.5, -7.5 + sway * 0.4, -15.5 + sway * 0.5, -14.5)
+      .stroke({ color: 0x7c2d12, width: 8.6, cap: 'round' });
+    g.moveTo(-7, -3.5)
+      .quadraticCurveTo(-16.5, -7.5 + sway * 0.4, -15.5 + sway * 0.5, -14.5)
+      .stroke({ color: 0xf97316, width: 6.2, cap: 'round' });
+    g.circle(-15.5 + sway * 0.5, -14.5, 3.3).fill(0xfffbeb);
 
-    // Bottom snowball
-    g.circle(0, -6.5, 8.8)
-      .fill(0xffffff)
-      .stroke({ color: 0x64748b, width: 1.3 });
-    // Coal buttons
-    g.circle(1.2, -7.8, 1.1).fill(0x1e293b);
-    g.circle(1.2, -4.4, 1.1).fill(0x1e293b);
+    // Sleek warm-orange body & cream chest
+    g.ellipse(0, -3.8, 9.4, 6.0)
+      .fill(0xf97316)
+      .stroke({ color: 0x7c2d12, width: 1.4 });
+    g.ellipse(2.8, -2.0, 5.2, 3.4).fill(0xfffbeb);
 
-    // Cozy red scarf fluttering
-    const scarfWave = Math.sin(t * 6) * 2;
-    g.roundRect(-7.5, -14.8, 15, 3.2, 1.6).fill(0xe11d48);
-    g.roundRect(-9.5, -13.2, 4.2, 8.5 + scarfWave * 0.4, 1.5).fill(0xf43f5e);
+    // Cute dark-brown fox socks stepping on the ground
+    const stride = Math.sin(t * 9.0) * 2.0;
+    g.roundRect(-5.8 + stride, -0.5, 3.4, 4.4, 1.6).fill(0x451a03).stroke({ color: 0x271005, width: 0.9 });
+    g.roundRect(3.0 - stride, -0.5, 3.4, 4.4, 1.6).fill(0x451a03).stroke({ color: 0x271005, width: 0.9 });
 
-    // Snowman head
-    g.circle(0, -19.5, 7.2)
-      .fill(0xffffff)
-      .stroke({ color: 0x64748b, width: 1.3 });
+    // Large pointed fox ears with dark tips & cream insides
+    g.poly([-6.2, -15.0, -8.8, -25.8, -0.4, -19.2]).fill(0xf97316).stroke({ color: 0x7c2d12, width: 1.3, join: 'round' });
+    g.poly([-7.8, -22.5, -8.8, -25.8, -5.8, -22.8]).fill(0x451a03);
+    g.poly([1.8, -19.2, 9.6, -25.8, 7.6, -15.0]).fill(0xf97316).stroke({ color: 0x7c2d12, width: 1.3, join: 'round' });
+    g.poly([6.8, -22.6, 9.6, -25.8, 8.8, -21.8]).fill(0x451a03);
 
-    // Cute tiny blue bucket hat
-    g.roundRect(-5.8, -28.5, 11.6, 5.2, 1.6).fill(0x0284c7).stroke({ color: 0x0c4a6e, width: 1.1 });
-    g.roundRect(-7.4, -24.5, 14.8, 2.1, 1).fill(0x0369a1);
+    // Fox head with fluffy cream cheek tufts
+    g.ellipse(1.2, -13.5, 8.8, 7.2)
+      .fill(0xf97316)
+      .stroke({ color: 0x7c2d12, width: 1.4 });
+    g.poly([-7.2, -12.2, 1.2, -7.2, 9.8, -12.2, 5.2, -13.8, -2.8, -13.8]).fill(0xfffbeb);
 
-    // Eyes, carrot nose & rosy cheeks
-    g.circle(-2.4, -19.8, 1.2).fill(0x0f172a);
-    g.circle(3, -19.8, 1.2).fill(0x0f172a);
-    g.poly([0.5, -18.5, 7.2, -17.4, 0.5, -16.6]).fill(0xf97316);
-    g.ellipse(-4.2, -17.2, 1.6, 0.9).fill({ color: 0xfda4af, alpha: 0.7 });
+    // Expressive dark eyes, cute nose & rosy blush
+    g.circle(-1.8, -14.2, 1.5).fill(0x1c1917);
+    g.circle(4.6, -14.2, 1.5).fill(0x1c1917);
+    g.circle(-2.2, -14.7, 0.55).fill(0xffffff);
+    g.circle(4.2, -14.7, 0.55).fill(0xffffff);
+    g.ellipse(2.0, -11.4, 1.5, 1.0).fill(0x1c1917);
+    g.ellipse(-4.2, -11.8, 1.7, 0.9).fill({ color: 0xfb7185, alpha: 0.65 });
+    g.ellipse(7.0, -11.8, 1.7, 0.9).fill({ color: 0xfb7185, alpha: 0.65 });
   }
 
-  private drawFortuneIngot(t: number): void {
+  private drawYellowDuck(t: number): void {
     const g = this.bodyG;
     const fx = this.fxG;
     g.clear();
     fx.clear();
 
-    // Sparkling aura
-    for (let i = 0; i < 4; i++) {
-      const ang = t * 2.5 + i * (Math.PI / 2);
-      const sx = Math.cos(ang) * 16;
-      const sy = -11 + Math.sin(ang * 1.2) * 8;
-      const sr = 2.0 + Math.sin(t * 7 + i) * 1.0;
-      fx.poly([sx, sy - sr, sx + sr * 0.3, sy - sr * 0.3, sx + sr, sy, sx + sr * 0.3, sy + sr * 0.3, sx, sy + sr, sx - sr * 0.3, sy + sr * 0.3, sx - sr, sy, sx - sr * 0.3, sy - sr * 0.3])
-        .fill({ color: 0xfef08a, alpha: 0.95 });
-    }
+    // Little orange webbed feet waddling on the ground
+    const step = Math.sin(t * 9.5) * 2.1;
+    g.ellipse(-3.5 + step, 2.2, 3.6, 1.8).fill(0xf97316).stroke({ color: 0x9a3412, width: 1 });
+    g.ellipse(3.5 - step, 2.2, 3.6, 1.8).fill(0xf97316).stroke({ color: 0x9a3412, width: 1 });
 
-    // Golden boat-shaped sycee ingot
-    g.poly([-12.5, -11, -14.5, -16, -6, -13.5, 0, -14.5, 6, -13.5, 14.5, -16, 12.5, -11, 9.5, -3.5, -9.5, -3.5])
-      .fill(0xfacc15)
-      .stroke({ color: 0x92400e, width: 1.6, join: 'round' });
-    // Rounded golden hump dome
-    g.ellipse(0, -14.2, 7.6, 5.2)
+    // Fluffy upturned yellow tail tuft
+    g.poly([-8.5, -5.5, -13.8, -10.5, -7.8, -10.5])
       .fill(0xfde047)
-      .stroke({ color: 0xb45309, width: 1.4 });
-    // Shine highlight
-    g.ellipse(-2.8, -16, 2.8, 1.4).fill({ color: 0xffffff, alpha: 0.65 });
-    // Cute smiling face on the ingot
-    g.moveTo(-4.8, -8.8).quadraticCurveTo(-3.2, -10.6, -1.6, -8.8).stroke({ color: 0x78350f, width: 1.4, cap: 'round' });
-    g.moveTo(1.6, -8.8).quadraticCurveTo(3.2, -10.6, 4.8, -8.8).stroke({ color: 0x78350f, width: 1.4, cap: 'round' });
-    g.moveTo(-2, -6.4).quadraticCurveTo(0, -4.6, 2, -6.4).stroke({ color: 0x78350f, width: 1.2, cap: 'round' });
-    g.ellipse(-6.2, -7.2, 1.8, 1.0).fill({ color: 0xf97316, alpha: 0.55 });
-    g.ellipse(6.2, -7.2, 1.8, 1.0).fill({ color: 0xf97316, alpha: 0.55 });
+      .stroke({ color: 0xa16207, width: 1.2, join: 'round' });
+
+    // Plump round yellow duckling body
+    g.ellipse(0, -4.5, 9.6, 7.6)
+      .fill(0xfacc15)
+      .stroke({ color: 0xa16207, width: 1.4 });
+    g.ellipse(2.2, -2.5, 5.2, 4.0).fill(0xfef08a);
+
+    // Flapping cute little side wing
+    const wingFlap = Math.sin(t * 10.5) * 0.25;
+    g.ellipse(-1.2, -4.8 + wingFlap * 4, 4.8, 3.2)
+      .fill(0xfde047)
+      .stroke({ color: 0xa16207, width: 1.2 });
+
+    // Round duckling head + cute tiny crest feather
+    g.ellipse(2.0, -14.2, 7.8, 6.8)
+      .fill(0xfacc15)
+      .stroke({ color: 0xa16207, width: 1.4 });
+    g.moveTo(0.8, -20.5)
+      .quadraticCurveTo(-1.2, -25.2, 2.4, -22.2)
+      .stroke({ color: 0xfacc15, width: 2.6, cap: 'round' });
+    g.moveTo(0.8, -20.5)
+      .quadraticCurveTo(-1.2, -25.2, 2.4, -22.2)
+      .stroke({ color: 0xa16207, width: 0.9, cap: 'round' });
+
+    // Cute orange beak bill
+    g.ellipse(9.8, -12.6, 4.2, 2.2)
+      .fill(0xf97316)
+      .stroke({ color: 0x9a3412, width: 1.2 });
+    g.moveTo(6.8, -12.5).lineTo(13.2, -12.4).stroke({ color: 0x9a3412, width: 0.9, cap: 'round' });
+
+    // Sparkly eyes & rosy cheek
+    g.circle(4.2, -15.4, 1.5).fill(0x1c1917);
+    g.circle(3.8, -15.9, 0.55).fill(0xffffff);
+    g.ellipse(0.6, -13.2, 1.8, 1.0).fill({ color: 0xfb7185, alpha: 0.7 });
   }
 
   public getLastKind(): FollowerPetKind | null {

@@ -33,6 +33,10 @@ import {
   buildHistoryId,
   buildHistoryPlayersMap,
 } from '../../platform/gameHistory';
+import {
+  buildGameFeedClearPatch,
+  buildTop3PlazaPtsPatch,
+} from '../../platform/plazaRewards';
 import { randomFloorSpot } from '../../platform/roomGeometry';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import {
@@ -1006,6 +1010,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           [`feed/${prevFeed}`]: null,
           'meta/status': 'finished',
           state: podiumState,
+          ...buildTop3PlazaPtsPatch(players),
         });
         if (room.meta.historyId && adapter.updateHistory) {
           const endedAt = adapter.getServerNow();
@@ -1063,6 +1068,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         [`feed/${prevFeed}`]: null,
         'meta/status': 'finished',
         state: podiumState,
+        ...buildTop3PlazaPtsPatch(players),
       });
       if (room.meta.historyId && adapter.updateHistory) {
         const endedAt = adapter.getServerNow();
@@ -1202,7 +1208,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
         'meta/status': 'playing',
         'meta/historyId': nextHistoryId,
         actions: null,
-        feed: null,
+        ...buildGameFeedClearPatch(room.feed),
         state: startState,
       };
       for (const p of players) {
@@ -1245,7 +1251,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       'meta/historyId': nextHistoryId,
       'meta/settings/trackIds': shuffledIds,
       actions: null,
-      feed: null,
+      ...buildGameFeedClearPatch(room.feed),
       state: startState,
     };
     for (const p of players) {
@@ -1264,7 +1270,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     const nowTs = adapter.getServerNow();
     const updates: Record<string, unknown> = {
       actions: null,
-      feed: null,
+      ...buildGameFeedClearPatch(room.feed),
       state: null,
       'meta/status': 'waiting',
       'meta/historyId': null,

@@ -127,7 +127,7 @@ export class LobbyCatEntity {
     this.mode = 'happy';
     this.happyTimer = 2.2;
     this.hopElapsed = 0;
-    this.showBubble(reaction, 2.2);
+    this.clearBubble();
     return { xPct: this.xPct, yPct: this.yPct, reaction };
   }
 
@@ -139,8 +139,14 @@ export class LobbyCatEntity {
     this.wandTimer = 4.2;
     this.happyTimer = 0;
     this.hopElapsed = 0;
-    this.showBubble(reaction, 3.0);
+    this.clearBubble();
     return { xPct: this.xPct, yPct: this.yPct, reaction };
+  }
+
+  private clearBubble(): void {
+    this.bubbleTimer = 0;
+    this.bubbleBg.visible = false;
+    this.bubbleText.visible = false;
   }
 
   public setFatLevel(level: 0 | 1 | 2 | 3): void {
@@ -322,7 +328,6 @@ export class LobbyCatEntity {
     const wandLeapY = isWand ? -Math.max(0, Math.sin(timeSec * 6.5)) * 12 * s : 0;
     const tailFreq = isHappy || isWand ? 12 : isYarn ? 9.5 : isSleep ? 1.5 : 3.2;
     const tailAmp = isHappy || isWand ? 8.5 : isYarn ? 7.2 : isSleep ? 2.5 : 5.2;
-    const tailWag = Math.sin(timeSec * tailFreq) * tailAmp * s;
 
     // Ground soft contact shadow (scales wider as cat gets chonkier!)
     g.ellipse(0, 3 * s, ((isSleep ? 18 : 16) + fat * 3.2) * s, (5.5 + fat * 0.7) * s)
@@ -343,10 +348,33 @@ export class LobbyCatEntity {
     if (isSleep) {
       // Curled sleeping cat loaf (gets hilariously round at fat 1..3!)
       const sleepY = baseY - (4 + fat * 1.1) * s + breath * 0.6;
-      // Curled tail hugging body
-      g.moveTo(-10 * s * fatBodyW, sleepY + 3 * s)
-        .bezierCurveTo(-18 * s * fatBodyW, sleepY + 6 * s, -8 * s, sleepY + 11 * s, 10 * s, sleepY + 6 * s)
-        .stroke({ color: FUR_MAIN, width: 5.5 * s, cap: 'round' });
+      // Smoothly curled tail hugging rump (stays neatly above ground shadow!)
+      const sleepTailSway = Math.sin(timeSec * 1.6) * 1.1 * s;
+      const stRootX = -9.5 * s * fatBodyW;
+      const stRootY = sleepY + 1.5 * s;
+      const stTipX = 6.5 * s;
+      const stTipY = sleepY + 5.2 * s * fatBodyH + sleepTailSway * 0.3;
+      g.moveTo(stRootX, stRootY)
+        .bezierCurveTo(
+          stRootX - 9.5 * s,
+          sleepY + 3.2 * s,
+          -12 * s * fatBodyW,
+          sleepY + 7.2 * s * fatBodyH,
+          stTipX,
+          stTipY
+        )
+        .stroke({ color: FUR_OUTLINE, width: 6.8 * s, cap: 'round' });
+      g.moveTo(stRootX, stRootY)
+        .bezierCurveTo(
+          stRootX - 9.5 * s,
+          sleepY + 3.2 * s,
+          -12 * s * fatBodyW,
+          sleepY + 7.2 * s * fatBodyH,
+          stTipX,
+          stTipY
+        )
+        .stroke({ color: FUR_MAIN, width: 4.4 * s, cap: 'round' });
+      g.circle(stTipX, stTipY, 2.2 * s).fill(FUR_LIGHT);
       // Loaf body
       g.ellipse(baseX, sleepY, 15 * s * fatBodyW, 9.5 * s * fatBodyH + breath * 0.35)
         .fill(FUR_MAIN)
@@ -382,35 +410,27 @@ export class LobbyCatEntity {
       return;
     }
 
-    // --- 1. Animated Curved Tail (behind body) ---
+    // --- 1. Animated Smooth Curved Tail (rooted squarely inside hip behind body) ---
     const sitLike = isSit || isGroom;
     const crouchLike = isStretch || isYarn;
-    const tailBaseX = (-11 - fat * 1.4) * s;
-    const tailBaseY = (sitLike ? -8 : crouchLike ? -11 : -9) * s + baseY;
-    const tailTipX = (sitLike ? -17 : -20) * s - fat * 1.2 * s + tailWag * 0.55;
-    const tailTipY = (isHappy || isWand ? -27 : isYarn ? -25 : isStretch ? -24 : -19) * s + baseY + Math.cos(timeSec * tailFreq) * 2 * s;
+    const tailBaseX = (sitLike ? -7.5 : -10.5) * s * fatBodyW;
+    const tailBaseY = (sitLike ? -5.5 : crouchLike ? -10 : -9.5) * s + baseY;
+    const sway = Math.sin(timeSec * tailFreq) * (tailAmp * 0.62) * s;
+    const tailLenY = (isHappy || isWand ? -19 : isYarn ? -17 : isStretch ? -16 : sitLike ? -13 : -12) * s;
+    const cp1X = tailBaseX - (sitLike ? 9.5 : 8.5) * s;
+    const cp1Y = tailBaseY + (sitLike ? 2.5 : -1.5) * s;
+    const cp2X = tailBaseX - (sitLike ? 11.5 : 10.5) * s + sway * 0.45;
+    const cp2Y = tailBaseY + tailLenY * 0.68;
+    const tailTipX = tailBaseX - (sitLike ? 9.0 : 12.0) * s + sway;
+    const tailTipY = tailBaseY + tailLenY + Math.cos(timeSec * tailFreq) * 1.4 * s;
     g.moveTo(tailBaseX, tailBaseY)
-      .bezierCurveTo(
-        tailBaseX - 8 * s,
-        tailBaseY - 2 * s,
-        tailTipX + 2 * s,
-        tailTipY + 8 * s,
-        tailTipX,
-        tailTipY
-      )
-      .stroke({ color: FUR_OUTLINE, width: 7.2 * s, cap: 'round' });
+      .bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, tailTipX, tailTipY)
+      .stroke({ color: FUR_OUTLINE, width: 6.8 * s, cap: 'round' });
     g.moveTo(tailBaseX, tailBaseY)
-      .bezierCurveTo(
-        tailBaseX - 8 * s,
-        tailBaseY - 2 * s,
-        tailTipX + 2 * s,
-        tailTipY + 8 * s,
-        tailTipX,
-        tailTipY
-      )
-      .stroke({ color: FUR_MAIN, width: 4.5 * s, cap: 'round' });
+      .bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, tailTipX, tailTipY)
+      .stroke({ color: FUR_MAIN, width: 4.3 * s, cap: 'round' });
     // Cute cream tail tip
-    g.circle(tailTipX, tailTipY, 2.3 * s).fill(FUR_LIGHT);
+    g.circle(tailTipX, tailTipY, 2.2 * s).fill(FUR_LIGHT);
 
     // --- 2. Back Paws ---
     const legStrideA = isWalk ? Math.sin(this.walkPhase) * 4.2 * s : 0;

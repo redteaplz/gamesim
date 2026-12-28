@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getGameMeta } from '../platform/gameRegistry';
+import { buildGameFeedClearPatch } from '../platform/plazaRewards';
 import type { ChairDef, RoomPropDef } from '../platform/roomGeometry';
 import type { AppThemeId } from '../platform/theme';
 import type {
@@ -34,7 +35,6 @@ export interface WaitingStageState {
   canNativeShare: boolean;
   isCurrentReady?: boolean;
   nyCountdownTargetAt?: number | null;
-  wishCount?: number;
 }
 
 export interface PlazaPlayerUpdateOptions {
@@ -60,7 +60,6 @@ export interface WaitingStageHandlers {
   onToggleReady?: () => void;
   onStartTrialCountdown?: () => void;
   onTriggerNewYearAction?: (action: 'firework' | 'cheers' | 'hotpot' | 'fortune') => void;
-  onOpenWishWall?: () => void;
   onGardenPlotAction?: (
     plotIndex: number,
     action: 'plant' | 'water' | 'harvest',
@@ -247,8 +246,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           prev.inviteCopied === next.inviteCopied &&
           prev.canNativeShare === next.canNativeShare &&
           prev.isCurrentReady === next.isCurrentReady &&
-          prev.nyCountdownTargetAt === next.nyCountdownTargetAt &&
-          prev.wishCount === next.wishCount
+          prev.nyCountdownTargetAt === next.nyCountdownTargetAt
         ) {
           return prev;
         }
@@ -506,7 +504,6 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
       onTriggerNewYearAction: (
         action: 'firework' | 'cheers' | 'hotpot' | 'fortune'
       ) => waitingHandlersRef.current?.onTriggerNewYearAction?.(action),
-      onOpenWishWall: () => waitingHandlersRef.current?.onOpenWishWall?.(),
       onGardenPlotAction: (
         plotIndex: number,
         action: 'plant' | 'water' | 'harvest',
@@ -612,8 +609,6 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           nyCountdownTargetAt={waitingState?.nyCountdownTargetAt ?? null}
           onStartTrialCountdown={stageCallbacks.onStartTrialCountdown}
           onTriggerNewYearAction={stageCallbacks.onTriggerNewYearAction}
-          onOpenWishWall={stageCallbacks.onOpenWishWall}
-          wishCount={waitingState?.wishCount ?? 0}
           gardenPlots={room.meta.gardenPlots ?? null}
           hotpotFeed={
             (room.feed?.hotpot as Record<string, Record<string, unknown>> | undefined) ??
@@ -684,7 +679,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
                       await adapter.patchRoom(room.meta.code, {
                         'meta/status': 'waiting',
                         state: null,
-                        feed: null,
+                        ...buildGameFeedClearPatch(room.feed),
                         actions: null,
                       });
                     }

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, Sparkles, X } from 'lucide-react';
 import { sfx } from '../platform/utils';
 import {
   GACHAPON_COST_PTS,
@@ -19,9 +19,12 @@ import {
 
 export type GachaponReward =
   | { kind: 'outfit'; outfit: NyRareOutfitDef; isNew: boolean }
-  | { kind: 'ingredient'; ingredient: HotpotIngredientDef; bonusPts?: number };
+  | { kind: 'ingredient'; ingredient: HotpotIngredientDef };
 
 type ModalTab = 'gacha' | 'trails' | 'pets';
+type GachaPhase = 'idle' | 'spinning' | 'dropping' | 'opening' | 'revealed';
+
+export const PET_FOOD_COST_PTS = 10;
 
 interface NewYearGachaponModalProps {
   open: boolean;
@@ -34,14 +37,25 @@ interface NewYearGachaponModalProps {
   ownedPets?: string[];
   equippedPet?: string | null;
   hasCarriedIngredient: boolean;
+  carriedItemName?: string | null;
   collectedDreamIds?: string[];
   onPullResult: (reward: GachaponReward, costPts: number) => void;
+  onBuyPetFood?: (foodId: 'cat_food' | 'dog_food', costPts: number) => void;
   onEquipOutfit: (outfitId: string | null) => void;
   onBuyOrEquipTrail?: (trailId: NyTrailId, costPts: number, isBuy: boolean) => void;
   onUnequipTrail?: () => void;
   onBuyOrEquipPet?: (petId: NyShopPetId, costPts: number, isBuy: boolean) => void;
   onUnequipPet?: () => void;
 }
+
+const CAPSULE_COLORS = [
+  { top: '#ef4444', bot: '#fffbeb', ring: '#991b1b' },
+  { top: '#3b82f6', bot: '#f0f9ff', ring: '#1d4ed8' },
+  { top: '#f59e0b', bot: '#fefce8', ring: '#b45309' },
+  { top: '#ec4899', bot: '#fff1f2', ring: '#be185d' },
+  { top: '#10b981', bot: '#ecfdf5', ring: '#047857' },
+  { top: '#8b5cf6', bot: '#f5f3ff', ring: '#6d28d9' },
+];
 
 export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
   open,
@@ -54,8 +68,10 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
   ownedPets = [],
   equippedPet = null,
   hasCarriedIngredient,
+  carriedItemName = null,
   collectedDreamIds = [],
   onPullResult,
+  onBuyPetFood,
   onEquipOutfit,
   onBuyOrEquipTrail,
   onUnequipTrail,
@@ -63,73 +79,97 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
   onUnequipPet,
 }) => {
   const [tab, setTab] = useState<ModalTab>('gacha');
-  const [rolling, setRolling] = useState(false);
-  const [pulledThisOpen, setPulledThisOpen] = useState(false);
+  const [phase, setPhase] = useState<GachaPhase>('idle');
+  const [capsulePalette, setCapsulePalette] = useState(CAPSULE_COLORS[0]);
   const [lastReward, setLastReward] = useState<GachaponReward | null>(null);
-  const rollTimerRef = useRef<number | null>(null);
+  const timersRef = useRef<number[]>([]);
 
-  const clearRollTimer = () => {
-    if (rollTimerRef.current !== null) {
-      window.clearTimeout(rollTimerRef.current);
-      rollTimerRef.current = null;
+  const clearTimers = () => {
+    for (const id of timersRef.current) {
+      window.clearTimeout(id);
     }
+    timersRef.current = [];
   };
 
   useEffect(() => {
     if (!open) {
-      clearRollTimer();
-      setRolling(false);
-      setPulledThisOpen(false);
+      clearTimers();
+      setPhase('idle');
     }
-    return clearRollTimer;
+    return clearTimers;
   }, [open]);
 
+  const busy = phase === 'spinning' || phase === 'dropping' || phase === 'opening';
   const canAfford = points >= GACHAPON_COST_PTS;
-  const pullBlocked = rolling || !canAfford || hasCarriedIngredient || pulledThisOpen;
+  const canAffordFood = points >= PET_FOOD_COST_PTS;
 
   const handleClose = () => {
-    clearRollTimer();
-    setRolling(false);
-    setPulledThisOpen(false);
+    clearTimers();
+    setPhase('idle');
     onClose();
   };
 
   const handlePull = () => {
-    if (pullBlocked) return;
-    clearRollTimer();
+    if (busy || !canAfford) return;
+    clearTimers();
     sfx.click();
-    setRolling(true);
+    const chosenPalette =
+      CAPSULE_COLORS[Math.floor(Math.random() * CAPSULE_COLORS.length)];
+    setCapsulePalette(chosenPalette);
     setLastReward(null);
+    setPhase('spinning');
 
-    rollTimerRef.current = window.setTimeout(() => {
-      rollTimerRef.current = null;
-      const ownedSet = new Set(ownedOutfits);
-      const unownedOutfits = NY_RARE_OUTFITS.filter((o) => !ownedSet.has(o.id));
+    // Stage 1: crank turns & capsules tumble inside dome (0 -> 650ms)
+    timersRef.current.push(
+      window.setTimeout(() => {
+        setPhase('dropping');
+        sfx.dropIn();
+      }, 650)
+    );
 
-      let reward: GachaponReward;
-      const roll = Math.random();
-      if (roll < 0.2 && unownedOutfits.length > 0) {
-        const picked =
-          unownedOutfits[Math.floor(Math.random() * unownedOutfits.length)];
-        reward = { kind: 'outfit', outfit: picked, isNew: true };
-      } else if (roll < 0.35) {
-        const picked = pickGachaIngredient(collectedDreamIds, 'dream');
-        reward = { kind: 'ingredient', ingredient: picked };
-      } else if (roll < 0.6) {
-        const picked = pickGachaIngredient(collectedDreamIds, 'mine');
-        reward = { kind: 'ingredient', ingredient: picked };
-      } else {
-        const picked = pickGachaIngredient(collectedDreamIds, 'common');
-        reward = { kind: 'ingredient', ingredient: picked };
-      }
+    // Stage 2: capsule drops into chute & wobbles before cracking open (650 -> 1150ms)
+    timersRef.current.push(
+      window.setTimeout(() => {
+        setPhase('opening');
+        sfx.giftUnwrap();
+      }, 1150)
+    );
 
-      sfx.newyearFanfare();
-      setLastReward(reward);
-      setPulledThisOpen(true);
-      setRolling(false);
-      onPullResult(reward, GACHAPON_COST_PTS);
-    }, 820);
+    // Stage 3: capsule pops open and reveals reward (1500ms)
+    timersRef.current.push(
+      window.setTimeout(() => {
+        const ownedSet = new Set(ownedOutfits);
+        const unownedOutfits = NY_RARE_OUTFITS.filter((o) => !ownedSet.has(o.id));
+
+        let reward: GachaponReward;
+        const roll = Math.random();
+        if (roll < 0.2 && unownedOutfits.length > 0) {
+          const picked =
+            unownedOutfits[Math.floor(Math.random() * unownedOutfits.length)];
+          reward = { kind: 'outfit', outfit: picked, isNew: true };
+        } else if (roll < 0.35) {
+          const picked = pickGachaIngredient(collectedDreamIds, 'dream');
+          reward = { kind: 'ingredient', ingredient: picked };
+        } else if (roll < 0.6) {
+          const picked = pickGachaIngredient(collectedDreamIds, 'mine');
+          reward = { kind: 'ingredient', ingredient: picked };
+        } else {
+          const picked = pickGachaIngredient(collectedDreamIds, 'common');
+          reward = { kind: 'ingredient', ingredient: picked };
+        }
+
+        sfx.newyearFanfare();
+        setLastReward(reward);
+        setPhase('revealed');
+        onPullResult(reward, GACHAPON_COST_PTS);
+      }, 1500)
+    );
   };
+
+  const isPetFoodReward =
+    lastReward?.kind === 'ingredient' &&
+    (lastReward.ingredient.id === 'cat_food' ||
+      lastReward.ingredient.id === 'dog_food');
 
   return (
     <AnimatePresence>
@@ -147,7 +187,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 8 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[85vh] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-amber-300/70 bg-white shadow-2xl"
+            className="flex max-h-[88vh] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-amber-300/70 bg-white shadow-2xl"
           >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-amber-100 bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-5 py-3.5 text-white">
@@ -205,119 +245,267 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
             {/* Body */}
             <div className="flex-1 overflow-y-auto p-4">
               {tab === 'gacha' && (
-                <div className="flex flex-col items-center gap-4 text-center">
-                  <div className="relative flex h-36 w-full items-center justify-center rounded-2xl border-2 border-amber-200 bg-gradient-to-b from-amber-50 via-rose-50 to-amber-100/70 p-3">
-                    {rolling ? (
-                      <motion.div
-                        animate={{
-                          rotate: [0, -24, 24, -18, 18, 0],
-                          scale: [1, 1.15, 0.96, 1.12, 1],
-                        }}
-                        transition={{ duration: 0.75, repeat: Infinity }}
-                        className="text-6xl drop-shadow-md"
-                      >
-                        🔮
-                      </motion.div>
-                    ) : lastReward ? (
-                      <motion.div
-                        initial={{ scale: 0.6, opacity: 0, y: 8 }}
-                        animate={{ scale: 1, opacity: 1, y: 0 }}
-                        transition={{ type: 'spring', stiffness: 320, damping: 18 }}
-                        className="flex flex-col items-center gap-1.5"
-                      >
-                        <div
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow-xs ${
-                            lastReward.kind === 'outfit'
-                              ? 'bg-amber-400/90 text-stone-950'
-                              : 'bg-amber-100 text-amber-900'
-                          }`}
-                        >
-                          <Sparkles className="h-3 w-3" />
-                          {lastReward.kind === 'outfit'
-                            ? '獲得稀有衣服！'
-                            : lastReward.ingredient.id === 'cat_food'
-                              ? '獲得貓飼料！'
-                              : '獲得食材！'}
+                <div className="flex flex-col items-center gap-3 text-center">
+                  {/* Replacement Warning Banner */}
+                  {hasCarriedIngredient && (
+                    <div className="flex w-full items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-left text-[11px] font-bold leading-snug text-amber-950">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                      <span>
+                        一次只能拿一個東西！繼續抽獎或兌換飼料，新獲得的食材／飼料會<strong>取代</strong>目前身上的
+                        {carriedItemName ? `「${carriedItemName}」` : '物品'}。
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Redesigned Tactile Capsule Machine Animation Stage */}
+                  <div className="relative flex h-44 w-full items-center justify-center overflow-hidden rounded-2xl border-2 border-amber-200 bg-gradient-to-b from-amber-50 via-rose-50 to-amber-100/70 p-3">
+                    {phase === 'idle' || phase === 'spinning' ? (
+                      <div className="relative flex flex-col items-center">
+                        {/* Glass Dome with Tumbling Capsules */}
+                        <div className="relative flex h-20 w-24 items-end justify-center overflow-hidden rounded-t-full border-[3px] border-amber-500/80 bg-gradient-to-b from-sky-100/90 via-white/80 to-sky-50/70 shadow-inner">
+                          {/* Gloss reflection arc */}
+                          <div className="pointer-events-none absolute left-2 top-2 h-8 w-3 rotate-12 rounded-full bg-white/75" />
+                          <div className="relative h-full w-full">
+                            {CAPSULE_COLORS.map((c, idx) => {
+                              const baseLeft = [14, 38, 60, 24, 48, 34][idx];
+                              const baseBottom = [4, 2, 6, 18, 20, 32][idx];
+                              return (
+                                <motion.div
+                                  key={idx}
+                                  animate={
+                                    phase === 'spinning'
+                                      ? {
+                                          y: [0, -24, -4, -18, 0],
+                                          x: [0, idx % 2 === 0 ? 12 : -12, idx % 2 === 0 ? -8 : 8, 0],
+                                          rotate: [0, 180, 360],
+                                        }
+                                      : { y: 0, x: 0, rotate: idx * 24 }
+                                  }
+                                  transition={
+                                    phase === 'spinning'
+                                      ? {
+                                          duration: 0.45,
+                                          repeat: Infinity,
+                                          delay: idx * 0.04,
+                                          ease: 'easeInOut',
+                                        }
+                                      : { duration: 0.2 }
+                                  }
+                                  className="absolute h-6 w-6 overflow-hidden rounded-full border border-stone-800/40 shadow-xs"
+                                  style={{ left: `${baseLeft}%`, bottom: `${baseBottom}px` }}
+                                >
+                                  <div className="h-1/2 w-full" style={{ background: c.top }} />
+                                  <div className="h-1/2 w-full" style={{ background: c.bot }} />
+                                </motion.div>
+                              );
+                            })}
+                          </div>
                         </div>
-                        <div className="text-4xl leading-none drop-shadow">
-                          {lastReward.kind === 'outfit' ? (
-                            lastReward.outfit.emoji
-                          ) : (
-                            <IngredientIcon
-                              id={lastReward.ingredient.id}
-                              emoji={lastReward.ingredient.emoji}
-                              className="inline-block h-10 w-10"
-                            />
-                          )}
-                        </div>
-                        <div className="text-sm font-black text-stone-900">
-                          {lastReward.kind === 'outfit'
-                            ? lastReward.outfit.name
-                            : lastReward.ingredient.name}
-                        </div>
-                        <div className="text-[11px] font-bold text-stone-600">
-                          {lastReward.kind === 'outfit'
-                            ? `${lastReward.outfit.desc}（已收入角色衣櫥）`
-                            : lastReward.bonusPts
-                              ? `手上已有物品，已折抵 +${lastReward.bonusPts} 積分！`
-                              : lastReward.ingredient.id === 'cat_food'
-                                ? '已拿到手上！'
-                                : '已拿到手上！回中央下鍋試試看～'}
-                        </div>
-                        {lastReward.kind === 'outfit' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              sfx.powerup();
-                              onEquipOutfit(lastReward.outfit.id);
-                            }}
-                            className="mt-1 inline-flex cursor-pointer items-center gap-1 rounded-full bg-gradient-to-r from-rose-500 to-amber-500 px-3 py-1 text-[11px] font-black text-white shadow-sm transition hover:brightness-110 active:scale-95"
+
+                        {/* Crimson Machine Body & Spinning Crank */}
+                        <div className="relative flex h-16 w-26 items-center justify-between rounded-b-xl border-[3px] border-t-0 border-red-900 bg-gradient-to-b from-red-500 to-rose-700 px-2.5 shadow-md">
+                          {/* Dispenser Chute */}
+                          <div className="h-8 w-10 rounded-lg border-2 border-stone-900/70 bg-stone-900/85 shadow-inner" />
+                          {/* Spinning Crank Knob */}
+                          <motion.div
+                            animate={phase === 'spinning' ? { rotate: 720 } : { rotate: 0 }}
+                            transition={{ duration: 0.65, ease: 'easeInOut' }}
+                            className="relative flex h-9 w-9 items-center justify-center rounded-full border-2 border-amber-200 bg-amber-400 shadow"
                           >
-                            {equippedOutfit === lastReward.outfit.id ? (
-                              <>
-                                <Check className="h-3 w-3" /> 已穿上
-                              </>
-                            ) : (
-                              '立即換上'
-                            )}
-                          </button>
-                        )}
-                      </motion.div>
-                    ) : (
-                      <div className="flex flex-col items-center gap-1 text-stone-600">
-                        <div className="text-5xl">🎰</div>
-                        <p className="text-xs font-extrabold">
-                          投幣轉一轉，看看會掉出什麼神秘驚喜！
-                        </p>
-                        <p className="text-[10px] font-semibold text-stone-500">
-                          也可以切換上方分頁，直接用積分兌換腳印與小寵物～
+                            <div className="h-1.5 w-6 rounded-full bg-amber-900" />
+                          </motion.div>
+                        </div>
+                        <p className="mt-1.5 text-[10px] font-extrabold text-stone-600">
+                          {phase === 'spinning'
+                            ? '喀啦喀啦～轉動把手抽扭蛋中！'
+                            : '轉一轉抽稀有衣服、食材或飼料，也能連抽喔！'}
                         </p>
                       </div>
+                    ) : phase === 'dropping' || phase === 'opening' ? (
+                      <div className="relative flex flex-col items-center justify-center">
+                        {/* Burst rays during opening */}
+                        {phase === 'opening' && (
+                          <motion.div
+                            initial={{ scale: 0.4, opacity: 0 }}
+                            animate={{ scale: 1.7, opacity: [0, 1, 0.2] }}
+                            transition={{ duration: 0.36 }}
+                            className="pointer-events-none absolute h-24 w-24 rounded-full bg-radial from-yellow-300 via-amber-300/60 to-transparent"
+                          />
+                        )}
+                        <div className="relative h-20 w-20">
+                          {/* Top capsule shell half */}
+                          <motion.div
+                            initial={phase === 'dropping' ? { y: -56, scale: 0.65, rotate: -25 } : { y: 0, rotate: 0 }}
+                            animate={
+                              phase === 'dropping'
+                                ? { y: [ -56, 8, -4, 0 ], scale: 1, rotate: [ -25, 14, -10, 0 ] }
+                                : { y: -26, x: -12, rotate: -38, opacity: 0.2 }
+                            }
+                            transition={{ duration: 0.45, ease: 'easeOut' }}
+                            className="absolute inset-x-0 top-0 h-10 overflow-hidden rounded-t-full border-[3px] shadow-md"
+                            style={{
+                              background: capsulePalette.top,
+                              borderColor: capsulePalette.ring,
+                            }}
+                          >
+                            <div className="ml-3 mt-2 h-3 w-6 -rotate-12 rounded-full bg-white/45" />
+                          </motion.div>
+                          {/* Bottom capsule shell half */}
+                          <motion.div
+                            initial={phase === 'dropping' ? { y: -56, scale: 0.65, rotate: -25 } : { y: 0, rotate: 0 }}
+                            animate={
+                              phase === 'dropping'
+                                ? { y: [ -56, 8, -4, 0 ], scale: 1, rotate: [ -25, 14, -10, 0 ] }
+                                : { y: 20, x: 10, rotate: 28, opacity: 0.2 }
+                            }
+                            transition={{ duration: 0.45, ease: 'easeOut' }}
+                            className="absolute inset-x-0 bottom-0 h-10 rounded-b-full border-[3px] border-t-0 shadow-md"
+                            style={{
+                              background: capsulePalette.bot,
+                              borderColor: capsulePalette.ring,
+                            }}
+                          />
+                        </div>
+                        <p className="mt-2 text-xs font-black text-rose-700">
+                          {phase === 'dropping' ? '咚！掉出一顆大扭蛋！' : '喀擦！打開中...'}
+                        </p>
+                      </div>
+                    ) : (
+                      lastReward && (
+                        <motion.div
+                          initial={{ scale: 0.45, opacity: 0, y: 12 }}
+                          animate={{ scale: 1, opacity: 1, y: 0 }}
+                          transition={{ type: 'spring', stiffness: 360, damping: 18 }}
+                          className="flex flex-col items-center gap-1.5"
+                        >
+                          <div
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow-xs ${
+                              lastReward.kind === 'outfit'
+                                ? 'bg-amber-400/90 text-stone-950'
+                                : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            {lastReward.kind === 'outfit'
+                              ? '獲得稀有衣服！'
+                              : lastReward.ingredient.id === 'cat_food'
+                                ? '獲得貓飼料！'
+                                : lastReward.ingredient.id === 'dog_food'
+                                  ? '獲得狗飼料！'
+                                  : '獲得食材！'}
+                          </div>
+                          <div className="text-4xl leading-none drop-shadow">
+                            {lastReward.kind === 'outfit' ? (
+                              lastReward.outfit.emoji
+                            ) : (
+                              <IngredientIcon
+                                id={lastReward.ingredient.id}
+                                emoji={lastReward.ingredient.emoji}
+                                className="inline-block h-11 w-11"
+                              />
+                            )}
+                          </div>
+                          <div className="text-sm font-black text-stone-900">
+                            {lastReward.kind === 'outfit'
+                              ? lastReward.outfit.name
+                              : lastReward.ingredient.name}
+                          </div>
+                          <div className="text-[11px] font-bold text-stone-600">
+                            {lastReward.kind === 'outfit'
+                              ? `${lastReward.outfit.desc}（已收入衣櫥）`
+                              : isPetFoodReward
+                                ? lastReward.ingredient.id === 'cat_food'
+                                  ? '已拿到手上！快去餵橘貓吧～'
+                                  : '已拿到手上！快去餵邊牧吧～'
+                                : '已拿到手上！回中央下鍋試試看～'}
+                          </div>
+                          {lastReward.kind === 'outfit' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                sfx.powerup();
+                                onEquipOutfit(lastReward.outfit.id);
+                              }}
+                              className="mt-0.5 inline-flex cursor-pointer items-center gap-1 rounded-full bg-gradient-to-r from-rose-500 to-amber-500 px-3 py-1 text-[11px] font-black text-white shadow-sm transition hover:brightness-110 active:scale-95"
+                            >
+                              {equippedOutfit === lastReward.outfit.id ? (
+                                <>
+                                  <Check className="h-3 w-3" /> 已穿上
+                                </>
+                              ) : (
+                                '立即換上'
+                              )}
+                            </button>
+                          )}
+                        </motion.div>
+                      )
                     )}
                   </div>
 
+                  {/* Continuous Pull Button */}
                   <button
                     type="button"
-                    disabled={pullBlocked}
+                    disabled={busy || !canAfford}
                     onClick={handlePull}
-                    className={`w-full rounded-2xl py-3 text-sm font-black shadow-md transition active:scale-[0.98] ${
-                      rolling
+                    className={`w-full rounded-2xl py-2.5 text-sm font-black shadow-md transition active:scale-[0.98] ${
+                      busy
                         ? 'cursor-wait bg-amber-400 text-stone-950'
-                        : !pullBlocked
+                        : canAfford
                           ? 'cursor-pointer bg-gradient-to-r from-rose-500 via-red-500 to-amber-500 text-white hover:brightness-110'
                           : 'cursor-not-allowed bg-stone-200 text-stone-500'
                     }`}
                   >
-                    {rolling
-                      ? '轉蛋滾動中...'
-                      : pulledThisOpen
-                        ? '本次已抽完（請關閉後再來）'
-                        : hasCarriedIngredient
-                          ? '手上已有食材（請先下鍋或丟棄）'
-                          : canAfford
-                            ? `轉一次（消耗 ${GACHAPON_COST_PTS} 積分）`
-                            : `積分不足（需 ${GACHAPON_COST_PTS} 積分）`}
+                    {busy
+                      ? '扭蛋開獎中...'
+                      : canAfford
+                        ? lastReward
+                          ? `再轉一次（消耗 ${GACHAPON_COST_PTS} 積分）`
+                          : `轉一次（消耗 ${GACHAPON_COST_PTS} 積分）`
+                        : `積分不足（需 ${GACHAPON_COST_PTS} 積分）`}
                   </button>
+
+                  {/* Direct 10-Point Pet Feed Exchange */}
+                  <div className="w-full rounded-2xl border border-stone-200 bg-stone-50 p-2.5">
+                    <div className="mb-1.5 text-left text-[11px] font-black text-stone-700">
+                      🍽️ 直接兌換寵物飼料（各 {PET_FOOD_COST_PTS} 積分）
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={busy || !canAffordFood}
+                        onClick={() => {
+                          if (!canAffordFood || busy) return;
+                          sfx.powerup();
+                          onBuyPetFood?.('cat_food', PET_FOOD_COST_PTS);
+                        }}
+                        className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-[11px] font-black transition active:scale-95 ${
+                          canAffordFood && !busy
+                            ? 'cursor-pointer border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                            : 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400'
+                        }`}
+                      >
+                        <span>🥫</span>
+                        <span>貓飼料 {PET_FOOD_COST_PTS}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || !canAffordFood}
+                        onClick={() => {
+                          if (!canAffordFood || busy) return;
+                          sfx.powerup();
+                          onBuyPetFood?.('dog_food', PET_FOOD_COST_PTS);
+                        }}
+                        className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-[11px] font-black transition active:scale-95 ${
+                          canAffordFood && !busy
+                            ? 'cursor-pointer border-sky-300 bg-sky-50 text-sky-950 hover:bg-sky-100'
+                            : 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400'
+                        }`}
+                      >
+                        <span>🦴</span>
+                        <span>狗飼料 {PET_FOOD_COST_PTS}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
 

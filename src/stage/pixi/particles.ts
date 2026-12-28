@@ -312,38 +312,78 @@ export class ParticleSystem {
   public emitFireworkBurst(
     x: number,
     y: number,
-    palette: number[] = [0xfacc15, 0xf43f5e, 0xfb923c, 0x38bdf8, 0xf0abfc, 0xffffff]
+    palette: number[] = [0xfacc15, 0xf43f5e, 0xfb923c, 0x38bdf8, 0xf0abfc, 0xffffff],
+    opts?: { scale?: number; count?: number; doubleRing?: boolean }
   ): void {
-    // Expanding shock ring
+    const scale = opts?.scale ?? 1;
+    const count = opts?.count ?? 28;
+    const doubleRing = opts?.doubleRing ?? false;
+
+    // Expanding shock ring(s)
     this.emit({
       kind: 'ring',
       x,
       y,
-      size: 6,
-      endSize: 58,
-      maxLife: 0.52,
+      size: 6 * scale,
+      endSize: 66 * scale,
+      maxLife: 0.58,
       color: palette[0],
-      alpha: 0.85,
+      alpha: 0.9,
     });
-    const count = 26;
+    if (doubleRing) {
+      this.emit({
+        kind: 'ring',
+        x,
+        y,
+        size: 4 * scale,
+        endSize: 94 * scale,
+        maxLife: 0.72,
+        color: palette[1 % palette.length],
+        alpha: 0.65,
+      });
+    }
+
+    // Outer chrysanthemum / willow streamer ring
     for (let i = 0; i < count; i++) {
-      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.2;
-      const spd = 65 + Math.random() * 115;
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.16;
+      const spd = (72 + Math.random() * 115) * scale;
       this.emit({
         kind: i % 3 === 0 ? 'sparkle' : i % 3 === 1 ? 'confetti' : 'laserSpark',
         x,
         y,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 12,
-        gravity: 95,
-        size: 3.4 + Math.random() * 2.6,
-        endSize: 0.25,
-        maxLife: 0.72 + Math.random() * 0.45,
+        vy: Math.sin(ang) * spd - 14 * scale,
+        gravity: 92,
+        size: (3.6 + Math.random() * 2.8) * Math.min(1.25, scale),
+        endSize: 0.2,
+        maxLife: (0.8 + Math.random() * 0.52) * Math.min(1.25, scale),
         color: palette[i % palette.length],
         rotation: ang,
-        vRot: (Math.random() - 0.5) * 8,
+        vRot: (Math.random() - 0.5) * 9,
         alpha: 1,
       });
+    }
+
+    // Optional inner glittering core burst for grand countdown finale
+    if (doubleRing) {
+      const inner = Math.round(count * 0.55);
+      for (let i = 0; i < inner; i++) {
+        const ang = (Math.PI * 2 * i) / inner + 0.15;
+        const spd = (38 + Math.random() * 44) * scale;
+        this.emit({
+          kind: 'sparkle',
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 6,
+          gravity: 48,
+          size: 3.2 + Math.random() * 2.0,
+          endSize: 0.2,
+          maxLife: 0.95 + Math.random() * 0.35,
+          color: 0xffffff,
+          alpha: 0.98,
+        });
+      }
     }
   }
 

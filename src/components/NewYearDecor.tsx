@@ -178,7 +178,7 @@ export const NY_TRAIL_ITEMS: NyTrailItemDef[] = [
   },
 ];
 
-export type NyShopPetId = 'shiba' | 'kitty' | 'snowman' | 'ingot';
+export type NyShopPetId = 'shiba' | 'kitty' | 'fox' | 'duck';
 
 export interface NyPetItemDef {
   id: NyShopPetId;
@@ -191,12 +191,12 @@ export interface NyPetItemDef {
 
 export const NY_PET_ITEMS: NyPetItemDef[] = [
   {
-    id: 'snowman',
-    name: '迷你雪人',
-    emoji: '⛄',
+    id: 'fox',
+    name: '小狐狸',
+    emoji: '🦊',
     costPts: 50,
-    desc: '圍著紅圍巾的可愛小雪人蹦跳跟隨。',
-    badgeClass: 'from-sky-100 to-cyan-100 text-sky-900',
+    desc: '蓬鬆大尾巴的小狐狸在身後輕快小跑！',
+    badgeClass: 'from-orange-100 to-amber-200 text-orange-900',
   },
   {
     id: 'shiba',
@@ -211,15 +211,15 @@ export const NY_PET_ITEMS: NyPetItemDef[] = [
     name: '幸運三花',
     emoji: '🐈',
     costPts: 60,
-    desc: '軟萌三花小貓坐著雲朵輕輕飄隨。',
+    desc: '軟萌三花小貓踩著小碎步跟在身後散步！',
     badgeClass: 'from-orange-100 to-rose-100 text-orange-900',
   },
   {
-    id: 'ingot',
-    name: '發財元寶',
-    emoji: '💰',
+    id: 'duck',
+    name: '黃色小鴨',
+    emoji: '🐤',
     costPts: 70,
-    desc: '閃閃發光的 Q 版小元寶守護你的好運！',
+    desc: '圓嘟嘟小黃鴨搖搖擺擺地跟著你趴趴走！',
     badgeClass: 'from-yellow-100 to-amber-200 text-amber-900',
   },
 ];
