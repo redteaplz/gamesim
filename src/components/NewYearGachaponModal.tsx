@@ -1,16 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { AlertTriangle, Check, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Check, Lock, Sparkles, X } from 'lucide-react';
 import { sfx } from '../platform/utils';
 import {
   GACHAPON_COST_PTS,
   NY_PET_ITEMS,
-  NY_RARE_OUTFITS,
   NY_TRAIL_ITEMS,
-  type NyRareOutfitDef,
   type NyShopPetId,
   type NyTrailId,
 } from './NewYearDecor';
+import {
+  ANIME_OUTFITS,
+  OUTFIT_DUPLICATE_REFUND_PTS,
+  rollGachaOutfit,
+  type AnimeOutfitDef,
+} from './animeOutfits';
+import { OutfitCardPreview } from './OutfitGraphic';
 import {
   IngredientIcon,
   pickGachaIngredient,
@@ -18,10 +23,10 @@ import {
 } from './NewYearHotpot';
 
 export type GachaponReward =
-  | { kind: 'outfit'; outfit: NyRareOutfitDef; isNew: boolean }
+  | { kind: 'outfit'; outfit: AnimeOutfitDef; isNew: boolean }
   | { kind: 'ingredient'; ingredient: HotpotIngredientDef };
 
-type ModalTab = 'gacha' | 'trails' | 'pets';
+type ModalTab = 'gacha' | 'outfits' | 'trails' | 'pets';
 type GachaPhase = 'idle' | 'spinning' | 'dropping' | 'opening' | 'revealed';
 
 export const PET_FOOD_COST_PTS = 10;
@@ -102,6 +107,9 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
   const busy = phase === 'spinning' || phase === 'dropping' || phase === 'opening';
   const canAfford = points >= GACHAPON_COST_PTS;
   const canAffordFood = points >= PET_FOOD_COST_PTS;
+  const validOwnedOutfitCount = ANIME_OUTFITS.filter((o) =>
+    ownedOutfits.includes(o.id)
+  ).length;
 
   const handleClose = () => {
     clearTimers();
@@ -138,19 +146,20 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
     // Stage 3: capsule pops open and reveals reward (1500ms)
     timersRef.current.push(
       window.setTimeout(() => {
-        const ownedSet = new Set(ownedOutfits);
-        const unownedOutfits = NY_RARE_OUTFITS.filter((o) => !ownedSet.has(o.id));
-
         let reward: GachaponReward;
         const roll = Math.random();
-        if (roll < 0.2 && unownedOutfits.length > 0) {
-          const picked =
-            unownedOutfits[Math.floor(Math.random() * unownedOutfits.length)];
-          reward = { kind: 'outfit', outfit: picked, isNew: true };
-        } else if (roll < 0.35) {
+        // Equal odds for all 10 anime outfits; fixed ingredient bands
+        const outfitHit = rollGachaOutfit(roll, ownedOutfits);
+        if (outfitHit) {
+          reward = {
+            kind: 'outfit',
+            outfit: outfitHit.outfit,
+            isNew: outfitHit.isNew,
+          };
+        } else if (roll < 0.39) {
           const picked = pickGachaIngredient(collectedDreamIds, 'dream');
           reward = { kind: 'ingredient', ingredient: picked };
-        } else if (roll < 0.6) {
+        } else if (roll < 0.64) {
           const picked = pickGachaIngredient(collectedDreamIds, 'mine');
           reward = { kind: 'ingredient', ingredient: picked };
         } else {
@@ -187,7 +196,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
             exit={{ opacity: 0, scale: 0.95, y: 8 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[88vh] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-amber-300/70 bg-white shadow-2xl"
+            className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-amber-300/70 bg-white shadow-2xl"
           >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-amber-100 bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-5 py-3.5 text-white">
@@ -212,13 +221,14 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
               </button>
             </div>
 
-            {/* 3-Tab Switcher */}
-            <div className="grid grid-cols-3 gap-1 border-b border-stone-100 bg-stone-50 p-2">
+            {/* 4-Tab Switcher */}
+            <div className="grid grid-cols-4 gap-1 border-b border-stone-100 bg-stone-50 p-2">
               {(
                 [
-                  { id: 'gacha', label: '🎰 幸運轉蛋' },
-                  { id: 'trails', label: '✨ 腳印拖尾' },
-                  { id: 'pets', label: '🐾 隨行寵物' },
+                  { id: 'gacha', label: '🎰 轉蛋' },
+                  { id: 'outfits', label: `✨ 時裝 ${validOwnedOutfitCount}/${ANIME_OUTFITS.length}` },
+                  { id: 'trails', label: '👣 拖尾' },
+                  { id: 'pets', label: '🐾 寵物' },
                 ] as const
               ).map((item) => {
                 const active = tab === item.id;
@@ -230,7 +240,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                       sfx.click();
                       setTab(item.id);
                     }}
-                    className={`cursor-pointer rounded-xl px-2 py-1.5 text-[11px] font-black transition ${
+                    className={`cursor-pointer truncate rounded-xl px-1.5 py-1.5 text-[11px] font-black transition ${
                       active
                         ? 'bg-stone-900 text-white shadow-xs'
                         : 'text-stone-600 hover:bg-stone-200/70'
@@ -318,7 +328,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                         <p className="mt-1.5 text-[10px] font-extrabold text-stone-600">
                           {phase === 'spinning'
                             ? '喀啦喀啦～轉動把手抽扭蛋中！'
-                            : '轉一轉抽稀有衣服、食材或飼料，也能連抽喔！'}
+                            : '轉一轉抽動漫聯名時裝、食材或飼料，也能連抽！'}
                         </p>
                       </div>
                     ) : phase === 'dropping' || phase === 'opening' ? (
@@ -376,27 +386,34 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                           initial={{ scale: 0.45, opacity: 0, y: 12 }}
                           animate={{ scale: 1, opacity: 1, y: 0 }}
                           transition={{ type: 'spring', stiffness: 360, damping: 18 }}
-                          className="flex flex-col items-center gap-1.5"
+                          className="relative flex flex-col items-center gap-1"
                         >
-                          <div
-                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow-xs ${
-                              lastReward.kind === 'outfit'
-                                ? 'bg-amber-400/90 text-stone-950'
-                                : 'bg-amber-100 text-amber-900'
-                            }`}
-                          >
-                            <Sparkles className="h-3 w-3" />
-                            {lastReward.kind === 'outfit'
-                              ? '獲得稀有衣服！'
-                              : lastReward.ingredient.id === 'cat_food'
-                                ? '獲得貓飼料！'
-                                : lastReward.ingredient.id === 'dog_food'
-                                  ? '獲得狗飼料！'
-                                  : '獲得食材！'}
-                          </div>
-                          <div className="text-4xl leading-none drop-shadow">
+                          <div className="relative z-10 flex items-center gap-1">
                             {lastReward.kind === 'outfit' ? (
-                              lastReward.outfit.emoji
+                              <>
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/90 px-2 py-0.5 text-[10px] font-black text-stone-950 shadow-xs">
+                                  <Sparkles className="h-3 w-3" /> 動漫聯名時裝
+                                </span>
+                                <span className="rounded-full bg-stone-900 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                                  {lastReward.isNew
+                                    ? 'NEW!'
+                                    : `重複 +${OUTFIT_DUPLICATE_REFUND_PTS} 積分`}
+                                </span>
+                              </>
+                            ) : (
+                              <div className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-900 shadow-xs">
+                                <Sparkles className="h-3 w-3" />
+                                {lastReward.ingredient.id === 'cat_food'
+                                  ? '獲得貓飼料！'
+                                  : lastReward.ingredient.id === 'dog_food'
+                                    ? '獲得狗骨頭！'
+                                    : '獲得食材！'}
+                              </div>
+                            )}
+                          </div>
+                          <div className="relative z-10 mt-1 leading-none drop-shadow">
+                            {lastReward.kind === 'outfit' ? (
+                              <OutfitCardPreview outfitId={lastReward.outfit.id} size={66} />
                             ) : (
                               <IngredientIcon
                                 id={lastReward.ingredient.id}
@@ -405,14 +422,16 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                               />
                             )}
                           </div>
-                          <div className="text-sm font-black text-stone-900">
+                          <div className="relative z-10 text-sm font-black text-stone-900">
                             {lastReward.kind === 'outfit'
                               ? lastReward.outfit.name
                               : lastReward.ingredient.name}
                           </div>
-                          <div className="text-[11px] font-bold text-stone-600">
+                          <div className="relative z-10 text-[10px] font-bold text-stone-600">
                             {lastReward.kind === 'outfit'
-                              ? `${lastReward.outfit.desc}（已收入衣櫥）`
+                              ? `《${lastReward.outfit.series}》・${
+                                  lastReward.isNew ? '已收入衣櫥！' : `全圖鑑已集齊，返還 ${OUTFIT_DUPLICATE_REFUND_PTS} 積分`
+                                }`
                               : isPetFoodReward
                                 ? lastReward.ingredient.id === 'cat_food'
                                   ? '已拿到手上！快去餵橘貓吧～'
@@ -426,7 +445,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                                 sfx.powerup();
                                 onEquipOutfit(lastReward.outfit.id);
                               }}
-                              className="mt-0.5 inline-flex cursor-pointer items-center gap-1 rounded-full bg-gradient-to-r from-rose-500 to-amber-500 px-3 py-1 text-[11px] font-black text-white shadow-sm transition hover:brightness-110 active:scale-95"
+                              className="relative z-10 mt-0.5 inline-flex cursor-pointer items-center gap-1 rounded-full bg-gradient-to-r from-rose-500 to-amber-500 px-3 py-1 text-[11px] font-black text-white shadow-sm transition hover:brightness-110 active:scale-95"
                             >
                               {equippedOutfit === lastReward.outfit.id ? (
                                 <>
@@ -467,7 +486,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                   {/* Direct 10-Point Pet Feed Exchange */}
                   <div className="w-full rounded-2xl border border-stone-200 bg-stone-50 p-2.5">
                     <div className="mb-1.5 text-left text-[11px] font-black text-stone-700">
-                      🍽️ 直接兌換寵物飼料（各 {PET_FOOD_COST_PTS} 積分）
+                      🍽️ 直接兌換貓飼料／狗骨頭（各 {PET_FOOD_COST_PTS} 積分）
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <button
@@ -502,9 +521,110 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                         }`}
                       >
                         <span>🦴</span>
-                        <span>狗飼料 {PET_FOOD_COST_PTS}</span>
+                        <span>狗骨頭 {PET_FOOD_COST_PTS}</span>
                       </button>
                     </div>
+                  </div>
+
+                  {/* Compact catalog link (no probability hints) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.click();
+                      setTab('outfits');
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-stone-200/80 bg-white px-3 py-2 text-[11px] font-bold text-stone-600 transition hover:border-amber-300 hover:bg-amber-50/50"
+                  >
+                    <span>
+                      ✨ 動漫聯名時裝圖鑑（已收集 {validOwnedOutfitCount}/{ANIME_OUTFITS.length} 套）
+                    </span>
+                    <span className="font-black text-rose-600">看圖鑑 →</span>
+                  </button>
+                </div>
+              )}
+
+              {tab === 'outfits' && (
+                <div className="space-y-2.5">
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] font-bold leading-relaxed text-amber-950">
+                    <div className="flex items-center justify-between">
+                      <span className="font-black text-amber-900">
+                        ✨ 動漫聯名時裝（{validOwnedOutfitCount}/{ANIME_OUTFITS.length}）
+                      </span>
+                      <span className="text-[10px] font-black text-rose-700">
+                        優先抽未擁有時裝
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-amber-800/85">
+                      集滿全部 10 套後，抽到重複時裝將返還 +{OUTFIT_DUPLICATE_REFUND_PTS} 積分。
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    {ANIME_OUTFITS.map((outfit) => {
+                      const owned = ownedOutfits.includes(outfit.id);
+                      const equipped = equippedOutfit === outfit.id;
+                      return (
+                        <div
+                          key={outfit.id}
+                          className={`flex items-center justify-between gap-2.5 rounded-2xl border p-2 transition ${
+                            equipped
+                              ? 'border-rose-400 bg-rose-50/80'
+                              : owned
+                                ? 'border-amber-200 bg-amber-50/30'
+                                : 'border-stone-200 bg-stone-50/70'
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-stone-200/60 bg-white shadow-inner">
+                              <OutfitCardPreview
+                                outfitId={outfit.id}
+                                size={42}
+                                locked={!owned}
+                                className="mt-0.5"
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="truncate text-[10px] font-bold text-stone-500">
+                                《{outfit.series}》
+                              </div>
+                              <div className="truncate text-xs font-black text-stone-900">
+                                {outfit.name}
+                              </div>
+                              <div className="truncate text-[10px] font-semibold text-stone-500">
+                                {outfit.desc}
+                              </div>
+                            </div>
+                          </div>
+                          {equipped ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                sfx.click();
+                                onEquipOutfit(null);
+                              }}
+                              className="shrink-0 cursor-pointer rounded-xl bg-emerald-600 px-2.5 py-1.5 text-[10px] font-black text-white transition hover:bg-emerald-700"
+                            >
+                              穿戴中
+                            </button>
+                          ) : owned ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                sfx.powerup();
+                                onEquipOutfit(outfit.id);
+                              }}
+                              className="shrink-0 cursor-pointer rounded-xl bg-stone-900 px-2.5 py-1.5 text-[10px] font-black text-white transition hover:bg-stone-800"
+                            >
+                              換上
+                            </button>
+                          ) : (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-stone-200 px-2 py-1 text-[10px] font-black text-stone-500">
+                              <Lock className="h-2.5 w-2.5" /> 未獲得
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

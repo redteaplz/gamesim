@@ -81,56 +81,13 @@ export const NEWYEAR_FORTUNES: FortuneOutcomeDef[] = [
   },
 ];
 
-export interface NyRareOutfitDef {
-  id: string;
-  name: string;
-  emoji: string;
-  desc: string;
-  swatchClass: string;
-}
-
-export const NY_RARE_OUTFITS: NyRareOutfitDef[] = [
-  {
-    id: 'royal_gold',
-    name: '財神紅金袍',
-    emoji: '🧧',
-    desc: '喜氣紅底金邊唐裝盤扣，跨年必穿！',
-    swatchClass: 'from-red-600 via-red-700 to-amber-500',
-  },
-  {
-    id: 'starlight_tux',
-    name: '星空燕尾服',
-    emoji: '🌌',
-    desc: '午夜藍金星禮服配白領結，優雅登場。',
-    swatchClass: 'from-indigo-900 via-slate-900 to-amber-400',
-  },
-  {
-    id: 'sakura_kimono',
-    name: '櫻花羽織',
-    emoji: '🌸',
-    desc: '粉嫩櫻花和服配酒紅腰帶，日系氛圍。',
-    swatchClass: 'from-pink-300 via-rose-400 to-rose-700',
-  },
-  {
-    id: 'cyber_neon',
-    name: '跨年霓虹衣',
-    emoji: '⚡',
-    desc: '酷炫電光青紫條紋外套，派對焦點！',
-    swatchClass: 'from-slate-900 via-cyan-500 to-fuchsia-500',
-  },
-  {
-    id: 'jade_cloud',
-    name: '翡翠祥雲裝',
-    emoji: '🐉',
-    desc: '碧綠翡翠祥雲滾邊袍，貴氣又清新。',
-    swatchClass: 'from-emerald-600 via-teal-600 to-amber-300',
-  },
-];
-
-export function getNyOutfitById(id: string | null | undefined): NyRareOutfitDef | null {
-  if (!id) return null;
-  return NY_RARE_OUTFITS.find((o) => o.id === id) ?? null;
-}
+export {
+  ANIME_OUTFITS as NY_RARE_OUTFITS,
+  getAnimeOutfitById as getNyOutfitById,
+  type AnimeOutfitDef as NyRareOutfitDef,
+  OUTFIT_DUPLICATE_REFUND_PTS,
+  rollGachaOutfit,
+} from './animeOutfits';
 
 export type NyTrailId = 'snow_step' | 'star_dust' | 'paw_print' | 'petal_trail';
 

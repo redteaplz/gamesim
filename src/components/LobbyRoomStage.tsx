@@ -952,6 +952,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               seenCatPoseRef.current.set(p.id, poseTs);
               if (em.includes('逗貓棒')) {
                 engineRef.current?.triggerCatWand();
+              } else if (em.includes('鯛魚') || em.includes('送了你')) {
+                engineRef.current?.triggerCatFeed('sea_bream');
+              } else if (em.includes('罐頭') || em.includes('飼料')) {
+                engineRef.current?.triggerCatFeed('cat_food');
               } else {
                 engineRef.current?.triggerCatInteract();
               }
@@ -961,6 +965,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 engineRef.current?.triggerDogPlay('frisbee');
               } else if (em.includes('球')) {
                 engineRef.current?.triggerDogPlay('ball');
+              } else if (em.includes('溫體牛肉') || em.includes('送了你')) {
+                engineRef.current?.triggerDogFeed('fresh_beef');
+              } else if (em.includes('狗骨頭') || em.includes('狗飼料')) {
+                engineRef.current?.triggerDogFeed('dog_food');
               } else {
                 engineRef.current?.triggerDogInteract();
               }
@@ -2041,10 +2049,19 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
     const performCatFeed = () => {
       if (localRoomRef.current !== 'plaza' || isReadyLockedRef.current) return;
-      engineRef.current?.triggerCatInteract();
+      if (engineRef.current?.isPetsFighting()) {
+        sfx.wrong();
+        showPlazaNotice('💢 貓咪跟邊牧突然打起來了，先等牠們冷靜一下！');
+        return;
+      }
       const now = getNowRef.current();
       const liveMe = latestMeRef.current;
       const carriedNow = getIngredientById(liveMe?.pos?.carry) ?? carriedAtClick;
+      if (carriedNow?.id === 'sea_bream' || carriedNow?.id === 'cat_food') {
+        engineRef.current?.triggerCatFeed(carriedNow.id);
+      } else {
+        engineRef.current?.triggerCatInteract();
+      }
 
       if (carriedNow?.id === 'sea_bream') {
         onLogCatAction?.('feed');
@@ -2161,6 +2178,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     if (roomTransition?.phase === 'walking') {
       cancelPendingRoomSwitch();
     }
+    if (engineRef.current?.isPetsFighting()) {
+      setPetMenu(null);
+      sfx.wrong();
+      showPlazaNotice('💢 貓咪跟邊牧正在打架中，先別靠近以免被波及！');
+      return;
+    }
 
     if (openPlaza && myCarriedIngredient && (myCarriedIngredient.id === 'sea_bream' || myCarriedIngredient.id === 'cat_food')) {
       runCatFeed(catXPct, catYPct, myCarriedIngredient);
@@ -2186,10 +2209,19 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
     const performDogFeed = () => {
       if (localRoomRef.current !== 'plaza' || isReadyLockedRef.current) return;
-      engineRef.current?.triggerDogInteract();
+      if (engineRef.current?.isPetsFighting()) {
+        sfx.wrong();
+        showPlazaNotice('💢 貓咪跟邊牧突然打起來了，先等牠們冷靜一下！');
+        return;
+      }
       const now = getNowRef.current();
       const liveMe = latestMeRef.current;
       const carriedNow = getIngredientById(liveMe?.pos?.carry) ?? carriedAtClick;
+      if (carriedNow?.id === 'fresh_beef' || carriedNow?.id === 'dog_food') {
+        engineRef.current?.triggerDogFeed(carriedNow.id);
+      } else {
+        engineRef.current?.triggerDogInteract();
+      }
 
       if (carriedNow?.id === 'fresh_beef') {
         if (!collectedDreamIds.includes('dragon_bone_broth')) {
@@ -2237,14 +2269,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         y: spotY,
         c: null,
         pr: null,
-        em: '🐶 邊牧開心地吃掉了狗飼料！',
+        em: '🐶 邊牧開心地吃掉了狗骨頭！',
         ef: null,
         r: 'plaza',
         carry: null,
         hp: liveMe?.pos?.hp ?? null,
         t: now,
       });
-      showPlazaNotice('🐶 邊牧超開心地吃光光狗飼料，尾巴搖個不停！');
+      showPlazaNotice('🐶 邊牧超開心地啃完狗骨頭，尾巴搖個不停！');
     };
 
     if (waitMs === 0) {
@@ -2284,6 +2316,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     if (roomTransition?.phase === 'walking') {
       cancelPendingRoomSwitch();
     }
+    if (engineRef.current?.isPetsFighting()) {
+      setPetMenu(null);
+      sfx.wrong();
+      showPlazaNotice('💢 貓咪跟邊牧正在打架中，先別靠近以免被波及！');
+      return;
+    }
     if (
       openPlaza &&
       myCarriedIngredient &&
@@ -2308,6 +2346,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     cancelPendingHotpotDrop();
     if (roomTransition?.phase === 'walking') {
       cancelPendingRoomSwitch();
+    }
+    if (engineRef.current?.isPetsFighting()) {
+      sfx.wrong();
+      showPlazaNotice('💢 貓咪跟邊牧正在打架中，先別靠近以免被波及！');
+      return;
     }
 
     const petPos =
@@ -2357,6 +2400,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     pendingCatTimerRef.current = window.setTimeout(() => {
       pendingCatTimerRef.current = null;
       if ((openPlaza && localRoomRef.current !== 'plaza') || isReadyLockedRef.current) return;
+      if (engineRef.current?.isPetsFighting()) {
+        sfx.wrong();
+        showPlazaNotice('💢 貓咪跟邊牧突然打起來了，先等牠們冷靜一下！');
+        return;
+      }
       perform(spot.x, spot.y);
     }, waitMs);
   };
@@ -3354,77 +3402,192 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     : 'pointer-events-none opacity-85'
                 }`}
               >
-                <span
-                  className={`mb-0.5 rounded-[3px] border px-1 py-[1px] font-mono text-[6px] font-black leading-none tracking-[0.14em] transition-all duration-300 sm:px-1.5 sm:text-[7px] ${
-                    isWaiting
-                      ? openPlaza
-                        ? localRoom === 'garden'
-                          ? 'border-amber-200/80 bg-amber-500/95 text-stone-950 shadow-[0_0_8px_rgba(251,191,36,0.75)] group-hover:bg-amber-400'
-                          : 'border-lime-200/80 bg-emerald-600/95 text-lime-50 shadow-[0_0_8px_rgba(132,204,22,0.7)] group-hover:border-amber-200 group-hover:bg-amber-500 group-hover:shadow-[0_0_10px_rgba(245,158,11,0.8)]'
-                        : 'border-emerald-200/70 bg-emerald-600/95 text-emerald-50 shadow-[0_0_8px_rgba(16,185,129,0.75)] group-hover:border-rose-200 group-hover:bg-rose-500 group-hover:shadow-[0_0_10px_rgba(244,63,94,0.8)]'
-                      : 'border-stone-400/50 bg-stone-800/80 text-stone-300 shadow-none'
-                  }`}
-                >
-                  {isWaiting ? (openPlaza ? (localRoom === 'garden' ? 'PLAZA' : 'GARDEN') : 'EXIT') : 'LOCK'}
-                </span>
-
-                <div
-                  className={`relative flex items-stretch overflow-hidden rounded-t-lg border-2 border-b-0 bg-stone-950 shadow-[0_-1px_6px_rgba(0,0,0,0.45)] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:rounded-t-xl ${
-                    isWaiting
-                      ? openPlaza
-                        ? localRoom === 'garden'
-                          ? 'h-10 w-9 border-amber-300/90 group-hover:border-amber-200 sm:h-14 sm:w-12 md:h-16 md:w-14'
-                          : 'h-10 w-9 border-emerald-400/80 group-hover:border-amber-300 sm:h-14 sm:w-12 md:h-16 md:w-14'
-                        : 'h-10 w-9 border-[#9c92b0] group-hover:border-rose-300 sm:h-14 sm:w-12 md:h-16 md:w-14'
-                      : 'h-8 w-8 border-[#7b6e91] sm:h-11 sm:w-10'
-                  }`}
-                >
-                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-gradient-to-b from-stone-950 via-[#1b1427] to-[#2a1d3a] text-[10px] opacity-0 transition-opacity duration-200 group-hover:opacity-100 sm:text-xs">
+                {openPlaza && isWaiting ? (
+                  <>
                     <span
-                      className={`translate-y-0.5 font-black ${
-                        openPlaza
-                          ? localRoom === 'garden'
-                            ? 'text-amber-200'
-                            : 'text-lime-200'
-                          : 'text-rose-200'
+                      className={`mb-0.5 inline-flex items-center gap-0.5 whitespace-nowrap rounded-full border px-1.5 py-[1px] text-[7px] font-black leading-none tracking-wide shadow-sm transition-all duration-300 sm:px-2 sm:py-[2px] sm:text-[8px] ${
+                        localRoom === 'garden'
+                          ? 'border-amber-200/90 bg-gradient-to-r from-amber-500 to-orange-500 text-stone-950 shadow-[0_0_10px_rgba(251,191,36,0.65)] group-hover:brightness-110'
+                          : 'border-lime-200/90 bg-gradient-to-r from-emerald-600 to-lime-600 text-white shadow-[0_0_10px_rgba(132,204,22,0.65)] group-hover:brightness-110'
                       }`}
                     >
-                      {openPlaza ? (localRoom === 'garden' ? '🍲' : '🌿') : '↗'}
+                      <span>{localRoom === 'garden' ? '🍲 回廣場' : '🌿 去菜園'}</span>
+                      <span className="inline-block transition-transform duration-200 group-hover:translate-x-0.5">→</span>
                     </span>
-                  </div>
-                  <div
-                    className={`relative flex w-1/2 flex-col items-center justify-between border-r border-stone-900/70 bg-gradient-to-b from-[#cfd6e3] via-[#a7b1c4] to-[#7d889d] py-1 transition-transform duration-200 ease-out sm:py-1.5 ${
-                      isWaiting ? 'group-hover:-translate-x-[30%]' : ''
-                    }`}
-                  >
-                    <span
-                      className={`h-2 w-2 rounded-full border border-stone-700/60 bg-gradient-to-b from-sky-200 to-indigo-900/80 shadow-inner sm:h-2.5 sm:w-2.5 ${
-                        isWaiting ? 'opacity-100' : 'opacity-40'
+
+                    <div
+                      className={`relative h-12 w-11 overflow-hidden rounded-t-[20px] border-[3px] border-b-0 shadow-[0_-2px_10px_rgba(0,0,0,0.45)] transition-all duration-300 group-hover:scale-[1.04] sm:h-16 sm:w-14 sm:rounded-t-[24px] md:h-[72px] md:w-16 ${
+                        localRoom === 'garden'
+                          ? 'border-[#b45309] bg-[#1e1033] shadow-[0_0_14px_rgba(251,191,36,0.35)] group-hover:border-amber-300 group-hover:shadow-[0_0_18px_rgba(251,191,36,0.6)]'
+                          : 'border-[#7c4a21] bg-[#38bdf8] shadow-[0_0_14px_rgba(132,204,22,0.35)] group-hover:border-lime-200 group-hover:shadow-[0_0_18px_rgba(163,230,53,0.6)]'
                       }`}
-                    />
+                    >
+                      {localRoom === 'garden' ? (
+                        /* Miniature Twilight New Year Plaza Diorama inside Archway */
+                        <svg viewBox="0 0 64 72" className="h-full w-full" aria-hidden="true">
+                          <defs>
+                            <linearGradient id="nyPortalSky" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#120b28" />
+                              <stop offset="55%" stopColor="#3b1747" />
+                              <stop offset="100%" stopColor="#7c2d3e" />
+                            </linearGradient>
+                            <linearGradient id="nyPortalFloor" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#5a3525" />
+                              <stop offset="100%" stopColor="#382018" />
+                            </linearGradient>
+                          </defs>
+                          <rect width="64" height="46" fill="url(#nyPortalSky)" />
+                          {/* Stars & firework burst */}
+                          <circle cx="14" cy="14" r="1.2" fill="#fde68a" />
+                          <circle cx="48" cy="12" r="1" fill="#fef3c7" />
+                          <circle cx="24" cy="22" r="0.9" fill="#fbcfe8" />
+                          <g stroke="#facc15" strokeWidth="1.2" strokeLinecap="round">
+                            <line x1="39" y1="20" x2="39" y2="14" />
+                            <line x1="39" y1="20" x2="44" y2="16" />
+                            <line x1="39" y1="20" x2="45" y2="22" />
+                            <line x1="39" y1="20" x2="33" y2="17" />
+                            <line x1="39" y1="20" x2="34" y2="24" />
+                          </g>
+                          <circle cx="39" cy="20" r="1.8" fill="#fef08a" />
+                          {/* Warm plaza floor */}
+                          <rect y="44" width="64" height="28" fill="url(#nyPortalFloor)" />
+                          {/* Warm lantern glow */}
+                          <ellipse cx="32" cy="48" rx="22" ry="9" fill="#f59e0b" opacity="0.28" />
+                          {/* Steaming hotpot silhouette */}
+                          <ellipse cx="32" cy="54" rx="13" ry="6" fill="#d97706" stroke="#451a03" strokeWidth="1.2" />
+                          <ellipse cx="32" cy="52" rx="10" ry="3.8" fill="#fb7185" />
+                          <path d="M27 47 Q29 43 27 39" fill="none" stroke="#fef3c7" strokeWidth="1.4" strokeLinecap="round" opacity="0.85" />
+                          <path d="M36 47 Q38 42 36 38" fill="none" stroke="#fef3c7" strokeWidth="1.4" strokeLinecap="round" opacity="0.85" />
+                          {/* Hanging mini festival lanterns */}
+                          <ellipse cx="14" cy="11" rx="4.5" ry="5.8" fill="#ef4444" stroke="#7f1d1d" strokeWidth="1" />
+                          <rect x="12" y="16.5" width="4" height="2" rx="0.6" fill="#fbbf24" />
+                          <ellipse cx="50" cy="11" rx="4.5" ry="5.8" fill="#ef4444" stroke="#7f1d1d" strokeWidth="1" />
+                          <rect x="48" y="16.5" width="4" height="2" rx="0.6" fill="#fbbf24" />
+                          {/* Glowing stepping mat */}
+                          <ellipse cx="32" cy="68" rx="14" ry="4" fill="#fbbf24" opacity="0.5" />
+                        </svg>
+                      ) : (
+                        /* Miniature Sunlit Backyard Garden & Pond Diorama inside Archway */
+                        <svg viewBox="0 0 64 72" className="h-full w-full" aria-hidden="true">
+                          <defs>
+                            <linearGradient id="gardenPortalSky" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#38bdf8" />
+                              <stop offset="100%" stopColor="#bae6fd" />
+                            </linearGradient>
+                            <linearGradient id="gardenPortalGrass" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#84cc16" />
+                              <stop offset="100%" stopColor="#4d7c0f" />
+                            </linearGradient>
+                          </defs>
+                          {/* Sunny blue sky */}
+                          <rect width="64" height="40" fill="url(#gardenPortalSky)" />
+                          {/* Warm sun & tiny cloud */}
+                          <circle cx="48" cy="14" r="6" fill="#fef08a" opacity="0.95" />
+                          <g fill="#ffffff" opacity="0.9">
+                            <circle cx="16" cy="16" r="4.5" />
+                            <circle cx="21" cy="15" r="5.2" />
+                            <circle cx="26" cy="17" r="3.8" />
+                          </g>
+                          {/* Rolling sunlit meadow */}
+                          <path d="M0 36 Q18 28 36 35 Q52 29 64 36 L64 72 L0 72 Z" fill="url(#gardenPortalGrass)" />
+                          {/* Mini wooden picket fence */}
+                          <g fill="#fef3c7" stroke="#92400e" strokeWidth="0.8">
+                            <rect x="4" y="34" width="4.5" height="9" rx="1" />
+                            <rect x="11" y="33" width="4.5" height="10" rx="1" />
+                            <rect x="48" y="33" width="4.5" height="10" rx="1" />
+                            <rect x="55" y="34" width="4.5" height="9" rx="1" />
+                          </g>
+                          {/* Mini blue pond peeking on left */}
+                          <ellipse cx="14" cy="53" rx="11" ry="5.5" fill="#0ea5e9" stroke="#e0f2fe" strokeWidth="1.2" />
+                          <path d="M9 52 Q14 50 18 52" fill="none" stroke="#bae6fd" strokeWidth="1" strokeLinecap="round" />
+                          {/* Mini garden plot & sprouts on right */}
+                          <rect x="39" y="47" width="18" height="10" rx="2" fill="#78350f" stroke="#451a03" strokeWidth="1" />
+                          <path d="M44 48 Q42 43 40 45 M44 48 Q46 43 48 45" fill="none" stroke="#4ade80" strokeWidth="1.6" strokeLinecap="round" />
+                          <path d="M52 49 Q50 44 48 46 M52 49 Q54 44 56 46" fill="none" stroke="#86efac" strokeWidth="1.6" strokeLinecap="round" />
+                          {/* Inviting stepping-stone path leading out */}
+                          <ellipse cx="30" cy="67" rx="8.5" ry="3.4" fill="#fef3c7" stroke="#a8a29e" strokeWidth="0.8" />
+                          <ellipse cx="31" cy="59" rx="6.5" ry="2.6" fill="#fef3c7" stroke="#a8a29e" strokeWidth="0.8" />
+                          <ellipse cx="33" cy="52" rx="4.5" ry="1.9" fill="#fde68a" opacity="0.9" />
+                          {/* Lush ivy vines & blossoms draping over the top arch */}
+                          <path d="M2 20 Q8 4 32 3 Q56 4 62 20" fill="none" stroke="#15803d" strokeWidth="4.2" strokeLinecap="round" />
+                          <circle cx="11" cy="11" r="2.6" fill="#4ade80" />
+                          <circle cx="22" cy="5" r="2.8" fill="#22c55e" />
+                          <circle cx="42" cy="5" r="2.8" fill="#22c55e" />
+                          <circle cx="53" cy="11" r="2.6" fill="#4ade80" />
+                          <circle cx="17" cy="7" r="1.8" fill="#fbcfe8" />
+                          <circle cx="32" cy="4" r="2" fill="#fde047" />
+                          <circle cx="47" cy="7" r="1.8" fill="#fda4af" />
+                        </svg>
+                      )}
+                      {/* Slight inner wood arch shadow for depth */}
+                      <div className="pointer-events-none absolute inset-0 rounded-t-[17px] shadow-[inset_0_4px_10px_rgba(0,0,0,0.28)] sm:rounded-t-[21px]" />
+                      {/* Warm beckoning arrow indicator on hover */}
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/10 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+                        <span className="rounded-full bg-stone-950/75 px-1.5 py-0.5 text-[9px] font-black text-amber-200 shadow">
+                          進入 →
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
                     <span
-                      className={`mr-[1.5px] h-2.5 w-0.5 self-end rounded-full sm:h-3.5 ${
-                        isWaiting ? 'bg-amber-300' : 'bg-rose-400/80'
+                      className={`mb-0.5 rounded-[3px] border px-1 py-[1px] font-mono text-[6px] font-black leading-none tracking-[0.14em] transition-all duration-300 sm:px-1.5 sm:text-[7px] ${
+                        isWaiting
+                          ? 'border-emerald-200/70 bg-emerald-600/95 text-emerald-50 shadow-[0_0_8px_rgba(16,185,129,0.75)] group-hover:border-rose-200 group-hover:bg-rose-500 group-hover:shadow-[0_0_10px_rgba(244,63,94,0.8)]'
+                          : 'border-stone-400/50 bg-stone-800/80 text-stone-300 shadow-none'
                       }`}
-                    />
-                  </div>
-                  <div
-                    className={`relative flex w-1/2 flex-col items-center justify-between border-l border-white/25 bg-gradient-to-b from-[#c2cad8] via-[#9aa5b8] to-[#707b91] py-1 transition-transform duration-200 ease-out sm:py-1.5 ${
-                      isWaiting ? 'group-hover:translate-x-[30%]' : ''
-                    }`}
-                  >
-                    <span
-                      className={`h-2 w-2 rounded-full border border-stone-700/60 bg-gradient-to-b from-sky-200 to-indigo-900/80 shadow-inner sm:h-2.5 sm:w-2.5 ${
-                        isWaiting ? 'opacity-100' : 'opacity-40'
+                    >
+                      {isWaiting ? 'EXIT' : 'LOCK'}
+                    </span>
+
+                    <div
+                      className={`relative flex items-stretch overflow-hidden rounded-t-lg border-2 border-b-0 bg-stone-950 shadow-[0_-1px_6px_rgba(0,0,0,0.45)] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:rounded-t-xl ${
+                        isWaiting
+                          ? 'h-10 w-9 border-[#9c92b0] group-hover:border-rose-300 sm:h-14 sm:w-12 md:h-16 md:w-14'
+                          : 'h-8 w-8 border-[#7b6e91] sm:h-11 sm:w-10'
                       }`}
-                    />
-                    <span
-                      className={`ml-[1.5px] h-2.5 w-0.5 self-start rounded-full sm:h-3.5 ${
-                        isWaiting ? 'bg-amber-300' : 'bg-rose-400/80'
-                      }`}
-                    />
-                  </div>
-                </div>
+                    >
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-gradient-to-b from-stone-950 via-[#1b1427] to-[#2a1d3a] text-[10px] opacity-0 transition-opacity duration-200 group-hover:opacity-100 sm:text-xs">
+                        <span className="translate-y-0.5 font-black text-rose-200">
+                          ↗
+                        </span>
+                      </div>
+                      <div
+                        className={`relative flex w-1/2 flex-col items-center justify-between border-r border-stone-900/70 bg-gradient-to-b from-[#cfd6e3] via-[#a7b1c4] to-[#7d889d] py-1 transition-transform duration-200 ease-out sm:py-1.5 ${
+                          isWaiting ? 'group-hover:-translate-x-[30%]' : ''
+                        }`}
+                      >
+                        <span
+                          className={`h-2 w-2 rounded-full border border-stone-700/60 bg-gradient-to-b from-sky-200 to-indigo-900/80 shadow-inner sm:h-2.5 sm:w-2.5 ${
+                            isWaiting ? 'opacity-100' : 'opacity-40'
+                          }`}
+                        />
+                        <span
+                          className={`mr-[1.5px] h-2.5 w-0.5 self-end rounded-full sm:h-3.5 ${
+                            isWaiting ? 'bg-amber-300' : 'bg-rose-400/80'
+                          }`}
+                        />
+                      </div>
+                      <div
+                        className={`relative flex w-1/2 flex-col items-center justify-between border-l border-white/25 bg-gradient-to-b from-[#c2cad8] via-[#9aa5b8] to-[#707b91] py-1 transition-transform duration-200 ease-out sm:py-1.5 ${
+                          isWaiting ? 'group-hover:translate-x-[30%]' : ''
+                        }`}
+                      >
+                        <span
+                          className={`h-2 w-2 rounded-full border border-stone-700/60 bg-gradient-to-b from-sky-200 to-indigo-900/80 shadow-inner sm:h-2.5 sm:w-2.5 ${
+                            isWaiting ? 'opacity-100' : 'opacity-40'
+                          }`}
+                        />
+                        <span
+                          className={`ml-[1.5px] h-2.5 w-0.5 self-start rounded-full sm:h-3.5 ${
+                            isWaiting ? 'bg-amber-300' : 'bg-rose-400/80'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
               </button>
             </div>
           </div>
@@ -4223,7 +4386,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         carriedItemName={myCarriedIngredient?.name ?? null}
         collectedDreamIds={collectedDreamIds}
         onPullResult={(reward: GachaponReward, costPts: number) => {
-          const ptsDelta = -costPts;
+          const isDupOutfit = reward.kind === 'outfit' && !reward.isNew;
+          const ptsDelta = isDupOutfit ? -costPts + 5 : -costPts;
           if (reward.kind === 'outfit') {
             onUpdatePlazaPlayer?.(
               {},
@@ -4234,8 +4398,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             );
             showPlazaNotice(
               reward.isNew
-                ? `獲得稀有衣服「${reward.outfit.name}」！`
-                : `抽到重複稀有衣服「${reward.outfit.name}」`
+                ? `獲得動漫聯名時裝「${reward.outfit.name}」（《${reward.outfit.series}》）！`
+                : `抽到重複時裝「${reward.outfit.name}」，已返還 +5 積分`
             );
           } else {
             const now = getNowRef.current();

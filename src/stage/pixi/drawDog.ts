@@ -1,7 +1,10 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { pushOutsideObstacles } from '../../platform/roomGeometry';
+import { drawAngerMark } from './petInteraction';
 
-type DogMode = 'idle' | 'walk' | 'sit' | 'sleep' | 'happy' | 'frisbee' | 'ball';
+export type DogFoodKind = 'dog_food' | 'fresh_beef';
+
+export type DogMode = 'idle' | 'walk' | 'sit' | 'sleep' | 'happy' | 'frisbee' | 'ball' | 'eat' | 'fight';
 
 const DOG_PET_REACTIONS = [
   '汪汪！♡',
@@ -64,6 +67,28 @@ function pickDogWaypoint(
   return { x: slot % 2 === 0 ? 68 : 34, y: 74 };
 }
 
+export function getDogScheduledPos(
+  nowMs: number,
+  openPlaza: boolean,
+  roomSeed = 'lobby'
+): { x: number; y: number } {
+  const roomSeedNum = hashStr(`${roomSeed || 'lobby'}_collie`);
+  const slot = Math.floor(nowMs / DOG_SLOT_MS);
+  const slotElapsedMs = nowMs - slot * DOG_SLOT_MS;
+  const prevSpot = pickDogWaypoint(slot - 1, openPlaza, roomSeedNum);
+  const nextSpot = pickDogWaypoint(slot, openPlaza, roomSeedNum);
+  const dx = nextSpot.x - prevSpot.x;
+  const dy = nextSpot.y - prevSpot.y;
+  const dist = Math.hypot(dx, dy);
+  const speedPctPerSec = 10.6;
+  const walkDurMs = Math.max(1000, Math.min(4800, (dist / speedPctPerSec) * 1000));
+  if (slotElapsedMs < walkDurMs && dist > 0.6) {
+    const p = Math.max(0, Math.min(1, slotElapsedMs / walkDurMs));
+    return { x: prevSpot.x + dx * p, y: prevSpot.y + dy * p };
+  }
+  return { x: nextSpot.x, y: nextSpot.y };
+}
+
 /**
  * Detailed animated Border Collie puppy wandering the plaza/lobby.
  * Black & white classic coat with white blaze, fluffy chest ruff, semi-folded ears,
@@ -81,6 +106,9 @@ export class LobbyDogEntity {
   private mode: DogMode = 'sit';
   private happyTimer = 0;
   private playTimer = 0;
+  private eatTimer = 0;
+  private eatDuration = 2.8;
+  private eatFood: DogFoodKind | null = null;
   private playKind: 'frisbee' | 'ball' | null = null;
   private walkPhase = 0;
   private hopElapsed = -1;
@@ -118,6 +146,19 @@ export class LobbyDogEntity {
     return { xPct: this.xPct, yPct: this.yPct, reaction };
   }
 
+  public interactFeed(foodKind: DogFoodKind): { xPct: number; yPct: number } {
+    this.eatFood = foodKind;
+    this.eatDuration = 2.8;
+    this.eatTimer = this.eatDuration;
+    this.playTimer = 0;
+    this.playKind = null;
+    this.happyTimer = 1.2;
+    this.mode = 'eat';
+    this.hopElapsed = 0;
+    this.clearBubble();
+    return { xPct: this.xPct, yPct: this.yPct };
+  }
+
   public interactPlay(
     kind: 'frisbee' | 'ball',
     customReaction?: string
@@ -127,6 +168,8 @@ export class LobbyDogEntity {
     this.reactionIdx += 1;
     this.playKind = kind;
     this.playTimer = 3.8;
+    this.eatTimer = 0;
+    this.eatFood = null;
     this.mode = kind;
     this.hopElapsed = 0;
     this.clearBubble();
@@ -160,7 +203,8 @@ export class LobbyDogEntity {
     timeSec: number,
     openPlaza: boolean,
     nowMs = Date.now(),
-    roomSeed = 'lobby'
+    roomSeed = 'lobby',
+    override?: { xPct: number; yPct: number; facing: 1 | -1; mode: DogMode } | null
   ): void {
     this.scalePx = Math.min(1.12, Math.max(0.84, stageW / 860));
 
@@ -197,7 +241,15 @@ export class LobbyDogEntity {
     const walkDurMs = Math.max(1000, Math.min(4800, (dist / speedPctPerSec) * 1000));
 
     let scheduledMode: DogMode;
-    if (slotElapsedMs < walkDurMs && dist > 0.6) {
+    if (override) {
+      this.xPct = override.xPct;
+      this.yPct = override.yPct;
+      this.facing = override.facing;
+      if (override.mode === 'walk') {
+        this.walkPhase = (nowMs / 1000) * 13;
+      }
+      scheduledMode = override.mode;
+    } else if (slotElapsedMs < walkDurMs && dist > 0.6) {
       const p = Math.max(0, Math.min(1, slotElapsedMs / walkDurMs));
       this.xPct = prevSpot.x + dx * p;
       this.yPct = prevSpot.y + dy * p;
@@ -215,7 +267,19 @@ export class LobbyDogEntity {
       else scheduledMode = 'idle';
     }
 
-    if (this.playTimer > 0 && this.playKind) {
+    if (override?.mode === 'fight') {
+      // Fighting strictly overrides wandering & active menu animations
+      this.eatTimer = 0;
+      this.eatFood = null;
+      this.playTimer = 0;
+      this.playKind = null;
+      this.happyTimer = 0;
+      this.mode = 'fight';
+      this.clearBubble();
+    } else if (this.eatTimer > 0) {
+      this.eatTimer -= dtSec;
+      this.mode = 'eat';
+    } else if (this.playTimer > 0 && this.playKind) {
       this.playTimer -= dtSec;
       this.mode = this.playKind;
     } else if (this.happyTimer > 0) {
@@ -223,6 +287,7 @@ export class LobbyDogEntity {
       this.mode = 'happy';
     } else {
       this.playKind = null;
+      this.eatFood = null;
       this.mode = scheduledMode;
     }
 
@@ -284,12 +349,15 @@ export class LobbyDogEntity {
     const isHappy = this.mode === 'happy';
     const isFrisbee = this.mode === 'frisbee';
     const isBall = this.mode === 'ball';
+    const isEat = this.mode === 'eat';
+    const isFight = this.mode === 'fight';
 
     const breath = Math.sin(timeSec * (isSleep ? 2.2 : 4.2)) * 0.9 * s;
     const walkBob = isWalk ? -Math.abs(Math.sin(this.walkPhase)) * 2.8 * s : 0;
     const leapY = isFrisbee ? -Math.abs(Math.sin(timeSec * 6.5)) * 13 * s : 0;
-    const tailFreq = isHappy || isFrisbee || isBall ? 15 : isSleep ? 1.4 : 7.5;
-    const tailAmp = isHappy || isFrisbee || isBall ? 10 : isSleep ? 2 : 6.2;
+    const fightBounceY = isFight ? -Math.abs(Math.sin(timeSec * 15)) * 5.5 * s : 0;
+    const tailFreq = isFight ? 20 : isHappy || isFrisbee || isBall || isEat ? 15 : isSleep ? 1.4 : 7.5;
+    const tailAmp = isFight ? 11.5 : isHappy || isFrisbee || isBall || isEat ? 10 : isSleep ? 2 : 6.2;
 
     const blinkCycle = ((nowMs + 1300) % 3900 + 3900) % 3900;
     const isBlinking = blinkCycle > 3750;
@@ -307,7 +375,7 @@ export class LobbyDogEntity {
     const TONGUE = 0xfb7185;
     const COLLAR = 0x0284c7;
 
-    const baseY = hopY + walkBob + leapY;
+    const baseY = hopY + walkBob + leapY + fightBounceY;
     g.scale.set(dir * squashX, squashY);
 
     if (isSleep) {
@@ -428,9 +496,10 @@ export class LobbyDogEntity {
     }
 
     // --- 5. Head with classic Border Collie white blaze & semi-folded ears ---
-    const hx = (isSit ? 3 : 9.5) * s;
-    const hy = (isSit ? -22 : -17) * s + baseY + breath * 0.5;
-    const earBounce = Math.sin(timeSec * (isHappy || isFrisbee ? 12 : 4)) * 1.4 * s;
+    const eatMunchBob = isEat ? Math.abs(Math.sin(timeSec * 12)) * 5.6 * s : 0;
+    const hx = (isSit ? 3 : isEat ? 11.5 : 9.5) * s;
+    const hy = (isSit ? -22 : isEat ? -10.5 : -17) * s + baseY + breath * 0.5 + eatMunchBob;
+    const earBounce = Math.sin(timeSec * (isHappy || isFrisbee || isEat || isFight ? 13 : 4)) * (isEat || isFight ? 2.2 : 1.4) * s;
 
     // Back semi-folded ear
     g.poly([hx - 6.5 * s, hy - 5 * s, hx - 10.5 * s, hy - 12.5 * s + earBounce, hx - 3 * s, hy - 11.2 * s, hx - 1.2 * s, hy - 6.5 * s])
@@ -457,7 +526,13 @@ export class LobbyDogEntity {
 
     // Expressive eyes
     const eyeY = hy - 0.8 * s;
-    if (isHappy) {
+    if (isFight) {
+      // Angry > < eyes
+      g.moveTo(hx - 4.6 * s, eyeY - 1.8 * s).lineTo(hx - 1.4 * s, eyeY).lineTo(hx - 4.6 * s, eyeY + 1.8 * s)
+        .stroke({ color: COAT_WHITE, width: 1.8 * s, cap: 'round', join: 'round' });
+      g.moveTo(hx + 7.0 * s, eyeY - 1.8 * s).lineTo(hx + 3.8 * s, eyeY).lineTo(hx + 7.0 * s, eyeY + 1.8 * s)
+        .stroke({ color: OUTLINE, width: 1.8 * s, cap: 'round', join: 'round' });
+    } else if (isHappy || isEat) {
       g.beginPath().arc(hx - 2.6 * s, eyeY + 0.8 * s, 2.0 * s, Math.PI + 0.25, -0.25).stroke({ color: COAT_WHITE, width: 1.6 * s, cap: 'round' });
       g.beginPath().arc(hx + 4.8 * s, eyeY + 0.8 * s, 2.0 * s, Math.PI + 0.25, -0.25).stroke({ color: OUTLINE, width: 1.6 * s, cap: 'round' });
     } else if (isBlinking) {
@@ -470,8 +545,8 @@ export class LobbyDogEntity {
       g.circle(hx + 4.3 * s, eyeY - 0.6 * s, 0.75 * s).fill(0xffffff);
     }
 
-    // Rosy cheeks when happy
-    if (isHappy || isFrisbee || isBall) {
+    // Rosy cheeks when happy or eating
+    if (isHappy || isFrisbee || isBall || isEat) {
       g.ellipse(hx - 3.6 * s, hy + 2.8 * s, 2 * s, 1.1 * s).fill({ color: 0xfb7185, alpha: 0.55 });
       g.ellipse(hx + 7.2 * s, hy + 2.8 * s, 2 * s, 1.1 * s).fill({ color: 0xfb7185, alpha: 0.55 });
     }
@@ -480,11 +555,20 @@ export class LobbyDogEntity {
     g.ellipse(hx + 4.5 * s, hy + 1.6 * s, 2.2 * s, 1.5 * s).fill(0x0f172a);
     g.ellipse(hx + 4.0 * s, hy + 1.1 * s, 0.7 * s, 0.4 * s).fill({ color: 0xffffff, alpha: 0.7 });
 
-    // Panting pink tongue
-    const tongueDrop = Math.sin(timeSec * 12) * 0.9 * s;
-    g.roundRect(hx + 2.8 * s, hy + 3.4 * s, 3.4 * s, (isHappy || isFrisbee || isBall ? 4.8 : 3.2) * s + tongueDrop, 1.6 * s)
-      .fill(TONGUE)
-      .stroke({ color: 0xbe123c, width: 0.8 * s });
+    // Mouth: snarling bark when fighting vs happy panting tongue
+    if (isFight) {
+      g.roundRect(hx + 1.2 * s, hy + 3.2 * s, 5.8 * s, 3.0 * s, 1.2 * s)
+        .fill(0x9f123c)
+        .stroke({ color: OUTLINE, width: 0.9 * s });
+      // Tiny white teeth
+      g.poly([hx + 2.0 * s, hy + 3.3 * s, hx + 2.8 * s, hy + 4.6 * s, hx + 3.6 * s, hy + 3.3 * s]).fill(0xffffff);
+      g.poly([hx + 4.4 * s, hy + 3.3 * s, hx + 5.2 * s, hy + 4.6 * s, hx + 6.0 * s, hy + 3.3 * s]).fill(0xffffff);
+    } else {
+      const tongueDrop = Math.sin(timeSec * (isEat ? 15 : 12)) * 0.9 * s;
+      g.roundRect(hx + 2.8 * s, hy + 3.4 * s, 3.4 * s, (isHappy || isFrisbee || isBall || isEat ? 4.8 : 3.2) * s + tongueDrop, 1.6 * s)
+        .fill(TONGUE)
+        .stroke({ color: 0xbe123c, width: 0.8 * s });
+    }
 
     // Cute sky-blue collar with golden bone tag
     g.roundRect(hx - 4.2 * s, hy + 6.5 * s, 9.6 * s, 2.8 * s, 1.3 * s).fill(COLLAR);
@@ -492,7 +576,7 @@ export class LobbyDogEntity {
       .fill(0xfacc15)
       .stroke({ color: 0xb45309, width: 0.8 * s });
 
-    // --- 6. Props for Frisbee / Ball Play ---
+    // --- 6. Props for Frisbee / Ball / Eating / Fighting ---
     if (isFrisbee) {
       const fx = hx + (20 + Math.sin(timeSec * 6.5) * 6) * s;
       const fy = hy - (16 + Math.abs(Math.sin(timeSec * 6.5)) * 12) * s;
@@ -509,6 +593,59 @@ export class LobbyDogEntity {
       g.beginPath()
         .arc(bx - 1.5 * s, by, 3.8 * s, -0.7, 0.7)
         .stroke({ color: 0xffffff, width: 1.2 * s });
+    } else if (isEat) {
+      const progress = Math.max(0, Math.min(1, 1 - this.eatTimer / Math.max(0.1, this.eatDuration)));
+      const remain = Math.max(0.12, 1 - progress * 0.86);
+      const bx = 23 * s;
+      const by = 2.8 * s;
+      // Ground shadow
+      g.ellipse(bx, by + 3.2 * s, 11.2 * s, 3.3 * s).fill({ color: 0x0f172a, alpha: 0.24 });
+      // Sky-blue ceramic dog bowl
+      g.ellipse(bx, by + 0.5 * s, 10.2 * s, 4.4 * s)
+        .fill(0x0284c7)
+        .stroke({ color: 0x0c4a6e, width: 1.3 * s });
+      g.ellipse(bx, by - 2.1 * s, 9.0 * s, 3.1 * s)
+        .fill(0xe0f2fe)
+        .stroke({ color: 0x0369a1, width: 1.0 * s });
+      if (this.eatFood === 'fresh_beef') {
+        // Marbled red fresh beef steak shrinking as munched
+        const rw = 6.8 * s * remain;
+        const rh = 3.6 * s * remain;
+        g.ellipse(bx, by - 3.2 * s, rw, rh)
+          .fill(0xdc2626)
+          .stroke({ color: 0x7f1d1d, width: 1.1 * s });
+        if (progress < 0.75) {
+          g.moveTo(bx - rw * 0.4, by - 4.0 * s)
+            .lineTo(bx + rw * 0.4, by - 2.6 * s)
+            .stroke({ color: 0xfecaca, width: 1.2 * s, cap: 'round' });
+        }
+      } else {
+        // Classic cartoon white dog bone shrinking as gnawed!
+        const bl = 7.4 * s * remain;
+        const br = 2.1 * s * remain;
+        const angle = Math.sin(timeSec * 14) * 0.14;
+        const dxB = Math.cos(angle) * bl;
+        const dyB = Math.sin(angle) * bl;
+        const boneCy = by - 3.6 * s;
+        g.moveTo(bx - dxB, boneCy - dyB)
+          .lineTo(bx + dxB, boneCy + dyB)
+          .stroke({ color: 0x78716c, width: 5.4 * s * remain, cap: 'round' });
+        g.moveTo(bx - dxB, boneCy - dyB)
+          .lineTo(bx + dxB, boneCy + dyB)
+          .stroke({ color: 0xfafaf9, width: 3.4 * s * remain, cap: 'round' });
+        g.circle(bx - dxB, boneCy - dyB - br * 0.55, br).fill(0xfafaf9).stroke({ color: 0x78716c, width: 0.9 * s });
+        g.circle(bx - dxB, boneCy - dyB + br * 0.55, br).fill(0xfafaf9).stroke({ color: 0x78716c, width: 0.9 * s });
+        g.circle(bx + dxB, boneCy + dyB - br * 0.55, br).fill(0xfafaf9).stroke({ color: 0x78716c, width: 0.9 * s });
+        g.circle(bx + dxB, boneCy + dyB + br * 0.55, br).fill(0xfafaf9).stroke({ color: 0x78716c, width: 0.9 * s });
+      }
+      // Flying happy crumbs
+      if (Math.sin(timeSec * 16) > 0.2) {
+        g.circle(bx - 5 * s, by - 9 * s - Math.abs(Math.sin(timeSec * 12)) * 5 * s, 1.5 * s).fill(0xfde047);
+      }
+    }
+
+    if (isFight) {
+      drawAngerMark(g, hx - 7 * s, hy - 14.5 * s, s, timeSec);
     }
   }
 

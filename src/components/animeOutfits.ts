@@ -1,0 +1,132 @@
+export interface AnimeOutfitDef {
+  id: string;
+  name: string;
+  series: string;
+  emoji: string;
+  desc: string;
+  swatchClass: string;
+  accentHex: string;
+}
+
+export const OUTFIT_DUPLICATE_REFUND_PTS = 5;
+
+export const ANIME_OUTFITS: AnimeOutfitDef[] = [
+  {
+    id: 'ani_frieren_mage',
+    name: '芙莉蓮法師袍',
+    series: '葬送的芙莉蓮',
+    emoji: '🪄',
+    desc: '純白金邊短披肩與百褶法袍、雙馬尾精靈耳、紅寶石法杖。',
+    swatchClass: 'from-stone-50 via-amber-100 to-amber-300',
+    accentHex: '#d97706',
+  },
+  {
+    id: 'ani_jujutsu_sorcerer',
+    name: '虎杖高專制服',
+    series: '咒術迴戰',
+    emoji: '🌀',
+    desc: '深藍高專外套搭鮮紅連帽衫、金色旋渦鈕扣與粉橘短髮。',
+    swatchClass: 'from-slate-900 via-indigo-950 to-red-600',
+    accentHex: '#dc2626',
+  },
+  {
+    id: 'ani_eva_plugsuit',
+    name: '初號機裝甲',
+    series: '新世紀福音戰士',
+    emoji: '🤖',
+    desc: '經典紫綠裝甲、雙肩拘束器、額角與橙色關節塗裝。',
+    swatchClass: 'from-purple-800 via-violet-700 to-lime-400',
+    accentHex: '#84cc16',
+  },
+  {
+    id: 'ani_demon_check',
+    name: '灶門格紋羽織',
+    series: '鬼滅之刃',
+    emoji: '🔥',
+    desc: '黑×青綠市松格紋羽織、鬼殺隊服與白皮帶、花札耳飾與日輪刀。',
+    swatchClass: 'from-teal-600 via-stone-900 to-teal-500',
+    accentHex: '#1ea87c',
+  },
+  {
+    id: 'ani_survey_cape',
+    name: '調查兵團披風',
+    series: '進擊的巨人',
+    emoji: '🕊️',
+    desc: '灰綠連帽披風與自由之翼徽章、棕短外套、立體機動綁帶與刀鞘。',
+    swatchClass: 'from-green-900 via-emerald-800 to-amber-700',
+    accentHex: '#2f5d3a',
+  },
+  {
+    id: 'ani_straw_captain',
+    name: '草帽船長服',
+    series: '航海王',
+    emoji: '🏴‍☠️',
+    desc: '紅緞帶草帽、敞開鮮紅外套與 X 傷痕、金黃腰帶與毛邊藍短褲。',
+    swatchClass: 'from-red-600 via-amber-400 to-blue-600',
+    accentHex: '#dc2626',
+  },
+  {
+    id: 'ani_turtle_martial',
+    name: '龜派武道服',
+    series: '七龍珠',
+    emoji: '🐉',
+    desc: '橙紅武道服、寶藍內衣與蝴蝶結腰帶、「龜」字徽章與黑刺髮。',
+    swatchClass: 'from-orange-500 via-amber-500 to-blue-700',
+    accentHex: '#f26519',
+  },
+  {
+    id: 'ani_leaf_shinobi',
+    name: '木葉上忍背心',
+    series: '火影忍者',
+    emoji: '🍃',
+    desc: '軍綠戰術背心、護額頭帶、胸口雙袋、背後捲軸與旋渦標記。',
+    swatchClass: 'from-lime-900 via-slate-800 to-red-600',
+    accentHex: '#536b43',
+  },
+  {
+    id: 'ani_sao_swordsman',
+    name: '黑衣劍士風衣',
+    series: '刀劍神域',
+    emoji: '⚔️',
+    desc: '高領漆黑長風衣、銀灰斜胸帶與扣環，背負闡釋者與逐闇者雙劍。',
+    swatchClass: 'from-stone-950 via-slate-800 to-teal-400',
+    accentHex: '#475569',
+  },
+  {
+    id: 'ani_spy_assassin',
+    name: '黃昏優雅西裝',
+    series: '間諜家家酒',
+    emoji: '🕵️',
+    desc: '灰綠三件式西裝、暗紅領帶、金髮造型與棕色間諜手提箱。',
+    swatchClass: 'from-teal-900 via-emerald-800 to-rose-700',
+    accentHex: '#486658',
+  },
+];
+
+export function getAnimeOutfitById(id: string | null | undefined): AnimeOutfitDef | null {
+  if (!id) return null;
+  return ANIME_OUTFITS.find((o) => o.id === id) ?? null;
+}
+
+/**
+ * Equal-odds gachapon outfit roll (no rarity tiers):
+ * All 10 anime collaboration outfits share the exact same draw chance.
+ * Prioritizes unowned outfits so players can collect all 10 sets cleanly;
+ * once all 10 are owned, returns a uniform random duplicate (caller refunds +5 pts).
+ */
+export function rollGachaOutfit(
+  roll: number,
+  ownedOutfits: string[]
+): { outfit: AnimeOutfitDef; isNew: boolean } | null {
+  if (roll >= 0.24) return null;
+
+  const ownedSet = new Set(ownedOutfits);
+  const unowned = ANIME_OUTFITS.filter((o) => !ownedSet.has(o.id));
+  if (unowned.length > 0) {
+    const picked = unowned[Math.floor(Math.random() * unowned.length)];
+    return { outfit: picked, isNew: true };
+  }
+
+  const picked = ANIME_OUTFITS[Math.floor(Math.random() * ANIME_OUTFITS.length)];
+  return { outfit: picked, isNew: false };
+}

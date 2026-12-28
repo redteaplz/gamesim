@@ -1,7 +1,10 @@
 import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { pushOutsideObstacles } from '../../platform/roomGeometry';
+import { drawAngerMark } from './petInteraction';
 
-type CatMode =
+export type CatFoodKind = 'cat_food' | 'sea_bream';
+
+export type CatMode =
   | 'idle'
   | 'walk'
   | 'sit'
@@ -10,7 +13,9 @@ type CatMode =
   | 'stretch'
   | 'groom'
   | 'yarn'
-  | 'wand';
+  | 'wand'
+  | 'eat'
+  | 'fight';
 
 const HAPPY_REACTIONS = [
   '喵～',
@@ -70,6 +75,29 @@ function pickDeterministicWaypoint(
   return { x: slot % 2 === 0 ? 30 : 70, y: 72 };
 }
 
+export function getCatScheduledPos(
+  nowMs: number,
+  openPlaza: boolean,
+  roomSeed = 'lobby',
+  fatLevel = 0
+): { x: number; y: number } {
+  const roomSeedNum = hashStr(roomSeed || 'lobby');
+  const slot = Math.floor(nowMs / CAT_SLOT_MS);
+  const slotElapsedMs = nowMs - slot * CAT_SLOT_MS;
+  const prevSpot = pickDeterministicWaypoint(slot - 1, openPlaza, roomSeedNum);
+  const nextSpot = pickDeterministicWaypoint(slot, openPlaza, roomSeedNum);
+  const dx = nextSpot.x - prevSpot.x;
+  const dy = nextSpot.y - prevSpot.y;
+  const dist = Math.hypot(dx, dy);
+  const speedPctPerSec = Math.max(5.5, 8.2 - fatLevel * 0.8);
+  const walkDurMs = Math.max(1200, Math.min(5400, (dist / speedPctPerSec) * 1000));
+  if (slotElapsedMs < walkDurMs && dist > 0.6) {
+    const p = Math.max(0, Math.min(1, slotElapsedMs / walkDurMs));
+    return { x: prevSpot.x + dx * p, y: prevSpot.y + dy * p };
+  }
+  return { x: nextSpot.x, y: nextSpot.y };
+}
+
 /**
  * Detailed animated wandering ginger-cream tabby cat that lives in the lobby room.
  * Roaming position and idle/sleep/groom/yarn modes are deterministically derived from the
@@ -88,6 +116,9 @@ export class LobbyCatEntity {
   private mode: CatMode = 'sit';
   private happyTimer = 0;
   private wandTimer = 0;
+  private eatTimer = 0;
+  private eatDuration = 2.8;
+  private eatFood: CatFoodKind | null = null;
 
   private isBlinking = false;
   private earTwitch = 0;
@@ -131,6 +162,18 @@ export class LobbyCatEntity {
     return { xPct: this.xPct, yPct: this.yPct, reaction };
   }
 
+  public interactFeed(foodKind: CatFoodKind): { xPct: number; yPct: number } {
+    this.eatFood = foodKind;
+    this.eatDuration = 2.8;
+    this.eatTimer = this.eatDuration;
+    this.wandTimer = 0;
+    this.happyTimer = 1.2;
+    this.mode = 'eat';
+    this.hopElapsed = 0;
+    this.clearBubble();
+    return { xPct: this.xPct, yPct: this.yPct };
+  }
+
   public interactWand(customReaction?: string): { xPct: number; yPct: number; reaction: string } {
     const reaction =
       customReaction || WAND_REACTIONS[this.reactionIdx % WAND_REACTIONS.length];
@@ -138,6 +181,8 @@ export class LobbyCatEntity {
     this.mode = 'wand';
     this.wandTimer = 4.2;
     this.happyTimer = 0;
+    this.eatTimer = 0;
+    this.eatFood = null;
     this.hopElapsed = 0;
     this.clearBubble();
     return { xPct: this.xPct, yPct: this.yPct, reaction };
@@ -175,7 +220,8 @@ export class LobbyCatEntity {
     openPlaza: boolean,
     nowMs = Date.now(),
     roomSeed = 'lobby',
-    fatLevel: 0 | 1 | 2 | 3 = this.fatLevel
+    fatLevel: 0 | 1 | 2 | 3 = this.fatLevel,
+    override?: { xPct: number; yPct: number; facing: 1 | -1; mode: CatMode } | null
   ): void {
     this.scalePx = Math.min(1.12, Math.max(0.84, stageW / 860));
     this.fatLevel = fatLevel;
@@ -223,7 +269,15 @@ export class LobbyCatEntity {
     const walkDurMs = Math.max(1200, Math.min(5400, (dist / speedPctPerSec) * 1000));
 
     let scheduledMode: CatMode;
-    if (slotElapsedMs < walkDurMs && dist > 0.6) {
+    if (override) {
+      this.xPct = override.xPct;
+      this.yPct = override.yPct;
+      this.facing = override.facing;
+      if (override.mode === 'walk') {
+        this.walkPhase = (nowMs / 1000) * 11.5;
+      }
+      scheduledMode = override.mode;
+    } else if (slotElapsedMs < walkDurMs && dist > 0.6) {
       const p = Math.max(0, Math.min(1, slotElapsedMs / walkDurMs));
       this.xPct = prevSpot.x + dx * p;
       this.yPct = prevSpot.y + dy * p;
@@ -250,13 +304,25 @@ export class LobbyCatEntity {
       }
     }
 
-    if (this.wandTimer > 0) {
+    if (override?.mode === 'fight') {
+      // Fighting strictly overrides wandering & active menu animations
+      this.eatTimer = 0;
+      this.eatFood = null;
+      this.wandTimer = 0;
+      this.happyTimer = 0;
+      this.mode = 'fight';
+      this.clearBubble();
+    } else if (this.eatTimer > 0) {
+      this.eatTimer -= dtSec;
+      this.mode = 'eat';
+    } else if (this.wandTimer > 0) {
       this.wandTimer -= dtSec;
       this.mode = 'wand';
     } else if (this.happyTimer > 0) {
       this.happyTimer -= dtSec;
       this.mode = 'happy';
     } else {
+      this.eatFood = null;
       this.mode = scheduledMode;
     }
 
@@ -322,12 +388,15 @@ export class LobbyCatEntity {
     const isGroom = this.mode === 'groom';
     const isYarn = this.mode === 'yarn';
     const isWand = this.mode === 'wand';
+    const isEat = this.mode === 'eat';
+    const isFight = this.mode === 'fight';
 
     const breath = Math.sin(timeSec * (isSleep ? 2.2 : 3.4)) * 0.9 * s;
     const walkBob = isWalk ? -Math.abs(Math.sin(this.walkPhase)) * 2.2 * s : 0;
     const wandLeapY = isWand ? -Math.max(0, Math.sin(timeSec * 6.5)) * 12 * s : 0;
-    const tailFreq = isHappy || isWand ? 12 : isYarn ? 9.5 : isSleep ? 1.5 : 3.2;
-    const tailAmp = isHappy || isWand ? 8.5 : isYarn ? 7.2 : isSleep ? 2.5 : 5.2;
+    const fightBounceY = isFight ? -Math.abs(Math.sin(timeSec * 14)) * 5 * s : 0;
+    const tailFreq = isFight ? 18 : isHappy || isWand || isEat ? 12 : isYarn ? 9.5 : isSleep ? 1.5 : 3.2;
+    const tailAmp = isFight ? 11 : isHappy || isWand || isEat ? 8.5 : isYarn ? 7.2 : isSleep ? 2.5 : 5.2;
 
     // Ground soft contact shadow (scales wider as cat gets chonkier!)
     g.ellipse(0, 3 * s, ((isSleep ? 18 : 16) + fat * 3.2) * s, (5.5 + fat * 0.7) * s)
@@ -341,7 +410,7 @@ export class LobbyCatEntity {
     const PINK_EAR = 0xfda4af;
 
     const baseX = 0;
-    const baseY = hopY + walkBob + wandLeapY;
+    const baseY = hopY + walkBob + wandLeapY + fightBounceY;
 
     g.scale.set(dir * squashX, squashY);
 
@@ -412,25 +481,27 @@ export class LobbyCatEntity {
 
     // --- 1. Animated Smooth Curved Tail (rooted squarely inside hip behind body) ---
     const sitLike = isSit || isGroom;
-    const crouchLike = isStretch || isYarn;
+    const crouchLike = isStretch || isYarn || isEat;
     const tailBaseX = (sitLike ? -7.5 : -10.5) * s * fatBodyW;
     const tailBaseY = (sitLike ? -5.5 : crouchLike ? -10 : -9.5) * s + baseY;
     const sway = Math.sin(timeSec * tailFreq) * (tailAmp * 0.62) * s;
-    const tailLenY = (isHappy || isWand ? -19 : isYarn ? -17 : isStretch ? -16 : sitLike ? -13 : -12) * s;
+    const tailLenY = (isFight ? -24 : isHappy || isWand || isEat ? -19 : isYarn ? -17 : isStretch ? -16 : sitLike ? -13 : -12) * s;
     const cp1X = tailBaseX - (sitLike ? 9.5 : 8.5) * s;
     const cp1Y = tailBaseY + (sitLike ? 2.5 : -1.5) * s;
     const cp2X = tailBaseX - (sitLike ? 11.5 : 10.5) * s + sway * 0.45;
     const cp2Y = tailBaseY + tailLenY * 0.68;
-    const tailTipX = tailBaseX - (sitLike ? 9.0 : 12.0) * s + sway;
+    const tailTipX = tailBaseX - (isFight ? 7.5 : sitLike ? 9.0 : 12.0) * s + sway;
     const tailTipY = tailBaseY + tailLenY + Math.cos(timeSec * tailFreq) * 1.4 * s;
+    const tailWOuter = (isFight ? 10.2 : 6.8) * s;
+    const tailWInner = (isFight ? 7.4 : 4.3) * s;
     g.moveTo(tailBaseX, tailBaseY)
       .bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, tailTipX, tailTipY)
-      .stroke({ color: FUR_OUTLINE, width: 6.8 * s, cap: 'round' });
+      .stroke({ color: FUR_OUTLINE, width: tailWOuter, cap: 'round' });
     g.moveTo(tailBaseX, tailBaseY)
       .bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, tailTipX, tailTipY)
-      .stroke({ color: FUR_MAIN, width: 4.3 * s, cap: 'round' });
+      .stroke({ color: FUR_MAIN, width: tailWInner, cap: 'round' });
     // Cute cream tail tip
-    g.circle(tailTipX, tailTipY, 2.2 * s).fill(FUR_LIGHT);
+    g.circle(tailTipX, tailTipY, (isFight ? 3.2 : 2.2) * s).fill(FUR_LIGHT);
 
     // --- 2. Back Paws ---
     const legStrideA = isWalk ? Math.sin(this.walkPhase) * 4.2 * s : 0;
@@ -544,8 +615,9 @@ export class LobbyCatEntity {
     }
 
     // --- 5. Head, Ears, Eyes, Whiskers ---
-    const hx = (sitLike ? 2 : isStretch ? 10 : isYarn ? 9.5 : 8.5) * s + (fat > 0 ? fat * 0.8 * s : 0);
-    const hy = (sitLike ? -20 : isStretch ? -12 : isYarn ? -13.5 : -15) * s + baseY + breath * 0.55 + (isGroom ? groomLift * 1.4 * s : 0);
+    const eatChompBob = isEat ? Math.abs(Math.sin(timeSec * 11)) * 5.2 * s : 0;
+    const hx = (sitLike ? 2 : isEat ? 11.5 : isStretch ? 10 : isYarn ? 9.5 : 8.5) * s + (fat > 0 ? fat * 0.8 * s : 0);
+    const hy = (sitLike ? -20 : isEat ? -9.5 : isStretch ? -12 : isYarn ? -13.5 : -15) * s + baseY + breath * 0.55 + (isGroom ? groomLift * 1.4 * s : 0) + eatChompBob;
     const earTwitchOffset = Math.sin(this.earTwitch * Math.PI * 3) * 2.4 * s * this.earTwitch;
 
     // Back ear
@@ -584,15 +656,21 @@ export class LobbyCatEntity {
       .lineTo(hx + 0.8 * s, hy - 4.5 * s)
       .stroke({ color: FUR_STRIPE, width: 1.4 * s, cap: 'round' });
 
-    // Cute rosy cheeks when happy / grooming / playing
-    if (isHappy || isGroom || isWand || isYarn) {
+    // Cute rosy cheeks when happy / grooming / playing / eating
+    if (isHappy || isGroom || isWand || isYarn || isEat) {
       g.ellipse(hx - 3.6 * s, hy + 2.4 * s, 2.2 * s, 1.3 * s).fill({ color: 0xfb7185, alpha: 0.6 });
       g.ellipse(hx + 6.4 * s, hy + 2.4 * s, 2.2 * s, 1.3 * s).fill({ color: 0xfb7185, alpha: 0.6 });
     }
 
     // Expressive eyes
     const eyeY = hy - 0.6 * s;
-    if (isHappy || isWand) {
+    if (isFight) {
+      // Angry > < eyes
+      g.moveTo(hx - 4.2 * s, eyeY - 1.8 * s).lineTo(hx - 1.2 * s, eyeY).lineTo(hx - 4.2 * s, eyeY + 1.8 * s)
+        .stroke({ color: FUR_OUTLINE, width: 1.8 * s, cap: 'round', join: 'round' });
+      g.moveTo(hx + 6.4 * s, eyeY - 1.8 * s).lineTo(hx + 3.4 * s, eyeY).lineTo(hx + 6.4 * s, eyeY + 1.8 * s)
+        .stroke({ color: FUR_OUTLINE, width: 1.8 * s, cap: 'round', join: 'round' });
+    } else if (isHappy || isWand || isEat) {
       // Happy ^ ^ arcs
       g.beginPath()
         .arc(hx - 2.2 * s, eyeY + 0.8 * s, 2 * s, Math.PI + 0.25, -0.25)
@@ -620,24 +698,33 @@ export class LobbyCatEntity {
       g.circle(hx + 3.9 * s, eyeY - 0.6 * s, 0.8 * s).fill(0xffffff);
     }
 
-    // Pink nose & cute w mouth
+    // Pink nose & mouth
     g.circle(hx + 1.6 * s, hy + 1.9 * s, 1.2 * s).fill(PINK_EAR);
-    g.moveTo(hx + 1.6 * s, hy + 2.8 * s)
-      .lineTo(hx + 0.2 * s, hy + 4.0 * s)
-      .moveTo(hx + 1.6 * s, hy + 2.8 * s)
-      .lineTo(hx + 3.1 * s, hy + 4.0 * s)
-      .stroke({ color: FUR_OUTLINE, width: 1.0 * s, cap: 'round' });
+    if (isFight) {
+      // Open hissing mouth with tiny fang
+      g.ellipse(hx + 2.2 * s, hy + 4.5 * s, 3.0 * s, 2.2 * s)
+        .fill(0x9f123c)
+        .stroke({ color: FUR_OUTLINE, width: 0.9 * s });
+      g.poly([hx + 0.6 * s, hy + 3.0 * s, hx + 1.5 * s, hy + 4.6 * s, hx + 2.4 * s, hy + 3.0 * s]).fill(0xffffff);
+    } else {
+      g.moveTo(hx + 1.6 * s, hy + 2.8 * s)
+        .lineTo(hx + 0.2 * s, hy + 4.0 * s)
+        .moveTo(hx + 1.6 * s, hy + 2.8 * s)
+        .lineTo(hx + 3.1 * s, hy + 4.0 * s)
+        .stroke({ color: FUR_OUTLINE, width: 1.0 * s, cap: 'round' });
+    }
 
-    // Cute tiny pink licking tongue during groom mode!
-    if (isGroom && groomLift > 0.35) {
-      g.ellipse(hx + 2.2 * s, hy + (4.2 + groomLift * 0.9) * s, 1.5 * s, 1.8 * s)
+    // Cute tiny pink licking tongue during groom / munching eat mode!
+    if ((isGroom && groomLift > 0.35) || (isEat && Math.sin(timeSec * 14) > 0.1)) {
+      g.ellipse(hx + 2.2 * s, hy + (4.2 + (isGroom ? groomLift * 0.9 : 0.7)) * s, 1.5 * s, 1.8 * s)
         .fill(0xfb7185)
         .stroke({ color: 0xbe123c, width: 0.6 * s });
-      // Tiny clean shine sparkle floating near ear
-      const spX = hx - 9.5 * s;
-      const spY = hy - 10 * s + Math.sin(timeSec * 5) * 2 * s;
-      g.poly([spX, spY - 3 * s, spX + 1 * s, spY - 1 * s, spX + 3 * s, spY, spX + 1 * s, spY + 1 * s, spX, spY + 3 * s, spX - 1 * s, spY + 1 * s, spX - 3 * s, spY, spX - 1 * s, spY - 1 * s])
-        .fill({ color: 0xfef08a, alpha: groomLift });
+      if (isGroom) {
+        const spX = hx - 9.5 * s;
+        const spY = hy - 10 * s + Math.sin(timeSec * 5) * 2 * s;
+        g.poly([spX, spY - 3 * s, spX + 1 * s, spY - 1 * s, spX + 3 * s, spY, spX + 1 * s, spY + 1 * s, spX, spY + 3 * s, spX - 1 * s, spY + 1 * s, spX - 3 * s, spY, spX - 1 * s, spY - 1 * s])
+          .fill({ color: 0xfef08a, alpha: groomLift });
+      }
     }
 
     // Delicate whiskers
@@ -712,6 +799,64 @@ export class LobbyCatEntity {
       g.ellipse(featherX + 3 * s, featherY + 1 * s, 5.5 * s, 2.5 * s).fill(0xf43f5e);
       g.ellipse(featherX, featherY - 1 * s, 4.5 * s, 2.4 * s).fill(0xfacc15);
       g.circle(featherX, featherY, 2.2 * s).fill(0xfef08a);
+    }
+
+    // --- 8. Animated Feeding Bowl / Sea Bream Prop (when mode === 'eat') ---
+    if (isEat) {
+      const progress = Math.max(0, Math.min(1, 1 - this.eatTimer / Math.max(0.1, this.eatDuration)));
+      const remain = Math.max(0.08, 1 - progress * 0.9);
+      const bx = 22 * s;
+      const by = 2.5 * s;
+      // Ground shadow under bowl
+      g.ellipse(bx, by + 3.2 * s, 10.5 * s, 3.2 * s).fill({ color: 0x0f172a, alpha: 0.24 });
+      if (this.eatFood === 'sea_bream') {
+        // Ceramic fish plate
+        g.ellipse(bx, by, 10.8 * s, 4.2 * s)
+          .fill(0xf8fafc)
+          .stroke({ color: 0x94a3b8, width: 1.3 * s });
+        g.ellipse(bx, by - 0.3 * s, 8.2 * s, 2.8 * s).fill(0xe0f2fe);
+        if (progress < 0.82) {
+          // Pink-silver sea bream shrinking as eaten
+          g.ellipse(bx - 1 * s, by - 2 * s, 7.2 * s * remain, 3.8 * s * remain)
+            .fill(0xfb7185)
+            .stroke({ color: 0x9f123c, width: 1.1 * s });
+          g.poly([
+            bx + 5 * s * remain, by - 2 * s,
+            bx + 9.2 * s * remain, by - 4.8 * s * remain,
+            bx + 9.2 * s * remain, by + 0.8 * s * remain,
+          ]).fill(0xf43f5e);
+        } else {
+          // Cute tiny fishbone left behind!
+          g.moveTo(bx - 5.5 * s, by - 1.4 * s).lineTo(bx + 5.5 * s, by - 1.4 * s)
+            .moveTo(bx - 2.5 * s, by - 3.2 * s).lineTo(bx - 2.5 * s, by + 0.4 * s)
+            .moveTo(bx + 0.5 * s, by - 3.2 * s).lineTo(bx + 0.5 * s, by + 0.4 * s)
+            .moveTo(bx + 3.2 * s, by - 2.8 * s).lineTo(bx + 3.2 * s, by)
+            .stroke({ color: 0x64748b, width: 1.2 * s, cap: 'round' });
+        }
+      } else {
+        // Warm amber cat food bowl
+        g.ellipse(bx, by + 0.4 * s, 9.2 * s, 4.2 * s)
+          .fill(0xf59e0b)
+          .stroke({ color: 0x78350f, width: 1.3 * s });
+        g.ellipse(bx, by - 2.0 * s, 8.2 * s, 3.0 * s)
+          .fill(0xfef3c7)
+          .stroke({ color: 0x92400e, width: 1.0 * s });
+        // Kibble mound shrinking as cat chomps
+        g.ellipse(bx, by - 2.6 * s, 6.2 * s * remain, 2.6 * s * remain).fill(0x92400e);
+        if (progress < 0.7) {
+          g.circle(bx - 2.2 * s * remain, by - 3.4 * s * remain, 1.3 * s).fill(0xb45309);
+          g.circle(bx + 1.8 * s * remain, by - 3.2 * s * remain, 1.2 * s).fill(0x78350f);
+        }
+      }
+      // Flying happy crumbs
+      if (Math.sin(timeSec * 15) > 0.25) {
+        g.circle(bx - 4 * s, by - 8 * s - Math.abs(Math.sin(timeSec * 12)) * 5 * s, 1.4 * s).fill(0xfde047);
+      }
+    }
+
+    // --- 9. Anger mark during fight ---
+    if (isFight) {
+      drawAngerMark(g, hx - 6 * s, hy - 14 * s, s, timeSec);
     }
   }
 
