@@ -518,6 +518,7 @@ interface NewYearHotpotCenterProps {
   splashTick: number;
   interactionLocked?: boolean;
   onDrop: () => void;
+  onRequestDropWalk?: (onArrived: () => void) => void;
   onDrinkSoup: () => void;
   onLockedInteract?: () => void;
 }
@@ -533,6 +534,7 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
   splashTick,
   interactionLocked = false,
   onDrop,
+  onRequestDropWalk,
   onDrinkSoup,
   onLockedInteract,
 }) => {
@@ -589,7 +591,12 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
     }
     if (carriedIngredient) {
       sfx.click();
-      setConfirmDropItem(carriedIngredient);
+      const targetItem = carriedIngredient;
+      if (onRequestDropWalk) {
+        onRequestDropWalk(() => setConfirmDropItem(targetItem));
+      } else {
+        setConfirmDropItem(targetItem);
+      }
       return;
     }
     sfx.click();

@@ -31,9 +31,11 @@ import {
   createAdminRoomAdapter,
   deleteAdminGameHistory,
   fetchAdminGameHistory,
+  fetchAdminMaintenance,
   fetchAdminTheme,
   fetchSecretBank,
   isAdminFirebaseConfigured,
+  saveAdminMaintenance,
   saveAdminTheme,
   saveSecretBank,
   signInAdminWithGoogle,
@@ -46,6 +48,11 @@ import {
   loadLocalGameHistory,
 } from '../platform/adapters/localAdapter';
 import { getGameMeta } from '../platform/gameRegistry';
+import {
+  DEFAULT_MAINTENANCE_MESSAGE,
+  subscribeMaintenanceMode,
+  type MaintenanceConfig,
+} from '../platform/maintenance';
 import {
   DEFAULT_THEME_ID,
   NEWYEAR_ROOM_CODE,
@@ -145,6 +152,14 @@ export const AdminView: React.FC = () => {
   const [themeSaving, setThemeSaving] = useState(false);
   const [themeSavedNotice, setThemeSavedNotice] = useState(false);
   const [themeError, setThemeError] = useState('');
+  const [maintenance, setMaintenance] = useState<MaintenanceConfig>({
+    enabled: false,
+    message: DEFAULT_MAINTENANCE_MESSAGE,
+    updatedAt: 0,
+  });
+  const [maintenanceSaving, setMaintenanceSaving] = useState(false);
+  const [maintenanceSavedNotice, setMaintenanceSavedNotice] = useState(false);
+  const [maintenanceError, setMaintenanceError] = useState('');
   const [secretBank, setSecretBank] = useState<SecretBankData>({
     name: '秘密題庫',
     updatedAt: 0,
@@ -242,12 +257,40 @@ export const AdminView: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    return subscribeMaintenanceMode(setMaintenance);
+  }, []);
+
+  useEffect(() => {
     if (activeTab === 'theme' && firebaseConfigured && user && !accessDenied) {
       void fetchAdminTheme()
         .then((next) => setAppTheme(next))
         .catch(() => {});
+      void fetchAdminMaintenance()
+        .then((next) => setMaintenance(next))
+        .catch(() => {});
     }
   }, [activeTab, firebaseConfigured, user, accessDenied]);
+
+  const handleSaveMaintenance = async (enabled: boolean, message: string) => {
+    setMaintenanceSaving(true);
+    setMaintenanceError('');
+    setMaintenanceSavedNotice(false);
+    try {
+      const saved = await saveAdminMaintenance(enabled, message);
+      setMaintenance(saved);
+      setMaintenanceSavedNotice(true);
+      window.setTimeout(() => setMaintenanceSavedNotice(false), 2200);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (msg.toLowerCase().includes('permission_denied')) {
+        setMaintenanceError('無權限寫入 appConfig/maintenance，請確認 Firebase 安全規則已更新且登入帳號正確。');
+      } else {
+        setMaintenanceError(msg || '儲存維修設定失敗');
+      }
+    } finally {
+      setMaintenanceSaving(false);
+    }
+  };
 
   const handleSelectTheme = async (nextTheme: AppThemeId) => {
     setThemeSaving(true);
@@ -720,18 +763,25 @@ export const AdminView: React.FC = () => {
                   }`}
                 >
                   <Palette className="h-3.5 w-3.5" />
-                  佈景主題（{appTheme === 'christmas' ? '🎄 聖誕' : appTheme === 'newyear' ? '🎆 跨年' : '🎉 預設'}）
+                  佈景主題與維修{maintenance.enabled ? '（⚠️ 維修中）' : ''}（{appTheme === 'christmas' ? '🎄 聖誕' : appTheme === 'newyear' ? '🎆 跨年' : '🎉 預設'}）
                 </button>
               </div>
 
               {activeTab === 'theme' ? (
                 <AdminThemePanel
                   activeTheme={appTheme}
+                  maintenance={maintenance}
                   firebaseConfigured={firebaseConfigured}
                   saving={themeSaving}
                   savedNotice={themeSavedNotice}
+                  maintenanceSaving={maintenanceSaving}
+                  maintenanceSavedNotice={maintenanceSavedNotice}
+                  maintenanceError={maintenanceError}
                   error={themeError}
                   onSelectTheme={(t) => void handleSelectTheme(t)}
+                  onSaveMaintenance={(enabled, msg) =>
+                    void handleSaveMaintenance(enabled, msg)
+                  }
                 />
               ) : activeTab === 'secret' ? (
                 firebaseConfigured ? (

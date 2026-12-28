@@ -65,6 +65,8 @@ export interface PixiPlayerSnapshot {
   petKind?: 'luck' | 'devil' | 'shiba' | 'kitty' | 'fox' | 'duck' | 'snowman' | 'ingot' | null;
   /** Equipped walking footprint / trail effect */
   trailKind?: 'snow_step' | 'star_dust' | 'paw_print' | 'petal_trail' | null;
+  /** Currently carried hotpot ingredient or pet food ID */
+  carryItemId?: string | null;
   /** Synced cheers clinking-glasses overhead animation timestamps */
   cheersStartAt?: number;
   cheersUntil?: number;

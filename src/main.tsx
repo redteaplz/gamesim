@@ -13,11 +13,20 @@ function isAdminHash(): boolean {
   return window.location.hash.replace(/\/+$/, '') === '#/admin';
 }
 
+function isAdminPlayHash(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.location.hash.replace(/\/+$/, '') === '#/admin-play';
+}
+
 export function RootRouter() {
   const [adminMode, setAdminMode] = useState<boolean>(isAdminHash);
+  const [adminPlayMode, setAdminPlayMode] = useState<boolean>(isAdminPlayHash);
 
   useEffect(() => {
-    const onHashChange = () => setAdminMode(isAdminHash());
+    const onHashChange = () => {
+      setAdminMode(isAdminHash());
+      setAdminPlayMode(isAdminPlayHash());
+    };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
@@ -36,7 +45,7 @@ export function RootRouter() {
     );
   }
 
-  return <App />;
+  return <App adminBypass={adminPlayMode} />;
 }
 
 createRoot(document.getElementById('root')!).render(

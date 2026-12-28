@@ -1237,6 +1237,33 @@ export class RoomStageEngine {
             }
           : null;
 
+      // Follow nearest online non-dead player carrying cat_food / dog_food (when not fighting)
+      let catFollowTarget: { xPct: number; yPct: number } | null = null;
+      let dogFollowTarget: { xPct: number; yPct: number } | null = null;
+      if (!meetup.isFighting) {
+        let bestCatDist = Infinity;
+        let bestDogDist = Infinity;
+        for (const p of snap.players) {
+          if (p.isOffline || p.isDead) continue;
+          const live = this.playerStates.get(p.id);
+          const px = live ? live.x : p.targetX;
+          const py = live ? live.y : p.targetY;
+          if (p.carryItemId === 'cat_food') {
+            const d = Math.hypot(px - this.cat.xPct, py - this.cat.yPct);
+            if (d < bestCatDist) {
+              bestCatDist = d;
+              catFollowTarget = { xPct: px, yPct: py };
+            }
+          } else if (p.carryItemId === 'dog_food') {
+            const d = Math.hypot(px - this.dog.xPct, py - this.dog.yPct);
+            if (d < bestDogDist) {
+              bestDogDist = d;
+              dogFollowTarget = { xPct: px, yPct: py };
+            }
+          }
+        }
+      }
+
       this.cat.update(
         dtSec,
         w,
@@ -1246,7 +1273,8 @@ export class RoomStageEngine {
         nowMs,
         seed,
         snap.catFatLevel ?? 0,
-        catOverride
+        catOverride,
+        catFollowTarget
       );
       this.cat.container.zIndex = Math.round(this.cat.yPct * 10);
       this.dog.update(
@@ -1257,7 +1285,8 @@ export class RoomStageEngine {
         openPlazaFlag,
         nowMs,
         seed,
-        dogOverride
+        dogOverride,
+        dogFollowTarget
       );
       this.dog.container.zIndex = Math.round(this.dog.yPct * 10);
 

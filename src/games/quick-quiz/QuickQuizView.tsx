@@ -35,6 +35,11 @@ import {
   resolveQuestionsFromSettings,
   resolveSelectedBankIds,
 } from './questionBanks';
+import {
+  getQuestionDifficulty,
+  QUIZ_DIFFICULTY_META,
+  resolveSelectedDifficulties,
+} from './difficulty';
 import { evaluateRound } from './scoring';
 import type {
   QuizAnswerAction,
@@ -499,6 +504,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
               id: nextFull.id,
               prompt: nextFull.prompt,
               options: nextFull.options,
+              difficulty: nextFull.difficulty ?? getQuestionDifficulty(nextFull),
             },
           }
         : {}),
@@ -557,6 +563,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   const handleReplay = async () => {
     if (!isHost) return;
     const selectedBankIds = resolveSelectedBankIds(settings, extraBanks);
+    const selectedDifficulties = resolveSelectedDifficulties(settings);
     const bankId =
       selectedBankIds.length === 1 ? selectedBankIds[0] : MIXED_BANK_ID;
     const bankName = formatSelectedBankNames(selectedBankIds, extraBanks);
@@ -565,7 +572,8 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       selectedBankIds,
       useSecret ? secretBankQuestions : null,
       requestedCount,
-      extraBanks
+      extraBanks,
+      selectedDifficulties
     );
 
     if (orderedIds.length === 0) return;
@@ -592,6 +600,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
               id: firstFull.id,
               prompt: firstFull.prompt,
               options: firstFull.options,
+              difficulty: firstFull.difficulty ?? getQuestionDifficulty(firstFull),
             },
           }
         : {}),
@@ -608,6 +617,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       'meta/settings/bankId': bankId,
       'meta/settings/bankIds': selectedBankIds,
       'meta/settings/bankName': bankName,
+      'meta/settings/difficulties': selectedDifficulties,
       'meta/settings/questionIds': isStrictHost ? [] : orderedIds,
       actions: null,
       state: startState,
@@ -962,6 +972,20 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
           <span className="rounded-lg bg-rose-100 px-2 py-0.5 text-[11px] font-black text-rose-700 sm:px-2.5 sm:text-xs">
             第 {gameState.roundIndex + 1}/{gameState.totalRounds} 題
           </span>
+          {currentQuestion && (() => {
+            const diffLevel =
+              fullQuestion?.difficulty ??
+              (currentQuestion as { difficulty?: 1 | 2 | 3 }).difficulty ??
+              getQuestionDifficulty(currentQuestion);
+            const meta = QUIZ_DIFFICULTY_META[diffLevel];
+            return (
+              <span
+                className={`rounded-lg px-2 py-0.5 text-[10px] font-black sm:text-[11px] ${meta.cls}`}
+              >
+                {meta.label}
+              </span>
+            );
+          })()}
           <span className="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-bold text-stone-600 sm:text-xs">
             <Users className="h-3 w-3" />
             {answeredCount}/{players.length} 已答
