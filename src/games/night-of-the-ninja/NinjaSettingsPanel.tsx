@@ -109,8 +109,20 @@ export const NinjaSettingsPanel: React.FC<NinjaSettingsPanelProps> = ({
         </span>
       </button>
 
-      <div className="rounded-2xl border border-indigo-200 bg-indigo-50/80 px-3.5 py-2.5 text-[11px] font-semibold text-indigo-900">
-        目前房間 <strong>{playerCount} 人</strong>（支援 3–11 人，奇數人會自動加入「浪人」）。
+      <div
+        className={`rounded-2xl border px-3.5 py-2.5 text-[11px] font-semibold ${
+          playerCount < 4 || playerCount > 11
+            ? 'border-rose-200 bg-rose-50 text-rose-800'
+            : 'border-indigo-200 bg-indigo-50/80 text-indigo-900'
+        }`}
+      >
+        目前房間 <strong>{playerCount} 人</strong>（支援 4–11 人，奇數人會自動加入「浪人」
+        {playerCount < 4
+          ? '，目前人數不足無法開局'
+          : playerCount > 11
+            ? '，目前人數超過上限無法開局'
+            : ''}
+        ）。
       </div>
     </div>
   );

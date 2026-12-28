@@ -34,7 +34,7 @@ export const GAME_REGISTRY: GameModuleMeta[] = [
     description:
       '拆彈小組 vs 爆破客！每人每輪面朝下發放引線牌（5→4→3→2 張），靠報牌與吹牛互相試探，輪流剪斷對手的線——集齊解除線獲勝，剪中炸彈即爆！（BETA）',
     icon: '🧨',
-    minPlayers: 3,
+    minPlayers: 4,
     maxPlayers: 8,
     durationLabel: '約 5–10 分鐘',
     status: 'available',
@@ -48,7 +48,7 @@ export const GAME_REGISTRY: GameModuleMeta[] = [
     description:
       '蓮花派 vs 仙鶴派（奇數加入浪人）！完整 33 張忍者牌，輪抽選牌後依順位結算，存活階級最高流派贏得榮譽標記，先得 10 分奪冠！（BETA）',
     icon: '🥷',
-    minPlayers: 3,
+    minPlayers: 4,
     maxPlayers: 11,
     durationLabel: '約 10–20 分鐘',
     status: 'available',

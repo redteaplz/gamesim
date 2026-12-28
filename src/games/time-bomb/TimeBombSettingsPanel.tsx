@@ -157,8 +157,20 @@ export const TimeBombSettingsPanel: React.FC<TimeBombSettingsPanelProps> = ({
       </button>
 
       {/* Player count note */}
-      <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-[11px] font-semibold text-amber-900">
-        目前房間 <strong>{playerCount} 人</strong>（支援 3–8 人，推薦 4–8 人遊玩）。
+      <div
+        className={`rounded-2xl border px-3.5 py-2.5 text-[11px] font-semibold ${
+          playerCount < 4 || playerCount > 8
+            ? 'border-rose-200 bg-rose-50 text-rose-800'
+            : 'border-amber-200 bg-amber-50/80 text-amber-900'
+        }`}
+      >
+        目前房間 <strong>{playerCount} 人</strong>（支援 4–8 人遊玩
+        {playerCount < 4
+          ? '，目前人數不足無法開局'
+          : playerCount > 8
+            ? '，目前人數超過上限無法開局'
+            : ''}
+        ）。
       </div>
     </div>
   );

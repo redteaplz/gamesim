@@ -109,6 +109,10 @@ export class LobbyDogEntity {
   private eatTimer = 0;
   private eatDuration = 2.8;
   private eatFood: DogFoodKind | null = null;
+  private eatAnchorX = 68;
+  private eatAnchorY = 74;
+  private eatAnchorFacing: 1 | -1 = -1;
+  private offSchedulePos = false;
   private playKind: 'frisbee' | 'ball' | null = null;
   private walkPhase = 0;
   private hopElapsed = -1;
@@ -150,6 +154,10 @@ export class LobbyDogEntity {
     this.eatFood = foodKind;
     this.eatDuration = 2.8;
     this.eatTimer = this.eatDuration;
+    this.eatAnchorX = this.xPct;
+    this.eatAnchorY = this.yPct;
+    this.eatAnchorFacing = this.facing;
+    this.offSchedulePos = true;
     this.playTimer = 0;
     this.playKind = null;
     this.happyTimer = 1.2;
@@ -204,7 +212,8 @@ export class LobbyDogEntity {
     openPlaza: boolean,
     nowMs = Date.now(),
     roomSeed = 'lobby',
-    override?: { xPct: number; yPct: number; facing: 1 | -1; mode: DogMode } | null
+    override?: { xPct: number; yPct: number; facing: 1 | -1; mode: DogMode } | null,
+    followTarget?: { xPct: number; yPct: number } | null
   ): void {
     this.scalePx = Math.min(1.12, Math.max(0.84, stageW / 860));
 
@@ -241,25 +250,15 @@ export class LobbyDogEntity {
     const walkDurMs = Math.max(1000, Math.min(4800, (dist / speedPctPerSec) * 1000));
 
     let scheduledMode: DogMode;
-    if (override) {
-      this.xPct = override.xPct;
-      this.yPct = override.yPct;
-      this.facing = override.facing;
-      if (override.mode === 'walk') {
-        this.walkPhase = (nowMs / 1000) * 13;
-      }
-      scheduledMode = override.mode;
-    } else if (slotElapsedMs < walkDurMs && dist > 0.6) {
+    let schedX = nextSpot.x;
+    let schedY = nextSpot.y;
+    let schedFacing: 1 | -1 = Math.abs(dx) > 0.15 ? (dx >= 0 ? 1 : -1) : this.facing;
+    if (slotElapsedMs < walkDurMs && dist > 0.6) {
       const p = Math.max(0, Math.min(1, slotElapsedMs / walkDurMs));
-      this.xPct = prevSpot.x + dx * p;
-      this.yPct = prevSpot.y + dy * p;
-      if (Math.abs(dx) > 0.15) this.facing = dx >= 0 ? 1 : -1;
-      this.walkPhase = (slotElapsedMs / 1000) * 11.2;
+      schedX = prevSpot.x + dx * p;
+      schedY = prevSpot.y + dy * p;
       scheduledMode = 'walk';
     } else {
-      this.xPct = nextSpot.x;
-      this.yPct = nextSpot.y;
-      if (Math.abs(dx) > 0.15) this.facing = dx >= 0 ? 1 : -1;
       const roll = hash01(Math.imul(slot, 6151) ^ roomSeedNum);
       if (roll < 0.34) scheduledMode = 'sit';
       else if (roll < 0.56) scheduledMode = 'sleep';
@@ -267,8 +266,13 @@ export class LobbyDogEntity {
       else scheduledMode = 'idle';
     }
 
+    const isEatingNow = this.eatTimer > 0 && override?.mode !== 'fight';
     if (override?.mode === 'fight') {
-      // Fighting strictly overrides wandering & active menu animations
+      // Fighting strictly overrides wandering, following & active menu animations
+      this.xPct = override.xPct;
+      this.yPct = override.yPct;
+      this.facing = override.facing;
+      this.offSchedulePos = false;
       this.eatTimer = 0;
       this.eatFood = null;
       this.playTimer = 0;
@@ -276,19 +280,83 @@ export class LobbyDogEntity {
       this.happyTimer = 0;
       this.mode = 'fight';
       this.clearBubble();
-    } else if (this.eatTimer > 0) {
+    } else if (isEatingNow) {
+      // Stay firmly planted at eat anchor so the dog never slides while eating!
       this.eatTimer -= dtSec;
+      this.xPct = this.eatAnchorX;
+      this.yPct = this.eatAnchorY;
+      this.facing = this.eatAnchorFacing;
       this.mode = 'eat';
-    } else if (this.playTimer > 0 && this.playKind) {
-      this.playTimer -= dtSec;
-      this.mode = this.playKind;
-    } else if (this.happyTimer > 0) {
-      this.happyTimer -= dtSec;
-      this.mode = 'happy';
+      this.offSchedulePos = true;
+    } else if (followTarget && this.playTimer <= 0 && !override) {
+      // Follow nearest player carrying dog_food!
+      const side = this.xPct <= followTarget.xPct ? -7.2 : 7.2;
+      const desiredX = Math.max(10, Math.min(90, followTarget.xPct + side));
+      const desiredY = Math.max(24, Math.min(88, followTarget.yPct + 1.5));
+      const fdx = desiredX - this.xPct;
+      const fdy = desiredY - this.yPct;
+      const fdist = Math.hypot(fdx, fdy);
+      const followSpeed = 15.0;
+      this.offSchedulePos = true;
+      if (fdist > 1.8) {
+        const step = Math.min(fdist, followSpeed * dtSec);
+        this.xPct += (fdx / fdist) * step;
+        this.yPct += (fdy / fdist) * step;
+        if (Math.abs(fdx) > 0.15) this.facing = fdx >= 0 ? 1 : -1;
+        this.walkPhase = (nowMs / 1000) * 13;
+        this.mode = 'walk';
+      } else {
+        this.facing = followTarget.xPct >= this.xPct ? 1 : -1;
+        this.mode = 'happy';
+      }
+      if (this.happyTimer > 0) this.happyTimer -= dtSec;
     } else {
-      this.playKind = null;
-      this.eatFood = null;
-      this.mode = scheduledMode;
+      if (override) {
+        this.xPct = override.xPct;
+        this.yPct = override.yPct;
+        this.facing = override.facing;
+        this.offSchedulePos = false;
+        if (override.mode === 'walk') {
+          this.walkPhase = (nowMs / 1000) * 13;
+        }
+        scheduledMode = override.mode;
+      } else if (this.offSchedulePos) {
+        const rdx = schedX - this.xPct;
+        const rdy = schedY - this.yPct;
+        const rdist = Math.hypot(rdx, rdy);
+        const returnSpeed = 14.0;
+        if (rdist > 1.0) {
+          const step = Math.min(rdist, returnSpeed * dtSec);
+          this.xPct += (rdx / rdist) * step;
+          this.yPct += (rdy / rdist) * step;
+          if (Math.abs(rdx) > 0.15) this.facing = rdx >= 0 ? 1 : -1;
+          this.walkPhase = (nowMs / 1000) * 11.2;
+          scheduledMode = 'walk';
+        } else {
+          this.xPct = schedX;
+          this.yPct = schedY;
+          this.facing = schedFacing;
+          this.offSchedulePos = false;
+          if (scheduledMode === 'walk') this.walkPhase = (slotElapsedMs / 1000) * 11.2;
+        }
+      } else {
+        this.xPct = schedX;
+        this.yPct = schedY;
+        this.facing = schedFacing;
+        if (scheduledMode === 'walk') this.walkPhase = (slotElapsedMs / 1000) * 11.2;
+      }
+
+      if (this.playTimer > 0 && this.playKind) {
+        this.playTimer -= dtSec;
+        this.mode = this.playKind;
+      } else if (this.happyTimer > 0) {
+        this.happyTimer -= dtSec;
+        this.mode = 'happy';
+      } else {
+        this.playKind = null;
+        this.eatFood = null;
+        this.mode = scheduledMode;
+      }
     }
 
     if (this.mode === 'sleep' && this.bubbleTimer <= 0) {

@@ -71,21 +71,20 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
   const renderRareOutfits =
     Boolean(onSelectOutfit) && (showRareOutfits || validOwnedCount > 0);
 
-  // Allow duplicates in large rooms (>16 max players) or when all options are exhausted
-  const allowDuplicateColors =
-    maxPlayers > SUIT_COLOR_OPTIONS.length ||
-    players.length > SUIT_COLOR_OPTIONS.length;
-  const allowDuplicateHats =
-    maxPlayers > HAT_OPTIONS.length || players.length > HAT_OPTIONS.length;
+  // Allow duplicate colors and hats across all rooms (supports up to 30 players freely)
+  const allowDuplicateColors = true;
+  const allowDuplicateHats = true;
+  void maxPlayers;
 
-  // Map colors and hats currently worn by OTHER players
   const takenColorOwners = new Map<string, PlayerState>();
   const takenHatOwners = new Map<string, PlayerState>();
-  for (const p of players) {
-    if (p.id === currentUserId) continue;
-    if (p.color && !allowDuplicateColors) takenColorOwners.set(p.color, p);
-    if (p.hat && p.hat !== 'none' && !allowDuplicateHats) {
-      takenHatOwners.set(p.hat, p);
+  if (!allowDuplicateColors || !allowDuplicateHats) {
+    for (const p of players) {
+      if (p.id === currentUserId) continue;
+      if (p.color && !allowDuplicateColors) takenColorOwners.set(p.color, p);
+      if (p.hat && p.hat !== 'none' && !allowDuplicateHats) {
+        takenHatOwners.set(p.hat, p);
+      }
     }
   }
 
@@ -114,9 +113,7 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                   <span>🚪</span> 角色衣櫥
                 </h2>
                 <p className="text-[11px] font-semibold text-stone-500">
-                  {allowDuplicateColors
-                    ? '每次限 1 位玩家使用・多人派對開放自由重複配色'
-                    : '每次限 1 位玩家使用・顏色與頭飾全房不可重複'}
+                  每次限 1 位玩家使用・自由選擇顏色與頭飾（開放重複搭配）
                 </p>
               </div>
               <button
@@ -204,7 +201,7 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                     <Palette className="h-4 w-4 text-rose-500" /> 角色顏色
                   </h3>
                   <span className="text-[11px] font-bold text-stone-400">
-                    已被選擇的顏色會鎖定
+                    開放重複配色
                   </span>
                 </div>
                 <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
@@ -267,14 +264,14 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                 </div>
               </div>
 
-              {/* Section 2: Headwear / Hat Picker (No Hat + 23 real vector Hats, no duplicates) */}
+              {/* Section 2: Headwear / Hat Picker (No Hat + 23 real vector Hats) */}
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <h3 className="flex items-center gap-1.5 text-xs font-black text-stone-900 sm:text-sm">
                     <Sparkles className="h-4 w-4 text-amber-500" /> 頭飾外觀
                   </h3>
                   <span className="text-[11px] font-bold text-stone-400">
-                    每種頭飾限 1 人配戴
+                    開放重複配戴
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">

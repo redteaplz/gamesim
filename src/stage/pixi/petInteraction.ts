@@ -30,7 +30,7 @@ export interface PetMeetupState {
   brawlIntensity: number;
 }
 
-const MEET_CYCLE_MS = 26_000;
+const MEET_CYCLE_MS = 72_000;
 const APPROACH_MS = 2_000;
 const PLAY_ACTIVE_MS = 4_200;
 const PLAY_COOLDOWN_MS = 2_000;
@@ -118,9 +118,9 @@ export function computePetMeetupState(
   const cycle = Math.floor(nowMs / MEET_CYCLE_MS);
   const elapsed = nowMs - cycle * MEET_CYCLE_MS;
 
-  // 80% of cycles trigger a meet-up (55% friendly play, 45% cartoon fight)
+  // 50% of 72s cycles trigger a meet-up (~once every 2.4 minutes; 55% play, 45% fight)
   const triggerRoll = hash01(Math.imul(cycle, 9301) ^ roomSeedNum);
-  if (triggerRoll > 0.8) {
+  if (triggerRoll > 0.5) {
     return empty;
   }
   const kindRoll = hash01(Math.imul(cycle, 49297) ^ (roomSeedNum + 17));

@@ -65,7 +65,7 @@ function getGameVisual(game: GameModuleMeta): GameVisualMeta {
       return {
         gradient: 'bg-gradient-to-br from-emerald-700 via-teal-600 to-amber-500',
         tagline: '隱藏陣營・剪線推理',
-        playerRangeLabel: '3–8 人',
+        playerRangeLabel: '4–8 人',
         renderIcon: () => (
           <Flame className="h-6 w-6 text-amber-200 drop-shadow-xs" strokeWidth={2.3} />
         ),
@@ -74,7 +74,7 @@ function getGameVisual(game: GameModuleMeta): GameVisualMeta {
       return {
         gradient: 'bg-gradient-to-br from-indigo-900 via-slate-800 to-amber-500',
         tagline: '輪抽暗殺・隱藏流派',
-        playerRangeLabel: '3–11 人',
+        playerRangeLabel: '4–11 人',
         renderIcon: () => (
           <Swords className="h-6 w-6 text-amber-200 drop-shadow-xs" strokeWidth={2.3} />
         ),

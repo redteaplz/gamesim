@@ -119,6 +119,10 @@ export class LobbyCatEntity {
   private eatTimer = 0;
   private eatDuration = 2.8;
   private eatFood: CatFoodKind | null = null;
+  private eatAnchorX = 28;
+  private eatAnchorY = 72;
+  private eatAnchorFacing: 1 | -1 = 1;
+  private offSchedulePos = false;
 
   private isBlinking = false;
   private earTwitch = 0;
@@ -166,6 +170,10 @@ export class LobbyCatEntity {
     this.eatFood = foodKind;
     this.eatDuration = 2.8;
     this.eatTimer = this.eatDuration;
+    this.eatAnchorX = this.xPct;
+    this.eatAnchorY = this.yPct;
+    this.eatAnchorFacing = this.facing;
+    this.offSchedulePos = true;
     this.wandTimer = 0;
     this.happyTimer = 1.2;
     this.mode = 'eat';
@@ -221,7 +229,8 @@ export class LobbyCatEntity {
     nowMs = Date.now(),
     roomSeed = 'lobby',
     fatLevel: 0 | 1 | 2 | 3 = this.fatLevel,
-    override?: { xPct: number; yPct: number; facing: 1 | -1; mode: CatMode } | null
+    override?: { xPct: number; yPct: number; facing: 1 | -1; mode: CatMode } | null,
+    followTarget?: { xPct: number; yPct: number } | null
   ): void {
     this.scalePx = Math.min(1.12, Math.max(0.84, stageW / 860));
     this.fatLevel = fatLevel;
@@ -269,61 +278,113 @@ export class LobbyCatEntity {
     const walkDurMs = Math.max(1200, Math.min(5400, (dist / speedPctPerSec) * 1000));
 
     let scheduledMode: CatMode;
-    if (override) {
+    let schedX = nextSpot.x;
+    let schedY = nextSpot.y;
+    let schedFacing: 1 | -1 = Math.abs(dx) > 0.15 ? (dx >= 0 ? 1 : -1) : this.facing;
+    if (slotElapsedMs < walkDurMs && dist > 0.6) {
+      const p = Math.max(0, Math.min(1, slotElapsedMs / walkDurMs));
+      schedX = prevSpot.x + dx * p;
+      schedY = prevSpot.y + dy * p;
+      scheduledMode = 'walk';
+    } else {
+      const modeRoll = hash01(Math.imul(slot, 7919) ^ roomSeedNum);
+      if (modeRoll < 0.2) scheduledMode = 'sit';
+      else if (modeRoll < 0.4) scheduledMode = 'sleep';
+      else if (modeRoll < 0.62) scheduledMode = 'groom';
+      else if (modeRoll < 0.84) scheduledMode = 'yarn';
+      else if (modeRoll < 0.94) scheduledMode = 'stretch';
+      else scheduledMode = 'idle';
+    }
+
+    const isEatingNow = this.eatTimer > 0 && override?.mode !== 'fight';
+    if (override?.mode === 'fight') {
+      // Fighting strictly overrides wandering, following & active menu animations
       this.xPct = override.xPct;
       this.yPct = override.yPct;
       this.facing = override.facing;
-      if (override.mode === 'walk') {
-        this.walkPhase = (nowMs / 1000) * 11.5;
-      }
-      scheduledMode = override.mode;
-    } else if (slotElapsedMs < walkDurMs && dist > 0.6) {
-      const p = Math.max(0, Math.min(1, slotElapsedMs / walkDurMs));
-      this.xPct = prevSpot.x + dx * p;
-      this.yPct = prevSpot.y + dy * p;
-      if (Math.abs(dx) > 0.15) this.facing = dx >= 0 ? 1 : -1;
-      this.walkPhase = (slotElapsedMs / 1000) * 9.5;
-      scheduledMode = 'walk';
-    } else {
-      this.xPct = nextSpot.x;
-      this.yPct = nextSpot.y;
-      if (Math.abs(dx) > 0.15) this.facing = dx >= 0 ? 1 : -1;
-      const modeRoll = hash01(Math.imul(slot, 7919) ^ roomSeedNum);
-      if (modeRoll < 0.2) {
-        scheduledMode = 'sit';
-      } else if (modeRoll < 0.4) {
-        scheduledMode = 'sleep';
-      } else if (modeRoll < 0.62) {
-        scheduledMode = 'groom';
-      } else if (modeRoll < 0.84) {
-        scheduledMode = 'yarn';
-      } else if (modeRoll < 0.94) {
-        scheduledMode = 'stretch';
-      } else {
-        scheduledMode = 'idle';
-      }
-    }
-
-    if (override?.mode === 'fight') {
-      // Fighting strictly overrides wandering & active menu animations
+      this.offSchedulePos = false;
       this.eatTimer = 0;
       this.eatFood = null;
       this.wandTimer = 0;
       this.happyTimer = 0;
       this.mode = 'fight';
       this.clearBubble();
-    } else if (this.eatTimer > 0) {
+    } else if (isEatingNow) {
+      // Stay firmly planted at eat anchor so the cat never slides while eating!
       this.eatTimer -= dtSec;
+      this.xPct = this.eatAnchorX;
+      this.yPct = this.eatAnchorY;
+      this.facing = this.eatAnchorFacing;
       this.mode = 'eat';
-    } else if (this.wandTimer > 0) {
-      this.wandTimer -= dtSec;
-      this.mode = 'wand';
-    } else if (this.happyTimer > 0) {
-      this.happyTimer -= dtSec;
-      this.mode = 'happy';
+      this.offSchedulePos = true;
+    } else if (followTarget && this.wandTimer <= 0 && !override) {
+      // Follow nearest player carrying cat_food!
+      const side = this.xPct <= followTarget.xPct ? -6.8 : 6.8;
+      const desiredX = Math.max(10, Math.min(90, followTarget.xPct + side));
+      const desiredY = Math.max(24, Math.min(88, followTarget.yPct + 1.5));
+      const fdx = desiredX - this.xPct;
+      const fdy = desiredY - this.yPct;
+      const fdist = Math.hypot(fdx, fdy);
+      const followSpeed = Math.max(9.5, 13.0 - this.fatVis * 0.9);
+      this.offSchedulePos = true;
+      if (fdist > 1.8) {
+        const step = Math.min(fdist, followSpeed * dtSec);
+        this.xPct += (fdx / fdist) * step;
+        this.yPct += (fdy / fdist) * step;
+        if (Math.abs(fdx) > 0.15) this.facing = fdx >= 0 ? 1 : -1;
+        this.walkPhase = (nowMs / 1000) * 11.5;
+        this.mode = 'walk';
+      } else {
+        this.facing = followTarget.xPct >= this.xPct ? 1 : -1;
+        this.mode = 'happy';
+      }
+      if (this.happyTimer > 0) this.happyTimer -= dtSec;
     } else {
-      this.eatFood = null;
-      this.mode = scheduledMode;
+      if (override) {
+        this.xPct = override.xPct;
+        this.yPct = override.yPct;
+        this.facing = override.facing;
+        this.offSchedulePos = false;
+        if (override.mode === 'walk') {
+          this.walkPhase = (nowMs / 1000) * 11.5;
+        }
+        scheduledMode = override.mode;
+      } else if (this.offSchedulePos) {
+        const rdx = schedX - this.xPct;
+        const rdy = schedY - this.yPct;
+        const rdist = Math.hypot(rdx, rdy);
+        const returnSpeed = 12.5;
+        if (rdist > 1.0) {
+          const step = Math.min(rdist, returnSpeed * dtSec);
+          this.xPct += (rdx / rdist) * step;
+          this.yPct += (rdy / rdist) * step;
+          if (Math.abs(rdx) > 0.15) this.facing = rdx >= 0 ? 1 : -1;
+          this.walkPhase = (nowMs / 1000) * 9.5;
+          scheduledMode = 'walk';
+        } else {
+          this.xPct = schedX;
+          this.yPct = schedY;
+          this.facing = schedFacing;
+          this.offSchedulePos = false;
+          if (scheduledMode === 'walk') this.walkPhase = (slotElapsedMs / 1000) * 9.5;
+        }
+      } else {
+        this.xPct = schedX;
+        this.yPct = schedY;
+        this.facing = schedFacing;
+        if (scheduledMode === 'walk') this.walkPhase = (slotElapsedMs / 1000) * 9.5;
+      }
+
+      if (this.wandTimer > 0) {
+        this.wandTimer -= dtSec;
+        this.mode = 'wand';
+      } else if (this.happyTimer > 0) {
+        this.happyTimer -= dtSec;
+        this.mode = 'happy';
+      } else {
+        this.eatFood = null;
+        this.mode = scheduledMode;
+      }
     }
 
     // Sleep Zzz bubble (deterministic interval)

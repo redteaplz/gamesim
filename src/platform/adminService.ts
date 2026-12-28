@@ -20,6 +20,12 @@ import {
   THEME_RTDB_PATH,
   type AppThemeId,
 } from './theme';
+import {
+  MAINTENANCE_RTDB_PATH,
+  normalizeMaintenanceConfig,
+  saveLocalMaintenance,
+  type MaintenanceConfig,
+} from './maintenance';
 import type { GameHistoryEntry } from './types';
 
 const ADMIN_APP_NAME = 'gamesim-admin';
@@ -272,4 +278,34 @@ export async function saveAdminTheme(theme: AppThemeId): Promise<AppThemeId> {
   await set(ref(runtime.db, THEME_RTDB_PATH), clean);
   saveLocalTheme(clean);
   return clean;
+}
+
+export async function fetchAdminMaintenance(): Promise<MaintenanceConfig> {
+  const runtime = getAdminRuntime();
+  if (!runtime) {
+    throw new Error('尚未設定 Firebase');
+  }
+  const snap = await get(ref(runtime.db, MAINTENANCE_RTDB_PATH));
+  const next = normalizeMaintenanceConfig(snap.val());
+  saveLocalMaintenance(next);
+  return next;
+}
+
+export async function saveAdminMaintenance(
+  enabled: boolean,
+  message: string
+): Promise<MaintenanceConfig> {
+  const payload = normalizeMaintenanceConfig({
+    enabled,
+    message,
+    updatedAt: Date.now(),
+  });
+  const runtime = getAdminRuntime();
+  if (!runtime) {
+    saveLocalMaintenance(payload);
+    return payload;
+  }
+  await set(ref(runtime.db, MAINTENANCE_RTDB_PATH), payload);
+  saveLocalMaintenance(payload);
+  return payload;
 }

@@ -1,9 +1,12 @@
+export type QuizDifficulty = 1 | 2 | 3;
+
 export interface QuizQuestion {
   id: string;
   prompt: string;
   options: [string, string, string, string];
   correctIndex: 0 | 1 | 2 | 3;
   explanation?: string;
+  difficulty?: QuizDifficulty;
 }
 
 export interface QuestionBank {
@@ -15,13 +18,15 @@ export interface QuestionBank {
   isCustom?: boolean;
 }
 
-export type SanitizedQuizQuestion = Pick<QuizQuestion, 'id' | 'prompt' | 'options'>;
+export type SanitizedQuizQuestion = Pick<QuizQuestion, 'id' | 'prompt' | 'options' | 'difficulty'>;
 
 export interface QuizSettings {
   bankId: string;
   /** Selected built-in bank IDs for multi-bank random draw (e.g. ['general', 'anime']) */
   bankIds?: string[];
   bankName?: string;
+  /** Selected difficulty levels (1=簡單, 2=中等, 3=困難); defaults to all [1, 2, 3] */
+  difficulties?: QuizDifficulty[];
   questionCount: number;
   timeLimitSec: number;
   /** Compact ID list for built-in/mixed banks so question text is never sent over RTDB */

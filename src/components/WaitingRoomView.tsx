@@ -36,6 +36,7 @@ import {
   buildMultiBankQuestionIds,
   buildPcshBank,
   countAvailableQuestions,
+  countQuestionsByDifficulty,
   CUSTOM_BANK_ID,
   DEFAULT_BANK_ID,
   formatSelectedBankNames,
@@ -46,7 +47,15 @@ import {
   resolveQuestionsFromSettings,
   resolveSelectedBankIds,
 } from '../games/quick-quiz/questionBanks';
+import {
+  ALL_QUIZ_DIFFICULTIES,
+  formatSelectedDifficulties,
+  getQuestionDifficulty,
+  QUIZ_DIFFICULTY_META,
+  resolveSelectedDifficulties,
+} from '../games/quick-quiz/difficulty';
 import type {
+  QuizDifficulty,
   QuizGameState,
   QuizQuestion,
   QuizSettings,
@@ -97,10 +106,8 @@ import type {
 } from '../platform/types';
 import {
   generateId,
-  HAT_OPTIONS,
   pickRandomUnusedColor,
   sfx,
-  SUIT_COLOR_OPTIONS,
 } from '../platform/utils';
 import { CrewmateBody } from './CrewmateAvatar';
 import { LobbyRoomStage } from './LobbyRoomStage';
@@ -813,9 +820,23 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       ? (draftSecretEnabled ?? secretBankEnabled)
       : false;
   const modalBankLabel = formatSelectedBankNames(modalBankIds, extraBanks);
+  const modalDifficulties = useMemo(
+    () => resolveSelectedDifficulties(modalQuizSettings),
+    [modalQuizSettings]
+  );
+  const modalDifficultyCounts = useMemo(
+    () => countQuestionsByDifficulty(modalBankIds, extraBanks),
+    [modalBankIds, extraBanks]
+  );
+  const modalDifficultyLabel = formatSelectedDifficulties(modalDifficulties);
   const modalMaxQuestionCount = Math.max(
     1,
-    countAvailableQuestions(modalBankIds, modalSecretEnabled ? secretCount : 0, extraBanks)
+    countAvailableQuestions(
+      modalBankIds,
+      modalSecretEnabled ? secretCount : 0,
+      extraBanks,
+      modalDifficulties
+    )
   );
 
   const modalMusicSettings = isHost && draftMusicSettings ? draftMusicSettings : musicSettings;
@@ -1108,6 +1129,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       bankIds: defaultIds,
       bankId: DEFAULT_BANK_ID,
       bankName: formatSelectedBankNames(defaultIds, extraBanks),
+      difficulties: [...ALL_QUIZ_DIFFICULTIES],
       questionCount: Math.min(10, Math.max(1, maxAvail)),
       timeLimitSec: 30,
       autoRevealWhenAllAnswered: true,
@@ -1334,12 +1356,15 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const draftIds = [...resolveSelectedBankIds(draftQuizSettings, extraBanks)]
       .sort()
       .join(',');
+    const savedDiffs = [...resolveSelectedDifficulties(quizSettings)].sort().join(',');
+    const draftDiffs = [...resolveSelectedDifficulties(draftQuizSettings)].sort().join(',');
     const secretChanged =
       hasSecretBankAccess &&
       draftSecretEnabled !== null &&
       draftSecretEnabled !== secretBankEnabled;
     return (
       savedIds !== draftIds ||
+      savedDiffs !== draftDiffs ||
       secretChanged ||
       draftQuizSettings.bankId !== quizSettings.bankId ||
       draftQuizSettings.bankName !== quizSettings.bankName ||
@@ -1504,6 +1529,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       } else {
         const baseQuiz = draftQuizSettings ?? buildDefaultQuizSettings();
         const nextBankIds = resolveSelectedBankIds(baseQuiz, extraBanks);
+        const nextDifficulties = resolveSelectedDifficulties(baseQuiz);
         const includePcsh = nextBankIds.includes(PCSH_BANK_ID) && pcshQuestions.length > 0;
         const nextSecretEnabled =
           hasSecretBankAccess && draftSecretEnabled !== null
@@ -1512,7 +1538,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         const effectiveMax = countAvailableQuestions(
           nextBankIds,
           nextSecretEnabled ? secretCount : 0,
-          extraBanks
+          extraBanks,
+          nextDifficulties
         );
         const nextQuestionCount = Math.min(
           Math.max(1, baseQuiz.questionCount || 10),
@@ -1527,13 +1554,20 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           bankIds: nextBankIds,
           bankId: nextBankIds.length === 1 ? nextBankIds[0] : MIXED_BANK_ID,
           bankName: formatSelectedBankNames(nextBankIds, extraBanks),
+          difficulties: nextDifficulties,
           questionCount: nextQuestionCount,
           totalAvailable: room.meta.strictHost && nextSecretEnabled
-            ? countAvailableQuestions(nextBankIds, 0, extraBanks)
+            ? countAvailableQuestions(nextBankIds, 0, extraBanks, nextDifficulties)
             : effectiveMax,
           questionIds: room.meta.strictHost
             ? []
-            : buildMultiBankQuestionIds(nextBankIds, null, undefined, extraBanks),
+            : buildMultiBankQuestionIds(
+                nextBankIds,
+                null,
+                undefined,
+                extraBanks,
+                nextDifficulties
+              ),
         };
         delete next.questions;
         if (switchingGame) {
@@ -1584,35 +1618,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   const handleSelectColor = async (colorId: string) => {
-    const allowDuplicateColors =
-      maxPlayers > SUIT_COLOR_OPTIONS.length ||
-      players.length > SUIT_COLOR_OPTIONS.length;
-    if (!allowDuplicateColors) {
-      const taken = players.some(
-        (p) => p.id !== currentUserId && p.color === colorId
-      );
-      if (taken) {
-        showWardrobeNotice('此顏色已被其他玩家選擇了！');
-        return;
-      }
-    }
     await adapter.updatePlayer(room.meta.code, currentUserId, {
       color: colorId,
     });
   };
 
   const handleSelectHat = async (hatId: string | null) => {
-    const allowDuplicateHats =
-      maxPlayers > HAT_OPTIONS.length || players.length > HAT_OPTIONS.length;
-    if (hatId && !allowDuplicateHats) {
-      const taken = players.some(
-        (p) => p.id !== currentUserId && p.hat === hatId
-      );
-      if (taken) {
-        showWardrobeNotice('此頭飾已被其他玩家配戴了！');
-        return;
-      }
-    }
     await adapter.updatePlayer(room.meta.code, currentUserId, {
       hat: hatId,
     });
@@ -1630,7 +1641,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const handleToggleBank = (bankId: string) => {
     if (!isHost) return;
     sfx.click();
-    const curIds = resolveSelectedBankIds(draftQuizSettings ?? quizSettings, extraBanks);
+    const curSettings = draftQuizSettings ?? quizSettings;
+    const curIds = resolveSelectedBankIds(curSettings, extraBanks);
+    const curDiffs = resolveSelectedDifficulties(curSettings);
     const exists = curIds.includes(bankId);
     const nextIds = exists
       ? curIds.filter((id) => id !== bankId)
@@ -1641,7 +1654,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const maxAvail = countAvailableQuestions(
       nextIds,
       modalSecretEnabled ? secretCount : 0,
-      extraBanks
+      extraBanks,
+      curDiffs
     );
     handleUpdateQuizSettings({
       bankIds: nextIds,
@@ -1649,7 +1663,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       bankName: formatSelectedBankNames(nextIds, extraBanks),
       totalAvailable: maxAvail,
       questionCount: Math.min(
-        (draftQuizSettings ?? quizSettings).questionCount || 10,
+        curSettings.questionCount || 10,
         Math.max(1, maxAvail)
       ),
     });
@@ -1658,11 +1672,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const handleSelectAllBanks = () => {
     if (!isHost) return;
     sfx.click();
+    const curSettings = draftQuizSettings ?? quizSettings;
+    const curDiffs = resolveSelectedDifficulties(curSettings);
     const allIds = banks.map((b) => b.id);
     const maxAvail = countAvailableQuestions(
       allIds,
       modalSecretEnabled ? secretCount : 0,
-      extraBanks
+      extraBanks,
+      curDiffs
     );
     handleUpdateQuizSettings({
       bankIds: allIds,
@@ -1670,7 +1687,36 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       bankName: formatSelectedBankNames(allIds, extraBanks),
       totalAvailable: maxAvail,
       questionCount: Math.min(
-        (draftQuizSettings ?? quizSettings).questionCount || 10,
+        curSettings.questionCount || 10,
+        Math.max(1, maxAvail)
+      ),
+    });
+  };
+
+  const handleToggleDifficulty = (diff: QuizDifficulty) => {
+    if (!isHost) return;
+    sfx.click();
+    const curSettings = draftQuizSettings ?? quizSettings;
+    const curIds = resolveSelectedBankIds(curSettings, extraBanks);
+    const curDiffs = resolveSelectedDifficulties(curSettings);
+    const exists = curDiffs.includes(diff);
+    const nextDiffs = exists
+      ? curDiffs.filter((d) => d !== diff)
+      : ALL_QUIZ_DIFFICULTIES.filter((d) => d === diff || curDiffs.includes(d));
+    if (nextDiffs.length === 0) {
+      return;
+    }
+    const maxAvail = countAvailableQuestions(
+      curIds,
+      modalSecretEnabled ? secretCount : 0,
+      extraBanks,
+      nextDiffs
+    );
+    handleUpdateQuizSettings({
+      difficulties: nextDiffs,
+      totalAvailable: maxAvail,
+      questionCount: Math.min(
+        curSettings.questionCount || 10,
         Math.max(1, maxAvail)
       ),
     });
@@ -1681,15 +1727,18 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     sfx.click();
     const nextEnabled = !modalSecretEnabled;
     setDraftSecretEnabled(nextEnabled);
-    const curIds = resolveSelectedBankIds(draftQuizSettings ?? quizSettings, extraBanks);
+    const curSettings = draftQuizSettings ?? quizSettings;
+    const curIds = resolveSelectedBankIds(curSettings, extraBanks);
+    const curDiffs = resolveSelectedDifficulties(curSettings);
     const maxAvail = countAvailableQuestions(
       curIds,
       nextEnabled ? secretCount : 0,
-      extraBanks
+      extraBanks,
+      curDiffs
     );
     handleUpdateQuizSettings({
       questionCount: Math.min(
-        (draftQuizSettings ?? quizSettings).questionCount || 10,
+        curSettings.questionCount || 10,
         Math.max(1, maxAvail)
       ),
     });
@@ -1840,7 +1889,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   // --- Start Game (supports Quick Quiz, Music Quiz, Time Bomb, Night of the Ninja & Draw & Guess) ---
-  const cardNeedsMorePlayers = (isTimeBomb || isNinja) && players.length < 3;
+  const cardNeedsMorePlayers = (isTimeBomb || isNinja) && players.length < 4;
+  const cardTooManyPlayers =
+    (isTimeBomb && players.length > 8) || (isNinja && players.length > 11);
   const drawNeedsMorePlayers = isDrawGuess && players.length < 2;
   const canStartContent = isTimeBomb || isNinja || isDrawGuess
     ? true
@@ -1855,26 +1906,31 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     !hostStarting &&
     canStartContent &&
     !cardNeedsMorePlayers &&
+    !cardTooManyPlayers &&
     !drawNeedsMorePlayers &&
     !needsMorePlayers &&
     !isPlaylistLoading;
-  const startBlockedReason = cardNeedsMorePlayers
-    ? adapter.mode === 'local'
-      ? '至少需 3 人（可投放模擬玩家）'
-      : '至少需 3 人'
-    : drawNeedsMorePlayers
+  const startBlockedReason = cardTooManyPlayers
+    ? isTimeBomb
+      ? '人數超過上限（拆彈危機最多 8 人）'
+      : '人數超過上限（忍者之夜最多 11 人）'
+    : cardNeedsMorePlayers
       ? adapter.mode === 'local'
-        ? '至少需 2 人（可投放模擬玩家）'
-        : '至少需 2 人'
-      : needsMorePlayers
-        ? `互相出題至少需 2 人`
-        : isPlaylistLoading
-          ? '歌單載入中...'
-          : !canStartContent
-            ? isMusicQuiz
-              ? '請先至遊戲機設歌單'
-              : '請先至遊戲機設題庫'
-            : null;
+        ? '至少需 4 人（可投放模擬玩家）'
+        : '至少需 4 人'
+      : drawNeedsMorePlayers
+        ? adapter.mode === 'local'
+          ? '至少需 2 人（可投放模擬玩家）'
+          : '至少需 2 人'
+        : needsMorePlayers
+          ? `互相出題至少需 2 人`
+          : isPlaylistLoading
+            ? '歌單載入中...'
+            : !canStartContent
+              ? isMusicQuiz
+                ? '請先至遊戲機設歌單'
+                : '請先至遊戲機設題庫'
+              : null;
 
   const handleStartGame = async () => {
     if (!canStartGame) {
@@ -2264,6 +2320,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     // Quick Quiz Start: multi-bank random draw (including shared 板橋高中 bank when checked)
     const selectedBankIds = resolveSelectedBankIds(quizSettings, extraBanks);
+    const selectedDifficulties = resolveSelectedDifficulties(quizSettings);
     const includePcsh =
       selectedBankIds.includes(PCSH_BANK_ID) && pcshQuestions.length > 0;
     const useSecret = Boolean(
@@ -2274,7 +2331,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       selectedBankIds,
       useSecret ? secretBankQuestions : null,
       requestedCount,
-      extraBanks
+      extraBanks,
+      selectedDifficulties
     );
     if (includePcsh) {
       await adapter.saveCustomQuiz(room.meta.code, pcshQuestions).catch(() => {});
@@ -2307,6 +2365,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
               id: firstQuestion.id,
               prompt: firstQuestion.prompt,
               options: firstQuestion.options,
+              difficulty: firstQuestion.difficulty ?? getQuestionDifficulty(firstQuestion),
             },
           }
         : {}),
@@ -2327,6 +2386,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       'meta/settings/bankId': safeBankId,
       'meta/settings/bankIds': selectedBankIds,
       'meta/settings/bankName': formatSelectedBankNames(selectedBankIds, extraBanks),
+      'meta/settings/difficulties': selectedDifficulties,
       'meta/settings/questionIds': isStrict ? [] : orderedIds,
       ...(!room.meta.historyId ? { 'meta/historyId': activeHistoryId } : {}),
       actions: null,
@@ -3746,6 +3806,59 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                           秘密題庫題目會優先全部納入（隨機穿插），不足的題數才從上方勾選的題庫隨機補足。
                         </p>
                       )}
+                    </div>
+
+                    <div>
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 text-xs font-bold text-stone-700">
+                        <span className="inline-flex items-center gap-1">
+                          <Target className="h-3.5 w-3.5 text-rose-500" /> 難易度範圍（可複選）
+                        </span>
+                        <span className="rounded-lg bg-stone-100 px-2 py-0.5 text-[11px] font-extrabold text-stone-700">
+                          {modalDifficultyLabel}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {ALL_QUIZ_DIFFICULTIES.map((diff) => {
+                          const meta = QUIZ_DIFFICULTY_META[diff];
+                          const isSelected = modalDifficulties.includes(diff);
+                          const isOnlyOneLeft =
+                            isSelected && modalDifficulties.length === 1;
+                          const diffCount = modalDifficultyCounts[diff];
+                          return (
+                            <button
+                              key={diff}
+                              type="button"
+                              disabled={!isHost || isOnlyOneLeft}
+                              onClick={() => handleToggleDifficulty(diff)}
+                              className={`flex flex-col items-center justify-center rounded-xl border px-2 py-2 text-xs font-bold transition ${
+                                isSelected
+                                  ? meta.activeCls
+                                  : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-rose-300 hover:bg-rose-50/40 disabled:cursor-not-allowed disabled:opacity-55'
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-1">
+                                <span
+                                  className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border text-[9px] font-black ${
+                                    isSelected
+                                      ? meta.checkCls
+                                      : 'border-stone-300 bg-white text-transparent'
+                                  }`}
+                                >
+                                  ✓
+                                </span>
+                                <span>{meta.label}</span>
+                              </span>
+                              <span
+                                className={`mt-0.5 text-[10px] font-bold tabular-nums ${
+                                  isSelected ? 'text-white/85' : 'text-stone-400'
+                                }`}
+                              >
+                                {diffCount}題
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     <div>

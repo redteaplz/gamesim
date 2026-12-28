@@ -2034,6 +2034,79 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     pendingHotpotDropTimerRef.current = window.setTimeout(checkArrival, 120);
   };
 
+  const handleRequestDropWalk = (onArrived: () => void) => {
+    if (!openPlaza || !isWaiting || hostStarting || !myCarriedIngredient || !onMovePose) {
+      return;
+    }
+    if (guardReadyLock()) return;
+    cancelPendingPose();
+    cancelPendingHotpotDrop();
+
+    const potX = 50;
+    const potY = 66;
+    const liveEnginePos = engineRef.current?.getPlayerPosition(currentUserId);
+    const curX = liveEnginePos?.x ?? currentPlayer?.pos?.x ?? potX;
+    const curY = liveEnginePos?.y ?? currentPlayer?.pos?.y ?? potY;
+    const distFromPot = Math.hypot(potX - curX, potY - curY);
+    const ingredient = myCarriedIngredient;
+
+    if (distFromPot <= 6.5) {
+      onArrived();
+      return;
+    }
+
+    engineRef.current?.emitClickPing(potX, potY);
+    showPlazaNotice('🚶 走去火鍋旁下鍋...');
+    const now = getNowRef.current();
+    lastMoveSentAtRef.current = Date.now();
+    onMovePose({
+      x: potX,
+      y: potY,
+      c: null,
+      pr: null,
+      em: null,
+      ef: null,
+      r: 'plaza',
+      carry: ingredient.id,
+      hp: currentPlayer?.pos?.hp ?? null,
+      t: now,
+    });
+
+    const walkStartedAt = Date.now();
+    const maxWaitMs = Math.max(
+      4500,
+      estimateWalkWaitMs(curX, curY, potX, potY, { openPlaza: true, maxMs: 6500 }) + 2200
+    );
+    const checkArrival = () => {
+      if (localRoomRef.current !== 'plaza' || isReadyLockedRef.current) {
+        pendingHotpotDropTimerRef.current = null;
+        return;
+      }
+      const liveMe = latestMeRef.current;
+      if ((liveMe?.pos?.carry ?? ingredient.id) !== ingredient.id) {
+        pendingHotpotDropTimerRef.current = null;
+        return;
+      }
+      const pos = engineRef.current?.getPlayerPosition(currentUserId);
+      const d = pos ? Math.hypot(potX - pos.x, potY - pos.y) : Infinity;
+      const elapsed = Date.now() - walkStartedAt;
+      if (d <= 6.5) {
+        pendingHotpotDropTimerRef.current = null;
+        onArrived();
+        return;
+      }
+      if (elapsed >= maxWaitMs) {
+        pendingHotpotDropTimerRef.current = null;
+        if (d <= 12) {
+          onArrived();
+        }
+        return;
+      }
+      pendingHotpotDropTimerRef.current = window.setTimeout(checkArrival, 80);
+    };
+    pendingHotpotDropTimerRef.current = window.setTimeout(checkArrival, 120);
+  };
+
   const runCatFeed = (
     catXPct: number,
     catYPct: number,
@@ -2945,6 +3018,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         revealOutcome,
         hasAnswered,
         outfitId: player.nyOutfit ?? null,
+        carryItemId: player.pos?.carry ?? null,
         soupEffects: activeSoupEffects,
         isCatForm: activeSoupEffects.includes('cat_form'),
         isAcHappy: activeSoupEffects.includes('ac_happy'),
@@ -3674,6 +3748,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             interactionLocked={isReadyLocked}
             onLockedInteract={guardReadyLock}
             onDrop={handleDropIngredient}
+            onRequestDropWalk={handleRequestDropWalk}
             onDrinkSoup={handleDrinkSoup}
           />
         )}

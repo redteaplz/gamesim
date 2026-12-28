@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, RefreshCw, WifiOff } from 'lucide-react';
 import { LobbyView } from './components/LobbyView';
+import { MaintenanceScreen } from './components/MaintenanceScreen';
 import { RoomStageShell } from './components/RoomStageShell';
 import {
   DEFAULT_PLAYLIST_ID,
@@ -17,6 +18,11 @@ import type { QuizQuestion, QuizSettings } from './games/quick-quiz/types';
 import { createDefaultNinjaSettings } from './games/night-of-the-ninja/cards';
 import { createDefaultTimeBombSettings } from './games/time-bomb/timeBombLogic';
 import { createDefaultDrawGuessSettings } from './games/draw-and-guess/wordBanks';
+import {
+  DEFAULT_MAINTENANCE_MESSAGE,
+  subscribeMaintenanceMode,
+  type MaintenanceConfig,
+} from './platform/maintenance';
 import { registerServiceWorker } from './platform/pwa';
 import { getRoomAdapter } from './platform/roomService';
 import {
@@ -57,7 +63,7 @@ function syncRoomCodeToUrl(code: string | null) {
   }
 }
 
-export function App() {
+export function App({ adminBypass = false }: { adminBypass?: boolean }) {
   const initialProfile = loadSavedProfile();
   const [name, setName] = useState(initialProfile.name);
   const [adapter] = useState<RoomAdapter>(() => getRoomAdapter());
@@ -77,6 +83,11 @@ export function App() {
   );
   const [showReconnecting, setShowReconnecting] = useState(false);
   const [theme, setTheme] = useState<AppThemeId>(DEFAULT_THEME_ID);
+  const [maintenance, setMaintenance] = useState<MaintenanceConfig>({
+    enabled: false,
+    message: DEFAULT_MAINTENANCE_MESSAGE,
+    updatedAt: 0,
+  });
   const hasConnectedOnceRef = useRef(false);
   const reconnectTimerRef = useRef<number | null>(null);
   const prevRoomRef = useRef<RoomData | null>(null);
@@ -104,6 +115,11 @@ export function App() {
   // Subscribe to globally configured theme (RTDB appConfig/theme + local fallback)
   useEffect(() => {
     return subscribeGlobalTheme(setTheme);
+  }, []);
+
+  // Subscribe to globally configured maintenance mode (RTDB appConfig/maintenance + local fallback)
+  useEffect(() => {
+    return subscribeMaintenanceMode(setMaintenance);
   }, []);
 
   // Monitor real Firebase connection status (ignore initial connect; debounce brief drops by 1s)
@@ -336,7 +352,7 @@ export function App() {
           selectedGameId,
           user,
           defaultSettings as unknown as Record<string, unknown>,
-          Math.min(8, Math.max(3, maxPlayers)),
+          Math.min(8, Math.max(4, maxPlayers)),
           theme === 'newyear'
             ? { strictHost: true, fixedCode: NEWYEAR_ROOM_CODE }
             : { strictHost: true }
@@ -356,7 +372,7 @@ export function App() {
           selectedGameId,
           user,
           defaultSettings as unknown as Record<string, unknown>,
-          Math.min(11, Math.max(3, maxPlayers)),
+          Math.min(11, Math.max(4, maxPlayers)),
           theme === 'newyear'
             ? { strictHost: true, fixedCode: NEWYEAR_ROOM_CODE }
             : { strictHost: true }
@@ -473,6 +489,15 @@ export function App() {
 
   const inRoom = Boolean(room && roomCode);
   const showConnectionIssue = adapter.mode === 'firebase' && showReconnecting;
+
+  if (maintenance.enabled && !adminBypass) {
+    return (
+      <MaintenanceScreen
+        message={maintenance.message}
+        onVersionTap={handleVersionTap}
+      />
+    );
+  }
 
   return (
     <div className="flex min-h-dvh flex-col px-3 py-2.5 sm:px-6 sm:py-5">

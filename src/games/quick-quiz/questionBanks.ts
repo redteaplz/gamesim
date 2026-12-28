@@ -1,4 +1,9 @@
-import type { QuestionBank, QuizQuestion } from './types';
+import type { QuestionBank, QuizDifficulty, QuizQuestion } from './types';
+import {
+  ALL_QUIZ_DIFFICULTIES,
+  assignBankDifficulties,
+  getQuestionDifficulty,
+} from './difficulty';
 import { ANIME_QUESTIONS } from './banks/anime';
 import { ELEMENTARY_QUESTIONS } from './banks/elementary';
 import { GAMING_QUESTIONS } from './banks/gaming';
@@ -14,62 +19,66 @@ export const CUSTOM_BANK_ID = 'custom';
 
 const CUSTOM_STORAGE_KEY = 'partyhub_custom_questions_v1';
 
+function tagBankDifficulty(bankId: string, questions: QuizQuestion[]): QuizQuestion[] {
+  return assignBankDifficulties(bankId, questions);
+}
+
 export const BUILTIN_QUESTION_BANKS: QuestionBank[] = [
   {
     id: 'general',
     name: '常識',
     icon: '🧠',
     description: '地理、自然、生活與世界冷知識（200 題）',
-    questions: GENERAL_QUESTIONS,
+    questions: tagBankDifficulty('general', GENERAL_QUESTIONS),
   },
   {
     id: 'anime',
     name: '動漫',
     icon: '⚡',
-    description: '經典少年漫、熱血名作與吉卜力（200 題）',
-    questions: ANIME_QUESTIONS,
+    description: '經典少年漫、熱血名作、奇幻異世界與動畫電影（500 題）',
+    questions: tagBankDifficulty('anime', ANIME_QUESTIONS),
   },
   {
     id: 'elementary',
     name: '小學',
     icon: '🎒',
     description: '國語、數學、自然、社會與英語常考題（200 題）',
-    questions: ELEMENTARY_QUESTIONS,
+    questions: tagBankDifficulty('elementary', ELEMENTARY_QUESTIONS),
   },
   {
     id: 'junior-high',
     name: '國中',
     icon: '📘',
     description: '台灣國中會考國英數自社常見重點（200 題）',
-    questions: JUNIOR_HIGH_QUESTIONS,
+    questions: tagBankDifficulty('junior-high', JUNIOR_HIGH_QUESTIONS),
   },
   {
     id: 'high-school',
     name: '高中',
     icon: '🎓',
     description: '台灣高中學測國英數自社核心素養（200 題）',
-    questions: HIGH_SCHOOL_QUESTIONS,
+    questions: tagBankDifficulty('high-school', HIGH_SCHOOL_QUESTIONS),
   },
   {
     id: 'gaming',
     name: '遊戲',
     icon: '🎮',
     description: '主機神作、電競、獨立遊戲與經典角色（200 題）',
-    questions: GAMING_QUESTIONS,
+    questions: tagBankDifficulty('gaming', GAMING_QUESTIONS),
   },
   {
     id: 'tw-drama',
     name: '影視台劇',
     icon: '📺',
     description: '經典偶像劇、金鐘神劇與台灣人氣電影（200 題）',
-    questions: TW_DRAMA_QUESTIONS,
+    questions: tagBankDifficulty('tw-drama', TW_DRAMA_QUESTIONS),
   },
   {
     id: 'hk-drama',
     name: '影視港劇',
     icon: '🎬',
     description: '經典港片、周星馳名作與 TVB 傳奇港劇（200 題）',
-    questions: HK_DRAMA_QUESTIONS,
+    questions: tagBankDifficulty('hk-drama', HK_DRAMA_QUESTIONS),
   },
 ];
 
@@ -220,37 +229,71 @@ export function formatSelectedBankNames(
   return valid.map((b) => b.name).join(' + ');
 }
 
+export function countQuestionsByDifficulty(
+  bankIds: string[],
+  extraBanks?: QuestionBank[]
+): Record<QuizDifficulty, number> {
+  const allBanks = getSelectableBuiltinBanks(extraBanks);
+  const set = new Set(bankIds);
+  const counts: Record<QuizDifficulty, number> = { 1: 0, 2: 0, 3: 0 };
+  for (const b of allBanks) {
+    if (!set.has(b.id)) continue;
+    for (const q of b.questions) {
+      const d = q.difficulty ?? getQuestionDifficulty(q, b.id);
+      counts[d] += 1;
+    }
+  }
+  return counts;
+}
+
 export function countAvailableQuestions(
   bankIds: string[],
   includeSecretCount = 0,
-  extraBanks?: QuestionBank[]
+  extraBanks?: QuestionBank[],
+  difficulties?: QuizDifficulty[]
 ): number {
   const allBanks = getSelectableBuiltinBanks(extraBanks);
   const set = new Set(bankIds);
+  const allowedDiffs = new Set(
+    difficulties && difficulties.length > 0 ? difficulties : ALL_QUIZ_DIFFICULTIES
+  );
   let count = 0;
   for (const b of allBanks) {
-    if (set.has(b.id)) count += b.questions.length;
+    if (!set.has(b.id)) continue;
+    for (const q of b.questions) {
+      const d = q.difficulty ?? getQuestionDifficulty(q, b.id);
+      if (allowedDiffs.has(d)) count += 1;
+    }
   }
   return count + Math.max(0, includeSecretCount);
 }
 
 /**
  * Draw question IDs across multiple selected banks (including optional dynamic shared banks
- * like 板橋高中). When secretQuestions are provided separately, ALL of them are prioritized
- * into the draw first and remaining slots are filled randomly from the selected banks.
+ * like 板橋高中) filtered by selected difficulty levels. When secretQuestions are provided
+ * separately, ALL of them are prioritized into the draw first and remaining slots are filled
+ * randomly from the selected banks.
  */
 export function buildMultiBankQuestionIds(
   bankIds: string[],
   secretQuestions?: QuizQuestion[] | null,
   totalLimit?: number,
-  extraBanks?: QuestionBank[]
+  extraBanks?: QuestionBank[],
+  difficulties?: QuizDifficulty[]
 ): string[] {
   const allBanks = getSelectableBuiltinBanks(extraBanks);
   const validBankIds = new Set(bankIds);
+  const allowedDiffs = new Set(
+    difficulties && difficulties.length > 0 ? difficulties : ALL_QUIZ_DIFFICULTIES
+  );
   const poolIds = shuffleIds(
     allBanks
       .filter((b) => validBankIds.has(b.id))
-      .flatMap((b) => b.questions.map((q) => q.id))
+      .flatMap((b) =>
+        b.questions
+          .filter((q) => allowedDiffs.has(q.difficulty ?? getQuestionDifficulty(q, b.id)))
+          .map((q) => q.id)
+      )
   );
   const secretList =
     secretQuestions && secretQuestions.length > 0
