@@ -987,6 +987,15 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     await remove(ref(this.db, this.drawStrokesPath(code))).catch(() => {});
   }
 
+  async removeDrawStrokes(code: string, strokeIds: string[]): Promise<void> {
+    if (strokeIds.length === 0) return;
+    const patch: Record<string, null> = {};
+    for (const id of strokeIds) {
+      patch[this.drawStrokesPath(code, id)] = null;
+    }
+    await update(ref(this.db), patch).catch(() => {});
+  }
+
   async recordHistory(entry: GameHistoryEntry): Promise<void> {
     await set(ref(this.db, `gameHistory/${entry.id}`), entry);
   }

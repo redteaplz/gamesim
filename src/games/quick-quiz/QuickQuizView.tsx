@@ -22,6 +22,7 @@ import {
   buildHistoryId,
   buildHistoryPlayersMap,
 } from '../../platform/gameHistory';
+import { buildTop3PlazaPtsPatch } from '../../platform/plazaRewards';
 import { randomFloorSpot } from '../../platform/roomGeometry';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import { formatScore, formatSeconds, sfx } from '../../platform/utils';
@@ -461,6 +462,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
         [`actions/${prevBucket}`]: null,
         'meta/status': 'finished',
         state: podiumState,
+        ...buildTop3PlazaPtsPatch(players),
       });
       if (room.meta.historyId && adapter.updateHistory) {
         const endedAt = adapter.getServerNow();

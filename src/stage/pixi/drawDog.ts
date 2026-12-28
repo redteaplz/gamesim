@@ -114,7 +114,7 @@ export class LobbyDogEntity {
     this.mode = 'happy';
     this.happyTimer = 2.4;
     this.hopElapsed = 0;
-    this.showBubble(reaction, 2.2);
+    this.clearBubble();
     return { xPct: this.xPct, yPct: this.yPct, reaction };
   }
 
@@ -129,8 +129,14 @@ export class LobbyDogEntity {
     this.playTimer = 3.8;
     this.mode = kind;
     this.hopElapsed = 0;
-    this.showBubble(reaction, 2.8);
+    this.clearBubble();
     return { xPct: this.xPct, yPct: this.yPct, reaction };
+  }
+
+  private clearBubble(): void {
+    this.bubbleTimer = 0;
+    this.bubbleBg.visible = false;
+    this.bubbleText.visible = false;
   }
 
   private showBubble(text: string, duration: number): void {
@@ -284,7 +290,6 @@ export class LobbyDogEntity {
     const leapY = isFrisbee ? -Math.abs(Math.sin(timeSec * 6.5)) * 13 * s : 0;
     const tailFreq = isHappy || isFrisbee || isBall ? 15 : isSleep ? 1.4 : 7.5;
     const tailAmp = isHappy || isFrisbee || isBall ? 10 : isSleep ? 2 : 6.2;
-    const tailWag = Math.sin(timeSec * tailFreq) * tailAmp * s;
 
     const blinkCycle = ((nowMs + 1300) % 3900 + 3900) % 3900;
     const isBlinking = blinkCycle > 3750;
@@ -307,11 +312,16 @@ export class LobbyDogEntity {
 
     if (isSleep) {
       const sy = baseY - 4.5 * s + breath * 0.5;
-      // Fluffy black-and-white tail curled around rump
-      g.moveTo(-12 * s, sy + 2 * s)
-        .bezierCurveTo(-20 * s, sy + 5 * s, -12 * s, sy + 11 * s, 8 * s, sy + 7 * s)
-        .stroke({ color: COAT_BLACK, width: 6 * s, cap: 'round' });
-      g.circle(8 * s, sy + 7 * s, 3 * s).fill(COAT_WHITE);
+      // Fluffy black-and-white tail curled smoothly along rump (above ground shadow)
+      const sdTipX = 6 * s;
+      const sdTipY = sy + 5.5 * s;
+      g.moveTo(-10 * s, sy + 1 * s)
+        .bezierCurveTo(-19 * s, sy + 3 * s, -14 * s, sy + 8.5 * s, sdTipX, sdTipY)
+        .stroke({ color: OUTLINE, width: 7.2 * s, cap: 'round' });
+      g.moveTo(-10 * s, sy + 1 * s)
+        .bezierCurveTo(-19 * s, sy + 3 * s, -14 * s, sy + 8.5 * s, sdTipX, sdTipY)
+        .stroke({ color: COAT_BLACK, width: 4.8 * s, cap: 'round' });
+      g.circle(sdTipX, sdTipY, 2.8 * s).fill(COAT_WHITE);
       // Sleeping body
       g.ellipse(0, sy, 16.5 * s, 9.8 * s + breath * 0.3)
         .fill(COAT_BLACK)
@@ -341,18 +351,31 @@ export class LobbyDogEntity {
       return;
     }
 
-    // --- 1. Fluffy Border Collie Tail (black with signature white tip!) ---
-    const tailBaseX = -12.5 * s;
-    const tailBaseY = (isSit ? -8 : -10) * s + baseY;
-    const tailTipX = (isSit ? -20 : -23) * s + tailWag * 0.5;
-    const tailTipY = (isHappy || isFrisbee ? -26 : -19) * s + baseY + Math.cos(timeSec * tailFreq) * 2.5 * s;
+    // --- 1. Fluffy Border Collie Tail (smooth natural feathered brush wag rooted inside hip) ---
+    const tailBaseX = (isSit ? -8.2 : -11.5) * s;
+    const tailBaseY = (isSit ? -6.5 : -11.0) * s + baseY;
+    const wag = Math.sin(timeSec * tailFreq) * (tailAmp * 0.58) * s;
+    const baseAngle =
+      isHappy || isFrisbee
+        ? -2.12
+        : isBall
+          ? -2.35
+          : isSit
+            ? -2.55
+            : -2.42;
+    const tailAngle = baseAngle + wag * 0.055;
+    const tailLen = (isSit ? 15.5 : 17.5) * s;
+    const cpX = tailBaseX + Math.cos(tailAngle + 0.22) * tailLen * 0.58;
+    const cpY = tailBaseY + Math.sin(tailAngle + 0.22) * tailLen * 0.58;
+    const tailTipX = tailBaseX + Math.cos(tailAngle) * tailLen;
+    const tailTipY = tailBaseY + Math.sin(tailAngle) * tailLen;
     g.moveTo(tailBaseX, tailBaseY)
-      .bezierCurveTo(tailBaseX - 9 * s, tailBaseY - 1 * s, tailTipX + 2 * s, tailTipY + 9 * s, tailTipX, tailTipY)
-      .stroke({ color: OUTLINE, width: 8.2 * s, cap: 'round' });
+      .quadraticCurveTo(cpX, cpY, tailTipX, tailTipY)
+      .stroke({ color: OUTLINE, width: 7.8 * s, cap: 'round' });
     g.moveTo(tailBaseX, tailBaseY)
-      .bezierCurveTo(tailBaseX - 9 * s, tailBaseY - 1 * s, tailTipX + 2 * s, tailTipY + 9 * s, tailTipX, tailTipY)
-      .stroke({ color: COAT_BLACK, width: 5.8 * s, cap: 'round' });
-    g.circle(tailTipX, tailTipY, 3.1 * s).fill(COAT_WHITE);
+      .quadraticCurveTo(cpX, cpY, tailTipX, tailTipY)
+      .stroke({ color: COAT_BLACK, width: 5.4 * s, cap: 'round' });
+    g.circle(tailTipX, tailTipY, 2.9 * s).fill(COAT_WHITE);
 
     // --- 2. Back legs ---
     const strideA = isWalk || isFrisbee ? Math.sin(this.walkPhase || timeSec * 14) * 5 * s : 0;

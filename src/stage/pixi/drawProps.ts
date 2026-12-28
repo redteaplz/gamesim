@@ -591,39 +591,133 @@ export function drawShrineProp(
   scale: number
 ): void {
   g.clear();
-  const wobble = isActive ? Math.sin(timeSec * 9) * 0.045 : 0;
+  const wobble = isActive ? Math.sin(timeSec * 10) * 0.032 : 0;
   g.scale.set(scale);
   g.rotation = wobble;
 
   if (isActive) {
-    g.circle(0, -4, 34 + Math.sin(timeSec * 6) * 4).fill({
+    g.circle(0, -4, 36 + Math.sin(timeSec * 6) * 4).fill({
       color: 0xfacc15,
       alpha: 0.24,
     });
   }
-  // Shadow
-  g.ellipse(0, 24, 24, 6.5).fill({ color: 0x090510, alpha: 0.35 });
-  // Mini torii-style festive frame
-  g.roundRect(-18, -14, 4.5, 36, 1).fill(0xdc2626).stroke({ color: 0x7f1d1d, width: 1.2 });
-  g.roundRect(13.5, -14, 4.5, 36, 1).fill(0xdc2626).stroke({ color: 0x7f1d1d, width: 1.2 });
-  g.roundRect(-24, -22, 48, 5, 2).fill(0xdc2626).stroke({ color: 0xfacc15, width: 1.4 });
-  g.roundRect(-20, -14, 40, 3.5, 1).fill(0xb91c1c).stroke({ color: 0xfacc15, width: 1 });
-  // Hanging golden plaque
-  g.roundRect(-5, -19, 10, 8, 1.5).fill(0x1e1b4b).stroke({ color: 0xfacc15, width: 1.4 });
-  g.circle(0, -15, 2).fill(0xfef08a);
-  // Fortune stick barrel (Omikuji)
-  g.roundRect(-11, 2, 22, 19, 3).fill(0xfef3c7).stroke({ color: 0xb45309, width: 1.8 });
-  g.rect(-11, 6, 22, 4).fill(0xdc2626);
-  // Wooden fortune sticks poking out
-  g.rect(-6, -5, 2.2, 8).fill(0xfbbf24);
-  g.rect(-2, -7, 2.2, 10).fill(0xfde047);
-  g.rect(2.5, -4, 2.2, 7).fill(0xf59e0b);
-  g.rect(6, -6, 2.2, 9).fill(0xef4444);
-  // Small glowing fireworks sparkle at top
-  const blink = 0.55 + Math.sin(timeSec * 6.5) * 0.45;
-  g.circle(0, -27, 4).fill({ color: 0xfacc15, alpha: 0.35 * blink });
-  g.circle(-18, -26, 2.2).fill({ color: 0xf43f5e, alpha: blink });
-  g.circle(18, -26, 2.2).fill({ color: 0x38bdf8, alpha: 1.2 - blink * 0.5 });
+
+  // Ground soft contact shadow
+  g.ellipse(0, 25, 28, 7.5).fill({ color: 0x090510, alpha: 0.38 });
+
+  // Stone foundation base step (石台)
+  g.roundRect(-24, 19.5, 48, 6.5, 2)
+    .fill(0x9ca3af)
+    .stroke({ color: 0x374151, width: 1.3 });
+  g.rect(-22, 20.5, 44, 1.8).fill({ color: 0xe5e7eb, alpha: 0.6 });
+
+  // Warm hinoki wooden stand & back screen
+  g.roundRect(-20, -13, 40, 33, 2)
+    .fill(0x6b3f22)
+    .stroke({ color: 0x3b1f0e, width: 1.4 });
+  g.rect(-17.5, -10.5, 35, 19.5)
+    .fill(0x4a2915)
+    .stroke({ color: 0x2c160a, width: 1 });
+
+  // Left side fortune-slip wooden drawer grid (おみくじ棚)
+  g.roundRect(-16.2, -9, 13.5, 16.5, 1)
+    .fill(0xd6a56d)
+    .stroke({ color: 0x5c3416, width: 1.1 });
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      g.rect(-15 + c * 3.9, -7.8 + r * 5.0, 3.1, 4.1)
+        .fill(0xfef3c7)
+        .stroke({ color: 0x92400e, width: 0.6 });
+    }
+  }
+
+  // Right side wooden rack with tied white fortune strips (結びみくじ)
+  g.moveTo(2, -7.5).lineTo(15.5, -7.5).stroke({ color: 0xe5e7eb, width: 1.2 });
+  g.moveTo(2, -1.5).lineTo(15.5, -1.5).stroke({ color: 0xe5e7eb, width: 1.2 });
+  for (let i = 0; i < 4; i++) {
+    const sx = 4 + i * 3.2;
+    const flutter = Math.sin(timeSec * 3.2 + i * 1.1) * 0.7;
+    g.poly([sx - 1.1, -7.5, sx + 1.1, -7.5, sx + 1.3 + flutter, -2.5, sx - 0.9 + flutter, -2.5])
+      .fill(0xffffff)
+      .stroke({ color: 0x94a3b8, width: 0.5 });
+    g.poly([sx - 1.0, -1.5, sx + 1.0, -1.5, sx + 1.2 - flutter, 3.8, sx - 0.8 - flutter, 3.8])
+      .fill(0xf8fafc)
+      .stroke({ color: 0x94a3b8, width: 0.5 });
+  }
+
+  // Vermilion side pillars
+  g.roundRect(-21, -15, 4.2, 35, 1)
+    .fill(0xc81e1e)
+    .stroke({ color: 0x7f1d1d, width: 1.2 });
+  g.roundRect(16.8, -15, 4.2, 35, 1)
+    .fill(0xc81e1e)
+    .stroke({ color: 0x7f1d1d, width: 1.2 });
+
+  // Lower counter shelf holding the hexagonal omikuji box
+  g.roundRect(-22.5, 8.5, 45, 4.8, 1.5)
+    .fill(0xb47b45)
+    .stroke({ color: 0x451a03, width: 1.3 });
+
+  // Traditional hexagonal shrine Omikuji cylinder sitting front-center (shakable!)
+  const shakeX = isActive ? Math.sin(timeSec * 28) * 1.8 : 0;
+  const shakeY = isActive ? -Math.abs(Math.sin(timeSec * 14)) * 2.5 : 0;
+  const bx = shakeX;
+  const by = 4.5 + shakeY;
+  // Cylinder body (faceted warm cedar wood)
+  g.poly([bx - 6.5, by - 7.5, bx - 2.2, by - 9.0, bx + 2.2, by - 9.0, bx + 6.5, by - 7.5, bx + 6.5, by + 11.5, bx + 2.2, by + 13.0, bx - 2.2, by + 13.0, bx - 6.5, by + 11.5])
+    .fill(0xfde68a)
+    .stroke({ color: 0x78350f, width: 1.5, join: 'round' });
+  // Facet vertical crease lines
+  g.moveTo(bx - 2.2, by - 9.0).lineTo(bx - 2.2, by + 13.0)
+    .moveTo(bx + 2.2, by - 9.0).lineTo(bx + 2.2, by + 13.0)
+    .stroke({ color: 0xb45309, width: 0.9, alpha: 0.55 });
+  // Darkened side shadow facet
+  g.poly([bx + 2.2, by - 9.0, bx + 6.5, by - 7.5, bx + 6.5, by + 11.5, bx + 2.2, by + 13.0])
+    .fill({ color: 0xb45309, alpha: 0.25 });
+  // Crimson lacquered top & bottom caps + decorative red label
+  g.roundRect(bx - 7.0, by - 8.5, 14.0, 2.8, 1).fill(0x991b1b).stroke({ color: 0x450a0a, width: 0.8 });
+  g.roundRect(bx - 7.0, by + 10.5, 14.0, 2.8, 1).fill(0x991b1b).stroke({ color: 0x450a0a, width: 0.8 });
+  g.rect(bx - 3.0, by - 3.5, 6.0, 11.5).fill(0xdc2626).stroke({ color: 0xfacc15, width: 0.8 });
+  // Wooden sticks peeking out of the slot during draw/idle
+  g.rect(bx - 2.5, by - 13.5, 1.8, 5.5).fill(0xfbbf24);
+  g.rect(bx + 0.5, by - 15.0 + (isActive ? -2.2 : 0), 1.9, 7.0).fill(0xef4444);
+
+  // Curved Japanese shrine gabled roof (檜皮葺・切妻屋根)
+  g.poly([-29, -12, -23, -24.5, 0, -29.5, 23, -24.5, 29, -12, 23.5, -13.5, 0, -14.8, -23.5, -13.5])
+    .fill(0x3f2e24)
+    .stroke({ color: 0x1c140e, width: 1.7, join: 'round' });
+  // Upturned vermilion roof ridge beam (大棟) with golden end caps (鬼瓦)
+  g.roundRect(-24.5, -26.5, 49, 4.2, 1.8)
+    .fill(0xb91c1c)
+    .stroke({ color: 0x450a0a, width: 1.2 });
+  g.roundRect(-26.5, -28.0, 5.2, 6.2, 1.2).fill(0xfacc15).stroke({ color: 0x92400e, width: 1 });
+  g.roundRect(21.3, -28.0, 5.2, 6.2, 1.2).fill(0xfacc15).stroke({ color: 0x92400e, width: 1 });
+  // Gold central ridge crest
+  g.circle(0, -25.8, 3.0).fill(0xfacc15).stroke({ color: 0x92400e, width: 1 });
+
+  // Braided Shimenawa straw rope (注連縄) + 3 white zigzag Shide papers (紙垂)
+  g.moveTo(-19, -12.5)
+    .quadraticCurveTo(0, -8.8, 19, -12.5)
+    .stroke({ color: 0xd9a05b, width: 4.0, cap: 'round' });
+  g.moveTo(-19, -12.5)
+    .quadraticCurveTo(0, -8.8, 19, -12.5)
+    .stroke({ color: 0x78350f, width: 1.0, alpha: 0.55 });
+  for (const sx of [-11, 0, 11]) {
+    const sy = sx === 0 ? -10.5 : -11.4;
+    g.poly([sx - 1.5, sy, sx + 1.5, sy, sx + 2.4, sy + 3.2, sx + 0.6, sy + 3.2, sx + 1.8, sy + 6.5, sx - 0.8, sy + 6.5, sx - 2.0, sy + 3.0, sx - 0.2, sy + 3.0])
+      .fill(0xffffff)
+      .stroke({ color: 0x94a3b8, width: 0.6 });
+  }
+
+  // Warm glowing hanging paper lantern beside left eave (提灯)
+  const lGlow = 0.72 + Math.sin(timeSec * 4.5) * 0.2;
+  g.circle(-23.5, -6, 6.5).fill({ color: 0xfef08a, alpha: 0.24 * lGlow });
+  g.ellipse(-23.5, -6, 3.4, 4.6)
+    .fill(0xef4444)
+    .stroke({ color: 0x7f1d1d, width: 0.9 });
+  g.ellipse(-23.5, -6, 2.2, 3.0).fill({ color: 0xfef3c7, alpha: 0.65 * lGlow });
+  g.rect(-25.2, -11.0, 3.4, 1.4).fill(0x1f2937);
+  g.rect(-25.2, -1.7, 3.4, 1.4).fill(0x1f2937);
 }
 
 /**

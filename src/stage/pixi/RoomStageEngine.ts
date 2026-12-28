@@ -518,16 +518,22 @@ export class RoomStageEngine {
     });
   }
 
-  public emitFireworkAt(xPct: number, yPct: number): void {
+  public emitFireworkAt(xPct: number, yPct: number, grand = false): void {
     const px = (xPct / 100) * this.width;
     const py = (yPct / 100) * this.height;
     const palettes = [
       [0xfacc15, 0xfb923c, 0xfef08a, 0xffffff],
       [0xf43f5e, 0xfda4af, 0xfacc15, 0xf0abfc],
       [0x38bdf8, 0xfacc15, 0x34d399, 0xffffff],
+      [0xa855f7, 0xf472b6, 0x38bdf8, 0xfef08a],
+      [0x34d399, 0xfde047, 0x60a5fa, 0xffffff],
     ];
     const pal = palettes[Math.floor(Math.random() * palettes.length)];
-    this.particles.emitFireworkBurst(px, py, pal);
+    this.particles.emitFireworkBurst(px, py, pal, {
+      scale: grand ? 1.38 : 1.08,
+      count: grand ? 36 : 28,
+      doubleRing: grand,
+    });
   }
 
   public emitGardenBurst(
@@ -685,27 +691,59 @@ export class RoomStageEngine {
 
   public emitFireworkShow(): void {
     const spots = [
-      { x: 24, y: 30 },
-      { x: 50, y: 24 },
-      { x: 76, y: 31 },
-      { x: 35, y: 40 },
-      { x: 65, y: 38 },
-      { x: 50, y: 46 },
+      { x: 24, y: 28 },
+      { x: 50, y: 22 },
+      { x: 76, y: 29 },
+      { x: 35, y: 38 },
+      { x: 65, y: 36 },
+      { x: 50, y: 42 },
     ];
     spots.forEach((spot, idx) => {
       window.setTimeout(() => {
         if (!this.destroyed && this.ready) {
           this.emitFireworkAt(
             spot.x + (Math.random() - 0.5) * 6,
-            spot.y + (Math.random() - 0.5) * 5
+            spot.y + (Math.random() - 0.5) * 5,
+            idx % 2 === 0
           );
         }
       }, idx * 240);
     });
   }
 
+  /** Grand 10-second New Year countdown fireworks finale with double-ring bursts & confetti rain */
+  public emitGrandFireworkShow(durationMs = 10_000): void {
+    if (!this.ready || this.destroyed) return;
+    const waveIntervalMs = 460;
+    const totalWaves = Math.max(1, Math.floor(durationMs / waveIntervalMs));
+    for (let i = 0; i < totalWaves; i += 1) {
+      const delayMs = i * waveIntervalMs;
+      const isFinale = i >= totalWaves - 4;
+      window.setTimeout(() => {
+        if (this.destroyed || !this.ready) return;
+        const bursts = isFinale ? 2 : i % 3 === 0 ? 2 : 1;
+        for (let b = 0; b < bursts; b += 1) {
+          const x =
+            bursts === 2
+              ? b === 0
+                ? 22 + Math.random() * 20
+                : 58 + Math.random() * 20
+              : 18 + Math.random() * 64;
+          const y = 20 + Math.random() * 24;
+          this.emitFireworkAt(x, y, isFinale || b === 0);
+        }
+        if (i % 2 === 0) {
+          sfx.firework();
+        }
+        if (i === 0 || i === Math.floor(totalWaves * 0.45) || i === totalWaves - 3) {
+          this.particles.emitConfettiRain(this.width, this.height, isFinale ? 52 : 34);
+        }
+      }, delayMs);
+    }
+  }
+
   public emitCheersAt(xPct: number, yPct: number): void {
-    this.particles.emitCheersBurst((xPct / 100) * this.width, (yPct / 100) * this.height - 20);
+    this.particles.emitCheersBurst((xPct / 100) * this.width, (yPct / 100) * this.height - 78);
   }
 
   public emitConfettiRain(): void {

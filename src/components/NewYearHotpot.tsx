@@ -27,17 +27,19 @@ export interface HotpotIngredientDef {
   name: string;
   emoji: string;
   tier: IngredientTier;
-  source: 'fish' | 'garden' | 'gacha' | 'cat' | 'cat_trade';
+  source: 'fish' | 'garden' | 'gacha' | 'cat_trade' | 'dog_trade';
   effectId?: SoupEffectId;
   effectLabel?: string;
   rare?: boolean;
+  /** Fine-grade common ingredient (counted in general total, worth 30 pts) */
+  fine?: boolean;
   points?: number;
 }
 
 export const DREAM_INGREDIENT_COUNT = 8;
 
 export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
-  // === 8 Dream (Rare) Ingredients ===
+  // === 8 Dream (Rare) Ingredients (unified 80 pts) ===
   {
     id: 'ise_lobster',
     name: '伊勢龍蝦',
@@ -47,7 +49,7 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     source: 'fish',
     effectId: 'chest_lobster',
     effectLabel: '胸前有隻龍蝦',
-    points: 60,
+    points: 80,
   },
   {
     id: 'sake',
@@ -58,7 +60,7 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     source: 'gacha',
     effectId: 'wobble',
     effectLabel: '走路搖晃',
-    points: 60,
+    points: 80,
   },
   {
     id: 'wagyu',
@@ -69,7 +71,7 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     source: 'gacha',
     effectId: 'giant',
     effectLabel: '變大',
-    points: 60,
+    points: 80,
   },
   {
     id: 'gold_cabbage',
@@ -80,7 +82,7 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     source: 'garden',
     effectId: 'glow',
     effectLabel: '發光',
-    points: 60,
+    points: 80,
   },
   {
     id: 'matsutake',
@@ -91,18 +93,18 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     source: 'garden',
     effectId: 'death_chance',
     effectLabel: '機率死亡',
-    points: 60,
+    points: 80,
   },
   {
-    id: 'kombu',
-    name: '頂級昆布',
-    emoji: '🌿',
+    id: 'dragon_bone_broth',
+    name: '龍骨湯底',
+    emoji: '🍲',
     tier: 'dream',
     rare: true,
-    source: 'cat',
+    source: 'dog_trade',
     effectId: 'tentacles',
-    effectLabel: '長出觸手',
-    points: 60,
+    effectLabel: '龍骨精華',
+    points: 80,
   },
   {
     id: 'magikarp',
@@ -113,7 +115,7 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     source: 'fish',
     effectId: 'bounce',
     effectLabel: '彈跳',
-    points: 60,
+    points: 80,
   },
   {
     id: 'king_crab',
@@ -127,7 +129,7 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     points: 80,
   },
 
-  // === 4 Mine Ingredients (clears all collected dream ingredients + full-room broadcast) ===
+  // === 5 Mine Ingredients (clears all collected dream ingredients + full-room broadcast) ===
   {
     id: 'taro',
     name: '芋頭',
@@ -140,6 +142,14 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     id: 'cat_food',
     name: '貓飼料',
     emoji: '🥫',
+    tier: 'mine',
+    source: 'gacha',
+    points: 0,
+  },
+  {
+    id: 'dog_food',
+    name: '狗飼料',
+    emoji: '🦴',
     tier: 'mine',
     source: 'gacha',
     points: 0,
@@ -161,14 +171,22 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
     points: 0,
   },
 
-  // === 7 Common Ingredients (points only, counted in total) ===
+  // === Fine Common Ingredients (counted in general total, worth 30 pts) ===
+  { id: 'baby_bok_choy', name: '奶油白菜', emoji: '🥬', tier: 'common', fine: true, source: 'garden', points: 30 },
+  { id: 'fresh_beef', name: '溫體牛肉', emoji: '🥩', tier: 'common', fine: true, source: 'fish', points: 30 },
+
+  // === 11 Regular Common Ingredients (counted in general total, worth 10 pts) ===
   { id: 'cabbage', name: '高麗菜', emoji: '🥬', tier: 'common', source: 'garden', points: 10 },
   { id: 'mushroom', name: '金針菇', emoji: '🍄', tier: 'common', source: 'garden', points: 10 },
   { id: 'corn', name: '玉米', emoji: '🌽', tier: 'common', source: 'garden', points: 10 },
-  { id: 'pork', name: '梅花豬', emoji: '🥓', tier: 'common', source: 'gacha', points: 10 },
+  { id: 'carrot', name: '紅蘿蔔', emoji: '🥕', tier: 'common', source: 'garden', points: 10 },
   { id: 'hotpot_mix', name: '火鍋料', emoji: '🍢', tier: 'common', source: 'garden', points: 10 },
+  { id: 'pork', name: '梅花豬', emoji: '🥓', tier: 'common', source: 'gacha', points: 10 },
+  { id: 'chicken_cube', name: '雞湯塊', emoji: '🧈', tier: 'common', source: 'gacha', points: 10 },
   { id: 'sea_bream', name: '鯛魚', emoji: '🐟', tier: 'common', source: 'fish', points: 10 },
   { id: 'shrimp', name: '蝦子', emoji: '🦐', tier: 'common', source: 'fish', points: 10 },
+  { id: 'clam', name: '蛤蠣', emoji: '🦪', tier: 'common', source: 'fish', points: 10 },
+  { id: 'squid', name: '魷魚', emoji: '🦑', tier: 'common', source: 'fish', points: 10 },
 ];
 
 export const DREAM_INGREDIENTS: HotpotIngredientDef[] = HOTPOT_INGREDIENTS.filter(
@@ -294,6 +312,46 @@ export const IngredientIcon: React.FC<{
       </svg>
     );
   }
+  if (id === 'chicken_cube') {
+    return (
+      <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+        {/* Isometric golden bouillon cube */}
+        <polygon points="16,5 27,11 16,17 5,11" fill="#fde047" stroke="#92400e" strokeWidth="1.5" strokeLinejoin="round" />
+        <polygon points="5,11 16,17 16,27 5,21" fill="#f59e0b" stroke="#92400e" strokeWidth="1.5" strokeLinejoin="round" />
+        <polygon points="27,11 16,17 16,27 27,21" fill="#d97706" stroke="#92400e" strokeWidth="1.5" strokeLinejoin="round" />
+        <ellipse cx="16" cy="10.8" rx="4.5" ry="1.9" fill="#fef9c3" opacity="0.7" />
+        <circle cx="10.5" cy="18.5" r="1" fill="#fef08a" opacity="0.75" />
+        <circle cx="21.5" cy="19.5" r="1" fill="#78350f" opacity="0.45" />
+      </svg>
+    );
+  }
+  if (id === 'baby_bok_choy') {
+    return (
+      <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+        {/* Creamy jade leaves */}
+        <ellipse cx="11" cy="10.5" rx="5.5" ry="7.2" transform="rotate(-22 11 10.5)" fill="#4ade80" stroke="#166534" strokeWidth="1.5" />
+        <ellipse cx="21" cy="10.5" rx="5.5" ry="7.2" transform="rotate(22 21 10.5)" fill="#22c55e" stroke="#166534" strokeWidth="1.5" />
+        <ellipse cx="16" cy="9.2" rx="5.2" ry="6.8" fill="#86efac" stroke="#166534" strokeWidth="1.4" />
+        {/* Crisp creamy-white bulb stems */}
+        <path d="M9.5 16 C8.5 23, 11 28, 16 28 C21 28, 23.5 23, 22.5 16 C20 14.8, 12 14.8, 9.5 16 Z" fill="#fefce8" stroke="#65a30d" strokeWidth="1.5" />
+        <path d="M13 16.2 C12.5 21, 13.5 24.5, 16 26.5" fill="none" stroke="#d9f99d" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M19 16.2 C19.5 21, 18.5 24.5, 16 26.5" fill="none" stroke="#d9f99d" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (id === 'fresh_beef') {
+    return (
+      <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+        {/* Ruby-red Taiwanese fresh beef slice with silky marbling */}
+        <path d="M5.5 17 C5 10.5, 11.5 6.5, 19.5 8 C26 9.2, 28 14.5, 25.5 20.5 C23 26.2, 14 26.5, 9 23.5 C6.5 22, 5.8 19.8, 5.5 17 Z" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1.6" />
+        <path d="M8.5 16.5 C8.5 12, 13 9.5, 18.8 10.8 C23.2 11.8, 24.5 15.2, 22.8 19.2 C21 23, 14.5 23.2, 10.8 21.2 Z" fill="#ef4444" />
+        {/* Delicate pink-white marbling ribbons */}
+        <path d="M10 15.2 Q15 13 21.5 14.5" fill="none" stroke="#fecdd3" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M11 19 Q16.5 16.5 21 19.2" fill="none" stroke="#ffe4e6" strokeWidth="1.3" strokeLinecap="round" />
+        <ellipse cx="14.5" cy="12.2" rx="2.6" ry="1.1" transform="rotate(-12 14.5 12.2)" fill="#fff1f2" opacity="0.7" />
+      </svg>
+    );
+  }
   return <>{emoji}</>;
 };
 
@@ -305,11 +363,27 @@ export function getIngredientById(id: string | null | undefined): HotpotIngredie
 export function getIngredientPoints(ingredient: HotpotIngredientDef | null | undefined): number {
   if (!ingredient) return 0;
   if (typeof ingredient.points === 'number') return ingredient.points;
-  return ingredient.tier === 'dream' ? 60 : ingredient.tier === 'mine' ? 0 : 10;
+  return ingredient.tier === 'dream' ? 80 : ingredient.tier === 'mine' ? 0 : ingredient.fine ? 30 : 10;
 }
 
 export function getGachaIngredients(): HotpotIngredientDef[] {
   return HOTPOT_INGREDIENTS.filter((item) => item.source === 'gacha');
+}
+
+function pickFromNonDreamPool(
+  source: 'fish' | 'garden'
+): HotpotIngredientDef {
+  const fineItems = HOTPOT_INGREDIENTS.filter(
+    (i) => i.source === source && i.tier === 'common' && i.fine
+  );
+  const regularItems = HOTPOT_INGREDIENTS.filter(
+    (i) => i.source === source && i.tier === 'common' && !i.fine
+  );
+  // 20% chance for fine (+30pt) ingredient inside non-dream/non-mine pool
+  if (fineItems.length > 0 && Math.random() < 0.2) {
+    return fineItems[Math.floor(Math.random() * fineItems.length)];
+  }
+  return regularItems[Math.floor(Math.random() * regularItems.length)];
 }
 
 export function pickGachaIngredient(
@@ -317,14 +391,16 @@ export function pickGachaIngredient(
   preferredTier?: 'dream' | 'common' | 'mine'
 ): HotpotIngredientDef {
   const collected = new Set(collectedDreamIds ?? []);
-  const commons = HOTPOT_INGREDIENTS.filter((i) => i.tier === 'common');
+  const commons = HOTPOT_INGREDIENTS.filter((i) => i.tier === 'common' && !i.fine);
   const uncollectedDreams = HOTPOT_INGREDIENTS.filter(
     (i) => i.source === 'gacha' && i.tier === 'dream' && !collected.has(i.id)
   );
   const catFood = getIngredientById('cat_food')!;
+  const dogFood = getIngredientById('dog_food')!;
+  const pickPetFood = () => (Math.random() < 0.5 ? catFood : dogFood);
 
   if (preferredTier === 'mine') {
-    return catFood;
+    return pickPetFood();
   }
   if (preferredTier === 'dream') {
     if (uncollectedDreams.length > 0) {
@@ -336,13 +412,13 @@ export function pickGachaIngredient(
     return commons[Math.floor(Math.random() * commons.length)];
   }
 
-  // Default weighted roll: 5% dream, 35% cat_food, 60% common (when outfit roll already handled)
+  // Default weighted roll: 5% dream, 35% pet food (cat/dog), 60% regular common
   const r = Math.random();
   if (r < 0.05 && uncollectedDreams.length > 0) {
     return uncollectedDreams[Math.floor(Math.random() * uncollectedDreams.length)];
   }
   if (r < 0.4) {
-    return catFood;
+    return pickPetFood();
   }
   return commons[Math.floor(Math.random() * commons.length)];
 }
@@ -355,48 +431,73 @@ export function pickIngredientBySource(
   const collected = new Set(collectedDreamIds ?? []);
   const r = Math.random();
   if (source === 'fish') {
-    const commons = HOTPOT_INGREDIENTS.filter(
-      (i) => i.source === 'fish' && i.tier === 'common'
-    );
     const hasLobster = collected.has('ise_lobster');
     const hasMagikarp = collected.has('magikarp');
     if (buffKind === 'bad') {
       // 小凶 debuff: fishing catches nothing (handled in handleFishClick)
-      return commons[Math.floor(Math.random() * commons.length)];
+      return pickFromNonDreamPool('fish');
     }
     if (buffKind === 'good') {
-      if (!hasMagikarp && r < 0.28) return getIngredientById('magikarp')!;
-      if (!hasLobster && r < 0.5) return getIngredientById('ise_lobster')!;
-      if (r < 0.62) return getIngredientById('pufferfish')!;
-      return commons[Math.floor(Math.random() * commons.length)];
+      // Fixed probability bands: Magikarp 28%, Lobster 22%, Pufferfish FIXED 12%, Non-dream pool 38%
+      // Already-collected dream rolls fall back to non-dream pool (NEVER mine!)
+      if (r < 0.28) {
+        return !hasMagikarp ? getIngredientById('magikarp')! : pickFromNonDreamPool('fish');
+      }
+      if (r < 0.5) {
+        return !hasLobster ? getIngredientById('ise_lobster')! : pickFromNonDreamPool('fish');
+      }
+      if (r < 0.62) {
+        return getIngredientById('pufferfish')!;
+      }
+      return pickFromNonDreamPool('fish');
     }
-    if (!hasLobster && r < 0.16) return getIngredientById('ise_lobster')!;
-    if (r < 0.3) return getIngredientById('pufferfish')!;
-    return commons[Math.floor(Math.random() * commons.length)];
+    // No buff fixed bands: Lobster 16%, Pufferfish FIXED 14%, Non-dream pool 70%
+    if (r < 0.16) {
+      return !hasLobster ? getIngredientById('ise_lobster')! : pickFromNonDreamPool('fish');
+    }
+    if (r < 0.3) {
+      return getIngredientById('pufferfish')!;
+    }
+    return pickFromNonDreamPool('fish');
   }
 
-  // Garden farm plots
-  const commons = HOTPOT_INGREDIENTS.filter(
-    (i) => i.source === 'garden' && i.tier === 'common'
-  );
+  // Garden farm plots — strictly fixed mine bands!
   const gardenMines = HOTPOT_INGREDIENTS.filter(
     (i) => i.source === 'garden' && i.tier === 'mine'
   );
+  const pickGardenMine = () =>
+    gardenMines[Math.floor(Math.random() * gardenMines.length)];
   const hasGoldCabbage = collected.has('gold_cabbage');
   const hasMatsutake = collected.has('matsutake');
+
   if (buffKind === 'bad') {
-    if (!hasMatsutake && r < 0.35) return getIngredientById('matsutake')!;
-    if (r < 0.65) return gardenMines[Math.floor(Math.random() * gardenMines.length)];
-    return commons[Math.floor(Math.random() * commons.length)];
+    // 小凶 debuff fixed bands: Matsutake 35%, Mine FIXED 30%, Non-dream pool 35%
+    if (r < 0.35) {
+      return !hasMatsutake ? getIngredientById('matsutake')! : pickFromNonDreamPool('garden');
+    }
+    if (r < 0.65) {
+      return pickGardenMine();
+    }
+    return pickFromNonDreamPool('garden');
   }
   if (buffKind === 'good') {
-    if (!hasGoldCabbage && r < 0.32) return getIngredientById('gold_cabbage')!;
-    if (r < 0.42) return gardenMines[Math.floor(Math.random() * gardenMines.length)];
-    return commons[Math.floor(Math.random() * commons.length)];
+    // 大吉 buff fixed bands: Gold Cabbage 32%, Mine FIXED 10%, Non-dream pool 58%
+    if (r < 0.32) {
+      return !hasGoldCabbage ? getIngredientById('gold_cabbage')! : pickFromNonDreamPool('garden');
+    }
+    if (r < 0.42) {
+      return pickGardenMine();
+    }
+    return pickFromNonDreamPool('garden');
   }
-  if (!hasGoldCabbage && r < 0.14) return getIngredientById('gold_cabbage')!;
-  if (r < 0.3) return gardenMines[Math.floor(Math.random() * gardenMines.length)];
-  return commons[Math.floor(Math.random() * commons.length)];
+  // No buff fixed bands: Gold Cabbage 14%, Mine FIXED 16%, Non-dream pool 70%
+  if (r < 0.14) {
+    return !hasGoldCabbage ? getIngredientById('gold_cabbage')! : pickFromNonDreamPool('garden');
+  }
+  if (r < 0.3) {
+    return pickGardenMine();
+  }
+  return pickFromNonDreamPool('garden');
 }
 
 export interface HotpotLogEntry {
@@ -496,33 +597,49 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
         style={{ zIndex: 28 }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Callout badge when player is holding an ingredient */}
+        {/* Callout badge when player is holding an ingredient (hidden for pet feeds, though clicking pot still drops them as mines!) */}
         <AnimatePresence>
-          {carriedIngredient && (
-            <motion.button
-              type="button"
-              initial={{ opacity: 0, y: 6, scale: 0.9 }}
-              animate={{ opacity: 1, y: [0, -3, 0], scale: 1 }}
-              exit={{ opacity: 0, y: 4, scale: 0.9 }}
-              transition={{ y: { repeat: Infinity, duration: 1.5, ease: 'easeInOut' } }}
-              onClick={handlePotClick}
-              className="mb-1.5 cursor-pointer whitespace-nowrap rounded-full border border-amber-200 bg-gradient-to-r from-amber-500 to-rose-500 px-3 py-0.5 text-[10px] font-black text-white shadow-lg ring-2 ring-amber-200/70 sm:text-xs"
-            >
-              點我下鍋：<IngredientIcon id={carriedIngredient.id} emoji={carriedIngredient.emoji} /> {carriedIngredient.name}
-            </motion.button>
-          )}
+          {carriedIngredient &&
+            carriedIngredient.id !== 'cat_food' &&
+            carriedIngredient.id !== 'dog_food' && (
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, y: 6, scale: 0.9 }}
+                animate={{ opacity: 1, y: [0, -3, 0], scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.9 }}
+                transition={{ y: { repeat: Infinity, duration: 1.5, ease: 'easeInOut' } }}
+                onClick={handlePotClick}
+                className="mb-1.5 cursor-pointer whitespace-nowrap rounded-full border border-amber-200 bg-gradient-to-r from-amber-500 to-rose-500 px-3 py-0.5 text-[10px] font-black text-white shadow-lg ring-2 ring-amber-200/70 sm:text-xs"
+              >
+                點我下鍋：<IngredientIcon id={carriedIngredient.id} emoji={carriedIngredient.emoji} /> {carriedIngredient.name}
+              </motion.button>
+            )}
         </AnimatePresence>
 
         {/* Compact Sculpted Shared Hotpot (sized to leave generous walking space for up to 30 players) */}
         <button
           type="button"
           onClick={handlePotClick}
-          title={carriedIngredient ? `丟入 ${carriedIngredient.name}` : '查看夢幻火鍋進度'}
-          aria-label={carriedIngredient ? `丟入 ${carriedIngredient.name}` : '查看夢幻火鍋進度'}
+          title={
+            carriedIngredient &&
+            carriedIngredient.id !== 'cat_food' &&
+            carriedIngredient.id !== 'dog_food'
+              ? `丟入 ${carriedIngredient.name}`
+              : '查看夢幻火鍋進度'
+          }
+          aria-label={
+            carriedIngredient &&
+            carriedIngredient.id !== 'cat_food' &&
+            carriedIngredient.id !== 'dog_food'
+              ? `丟入 ${carriedIngredient.name}`
+              : '查看夢幻火鍋進度'
+          }
           className={`group relative flex h-20 w-24 cursor-pointer items-center justify-center transition-transform duration-200 hover:scale-[1.05] active:scale-95 sm:h-24 sm:w-[120px] ${
             isGoldenPot
               ? 'drop-shadow-[0_0_22px_rgba(250,204,21,0.95)]'
-              : carriedIngredient
+              : carriedIngredient &&
+                  carriedIngredient.id !== 'cat_food' &&
+                  carriedIngredient.id !== 'dog_food'
                 ? 'drop-shadow-[0_0_18px_rgba(251,191,36,0.85)]'
                 : ''
           }`}
@@ -888,19 +1005,14 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                               }`}
                             >
                               {has ? (
-                                <>
-                                  <div className="flex items-center justify-between gap-1 text-xs font-black">
-                                    <span className="truncate">
-                                      <span>{ing.emoji}</span> {ing.name}
-                                    </span>
-                                    <Check className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                                  </div>
-                                  <div className="mt-0.5 text-[10px] font-semibold leading-tight text-stone-500">
-                                    {ing.effectLabel}
-                                  </div>
-                                </>
+                                <div className="flex min-h-[30px] items-center justify-between gap-1 text-xs font-black">
+                                  <span className="truncate">
+                                    <span>{ing.emoji}</span> {ing.name}
+                                  </span>
+                                  <Check className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                </div>
                               ) : (
-                                <div className="flex min-h-[34px] items-center justify-center text-base font-black text-stone-400">
+                                <div className="flex min-h-[30px] items-center justify-center text-base font-black text-stone-400">
                                   ?
                                 </div>
                               )}
@@ -942,14 +1054,14 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                       </div>
                     </div>
 
-                    {/* Dream & Mine Logs only (no common spam) */}
+                    {/* Special Ingredient Logs only (no common spam) */}
                     <div>
                       <div className="mb-2 text-xs font-black text-stone-700">
-                        夢幻／地雷投放紀錄
+                        特殊食材投放紀錄
                       </div>
                       {specialLogs.length === 0 ? (
                         <div className="rounded-2xl border border-dashed border-stone-200 bg-stone-50 p-3 text-center text-xs font-bold text-stone-400">
-                          尚未有人投入夢幻或地雷食材～
+                          尚未有人投入特殊食材～
                         </div>
                       ) : (
                         <div className="space-y-1.5">

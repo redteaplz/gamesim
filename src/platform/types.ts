@@ -344,6 +344,7 @@ export interface RoomAdapter {
     onUpdate: (strokes: Record<string, Record<string, unknown>> | null) => void
   ): () => void;
   clearDrawStrokes?(code: string): Promise<void>;
+  removeDrawStrokes?(code: string, strokeIds: string[]): Promise<void>;
   recordHistory?(entry: GameHistoryEntry): Promise<void>;
   updateHistory?(
     historyId: string,

@@ -4,6 +4,8 @@ export type DrawTool = 'pen' | 'eraser' | 'fill' | 'clear';
 
 export interface DrawStroke {
   id: string;
+  /** Shared id across incremental chunks of one continuous drag so Undo deletes the whole stroke */
+  groupId?: string;
   tool: DrawTool;
   color: string;
   size: number;

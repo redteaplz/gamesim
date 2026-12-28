@@ -1035,6 +1035,17 @@ export class LocalRoomAdapter implements RoomAdapter {
     this.writeDrawStrokes(code, null);
   }
 
+  async removeDrawStrokes(code: string, strokeIds: string[]): Promise<void> {
+    if (strokeIds.length === 0) return;
+    const cur = this.readDrawStrokes(code);
+    if (!cur) return;
+    const next = { ...cur };
+    for (const id of strokeIds) {
+      delete next[id];
+    }
+    this.writeDrawStrokes(code, Object.keys(next).length > 0 ? next : null);
+  }
+
   async recordHistory(entry: GameHistoryEntry): Promise<void> {
     const map = this.readAllHistory();
     map[entry.id] = entry;

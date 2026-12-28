@@ -116,7 +116,7 @@ import type {
   WaitingStageState,
 } from './RoomStageShell';
 import { WardrobeModal } from './WardrobeModal';
-import { WishWallModal, type WishLanternItem } from './WishWallModal';
+import { buildGameFeedClearPatch } from '../platform/plazaRewards';
 import type { AppThemeId } from '../platform/theme';
 
 interface WaitingRoomViewProps {
@@ -1939,7 +1939,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         'meta/wardrobeLock': null,
         'meta/kickEvent': null,
         actions: null,
-        feed: null,
+        ...buildGameFeedClearPatch(room.feed),
         state: {
           ...dgState,
           roundStartedAt: adapter.getServerTimestamp() as number,
@@ -2000,7 +2000,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         'meta/wardrobeLock': null,
         'meta/kickEvent': null,
         actions: null,
-        feed: null,
+        ...buildGameFeedClearPatch(room.feed),
         state: tbState,
       };
       for (const p of players) {
@@ -2058,7 +2058,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         'meta/wardrobeLock': null,
         'meta/kickEvent': null,
         actions: null,
-        feed: null,
+        ...buildGameFeedClearPatch(room.feed),
         state: ninjaState,
       };
       for (const p of players) {
@@ -2116,7 +2116,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           'meta/wardrobeLock': null,
           'meta/kickEvent': null,
           actions: null,
-          feed: null,
+          ...buildGameFeedClearPatch(room.feed),
           state: startState,
         };
         for (const p of players) {
@@ -2215,7 +2215,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         'meta/settings/trackIds': shuffledIds,
         ...(!room.meta.historyId ? { 'meta/historyId': activeHistoryId } : {}),
         actions: null,
-        feed: null,
+        ...buildGameFeedClearPatch(room.feed),
         state: startState,
       };
       for (const p of players) {
@@ -2483,8 +2483,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
   }, [kickTarget, room.players]);
 
-  const [wishWallOpen, setWishWallOpen] = useState(false);
-  const [wishSubmitting, setWishSubmitting] = useState(false);
   const nyLastActionAtRef = useRef<number>(0);
   const nyFortuneCdUntilRef = useRef<number>(0);
 
@@ -2493,25 +2491,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       ?.nyCountdownTargetAt;
     return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
   }, [room.meta.settings]);
-
-  const wishes = useMemo<WishLanternItem[]>(() => {
-    const rawBucket = room.feed?.wishes as
-      | Record<string, Record<string, unknown>>
-      | undefined;
-    if (!rawBucket || typeof rawBucket !== 'object') return [];
-    return Object.entries(rawBucket)
-      .map(([id, item]) => ({
-        id,
-        uid: typeof item.uid === 'string' ? item.uid : '',
-        name: typeof item.name === 'string' ? item.name : '旅人',
-        text: typeof item.text === 'string' ? item.text : '',
-        color: typeof item.color === 'string' ? item.color : undefined,
-        at: typeof item.at === 'number' ? item.at : 0,
-      }))
-      .filter((w) => w.text.length > 0)
-      .sort((a, b) => b.at - a.at)
-      .slice(0, 60);
-  }, [room.feed?.wishes]);
 
   const handleToggleReady = () => {
     if (isHost || hostStarting) return;
@@ -2661,22 +2640,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     });
   };
 
-  const handleSubmitWish = async (text: string) => {
-    setWishSubmitting(true);
-    try {
-      const msgId = generateId('wish');
-      await adapter.submitFeedMessage(room.meta.code, 'wishes', msgId, {
-        uid: currentUserId,
-        name: me?.name || '旅人',
-        color: me?.color,
-        text: text.trim().slice(0, 40),
-        at: adapter.getServerTimestamp(),
-      });
-    } finally {
-      setWishSubmitting(false);
-    }
-  };
-
   const meRef = useRef<PlayerState | undefined>(me);
   useEffect(() => {
     meRef.current = me;
@@ -2767,7 +2730,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     onToggleReady: () => {},
     onStartTrialCountdown: () => {},
     onTriggerNewYearAction: () => {},
-    onOpenWishWall: () => {},
     onGardenPlotAction: async () => ({ ok: false, reason: 'missing' }),
     onUpdatePlazaPlayer: () => {},
     onSubmitHotpotDrop: () => {},
@@ -2792,7 +2754,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       onToggleReady: handleToggleReady,
       onStartTrialCountdown: handleStartTrialCountdown,
       onTriggerNewYearAction: handleTriggerNewYearAction,
-      onOpenWishWall: () => setWishWallOpen(true),
       onGardenPlotAction: (plotIndex, action, options) =>
         adapter.runGardenPlotAction(
           room.meta.code,
@@ -2834,7 +2795,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         canNativeShare,
         isCurrentReady: Boolean(me?.ready),
         nyCountdownTargetAt,
-        wishCount: wishes.length,
       },
       {
         onAddBot: () => handlersRef.current.onAddBot(),
@@ -2854,7 +2814,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           handlersRef.current.onStartTrialCountdown?.(),
         onTriggerNewYearAction: (action) =>
           handlersRef.current.onTriggerNewYearAction?.(action),
-        onOpenWishWall: () => handlersRef.current.onOpenWishWall?.(),
         onGardenPlotAction: (plotIndex, action, options) =>
           handlersRef.current.onGardenPlotAction
             ? handlersRef.current.onGardenPlotAction(plotIndex, action, options)
@@ -2884,7 +2843,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     canNativeShare,
     me?.ready,
     nyCountdownTargetAt,
-    wishes.length,
   ]);
 
   return (
@@ -3971,13 +3929,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           })
         }
         onClose={() => void handleCloseWardrobe()}
-      />
-      <WishWallModal
-        open={wishWallOpen}
-        wishes={wishes}
-        submitting={wishSubmitting}
-        onSubmit={handleSubmitWish}
-        onClose={() => setWishWallOpen(false)}
       />
 
       {/* Exit Door Leave Confirmation Modal */}

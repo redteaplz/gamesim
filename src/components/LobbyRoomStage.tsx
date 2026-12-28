@@ -163,8 +163,6 @@ interface LobbyRoomStageProps {
   nyCountdownTargetAt?: number | null;
   onStartTrialCountdown?: () => void;
   onTriggerNewYearAction?: (action: 'firework' | 'cheers' | 'hotpot' | 'fortune') => void;
-  onOpenWishWall?: () => void;
-  wishCount?: number;
   gardenPlots?: Record<string, GardenPlotRecord | null> | null;
   hotpotFeed?: Record<string, Record<string, unknown>> | null;
   catFeed?: Record<string, Record<string, unknown>> | null;
@@ -292,8 +290,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   nyCountdownTargetAt = null,
   onStartTrialCountdown,
   onTriggerNewYearAction: _onTriggerNewYearAction,
-  onOpenWishWall: _onOpenWishWall,
-  wishCount: _wishCount = 0,
   gardenPlots = null,
   hotpotFeed = null,
   catFeed = null,
@@ -908,7 +904,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           const burstY = existing.y;
           if (text.startsWith('🎆')) {
             seenChatBurstRef.current.set(p.id, chatMsg.t);
-            engineRef.current?.emitFireworkAt(burstX, Math.max(24, burstY - 14));
+            engineRef.current?.emitFireworkAt(burstX, Math.max(10, burstY - 28));
             sfx.firework();
           } else if (text.startsWith('🥂')) {
             seenChatBurstRef.current.set(p.id, chatMsg.t);
@@ -960,7 +956,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             const em = p.pos?.em ?? '';
             if (em.startsWith('🎆')) {
               seenFireworkPoseRef.current.set(p.id, poseTs);
-              engineRef.current?.emitFireworkAt(targetX, Math.max(24, targetY - 14));
+              engineRef.current?.emitFireworkAt(targetX, Math.max(10, targetY - 28));
               sfx.firework();
             } else if (em.startsWith('🥂')) {
               seenFireworkPoseRef.current.set(p.id, poseTs);
@@ -1173,24 +1169,20 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     if (!isNewYear || !isWaiting) return;
     const targetMs = nyCountdownTargetAt ?? NEWYEAR_2027_TAIWAN_MS;
     let hideTimer: number | null = null;
-    let secondShowTimer: number | null = null;
     const tick = () => {
       const nowMs = getNowRef.current();
       const remain = Math.max(0, targetMs - nowMs);
       setNyRemainMs(remain);
       if (remain <= 0 && lastCelebratedTargetRef.current !== targetMs) {
-        // Trigger fireworks only if the countdown expired recently (within 15s) or on real midnight
+        // Trigger grand 10s fireworks show only if countdown expired recently (within 15s)
         if (nowMs - targetMs < 15000) {
           lastCelebratedTargetRef.current = targetMs;
           setNyCelebrating(true);
           sfx.newyearFanfare();
-          engineRef.current?.emitFireworkShow();
-          secondShowTimer = window.setTimeout(() => {
-            engineRef.current?.emitFireworkShow();
-          }, 1600);
+          engineRef.current?.emitGrandFireworkShow(10_000);
           hideTimer = window.setTimeout(() => {
             setNyCelebrating(false);
-          }, 6200);
+          }, 10_200);
         }
       }
     };
@@ -1199,7 +1191,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     return () => {
       window.clearInterval(timer);
       if (hideTimer !== null) window.clearTimeout(hideTimer);
-      if (secondShowTimer !== null) window.clearTimeout(secondShowTimer);
     };
   }, [isNewYear, isWaiting, nyCountdownTargetAt]);
 
@@ -1466,7 +1457,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     if (!onMovePose) return;
     const nowLocal = Date.now();
     const elapsed = nowLocal - lastMoveSentAtRef.current;
-    if (elapsed >= 280) {
+    if (elapsed >= 450) {
       cancelPendingPose();
       lastMoveSentAtRef.current = nowLocal;
       onMovePose(pose);
@@ -1495,7 +1486,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         ...queued,
         t: getNowRef.current(),
       });
-    }, 280 - elapsed);
+    }, 450 - elapsed);
   };
 
   const handleFloorMove = (rawX: number, rawY: number) => {
@@ -1509,12 +1500,16 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     if (inGarden) {
       setGardenWalkCancelTick((t) => t + 1);
     }
-    const target = inGarden
+    const rawTarget = inGarden
       ? {
           x: Math.max(6, Math.min(94, rawX)),
           y: Math.max(24, Math.min(90, rawY)),
         }
       : pushOutsideObstacles(rawX, rawY, openPlaza);
+    const target = {
+      x: Math.round(rawTarget.x * 10) / 10,
+      y: Math.round(rawTarget.y * 10) / 10,
+    };
     const localNow = Date.now();
     engineRef.current?.emitClickPing(target.x, target.y);
 
@@ -2070,6 +2065,16 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       const carriedNow = getIngredientById(liveMe?.pos?.carry) ?? carriedAtClick;
 
       if (carriedNow?.id === 'sea_bream') {
+        onLogCatAction?.('feed');
+        const nextScore = catFatScoreRef.current + 1;
+        const fatHint =
+          nextScore === 7
+            ? ' 圓滾滾到極點啦，快玩逗貓棒幫牠減肥！'
+            : nextScore === 5
+              ? ' 貓咪又變胖了一點～玩逗貓棒可減肥喔！'
+              : nextScore === 3
+                ? ' 貓咪吃太多開始發福啦！（玩逗貓棒可變瘦）'
+                : '';
         if (!collectedDreamIds.includes('king_crab')) {
           const kingCrab = getIngredientById('king_crab');
           if (!kingCrab) return;
@@ -2087,7 +2092,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             hp: liveMe?.pos?.hp ?? null,
             t: now,
           });
-          showPlazaNotice(`🐱 貓咪收下鯛魚，送了你食材 ${kingCrab.emoji} ${kingCrab.name}！`);
+          showPlazaNotice(`🐱 貓咪收下鯛魚，送了你食材 ${kingCrab.emoji} ${kingCrab.name}！${fatHint}`);
           return;
         }
         sfx.powerup();
@@ -2104,7 +2109,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           hp: liveMe?.pos?.hp ?? null,
           t: now,
         });
-        showPlazaNotice('🐱 貓咪呼嚕呼嚕～開心地吃掉了鯛魚！');
+        showPlazaNotice(`🐱 貓咪呼嚕呼嚕～開心地吃掉了鯛魚！${fatHint}`);
         return;
       }
 
@@ -2119,28 +2124,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               : nextScore === 3
                 ? ' 貓咪吃太多開始發福啦！（玩逗貓棒可變瘦）'
                 : '';
-        const canGiftKombu = !collectedDreamIds.includes('kombu');
-        const giftKombu = canGiftKombu ? getIngredientById('kombu') : null;
-        if (giftKombu && Math.random() < 0.5) {
-          sfx.powerup();
-          lastMoveSentAtRef.current = Date.now();
-          onMovePose?.({
-            x: spotX,
-            y: spotY,
-            c: null,
-            pr: null,
-            em: '🐱 貓咪送了你一份食材！',
-            ef: null,
-            r: 'plaza',
-            carry: giftKombu.id,
-            hp: liveMe?.pos?.hp ?? null,
-            t: now,
-          });
-          showPlazaNotice(
-            `🐱 貓咪吃掉貓飼料後超開心，叼了食材 ${giftKombu.emoji} ${giftKombu.name} 給你！${fatHint}`
-          );
-          return;
-        }
         sfx.powerup();
         lastMoveSentAtRef.current = Date.now();
         onMovePose?.({
@@ -2206,6 +2189,110 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     setPetMenu({ kind: 'cat', xPct: catXPct, yPct: catYPct });
   };
 
+  const runDogFeed = (
+    dogXPct: number,
+    dogYPct: number,
+    carriedAtClick: HotpotIngredientDef
+  ) => {
+    const liveEnginePos = engineRef.current?.getPlayerPosition(currentUserId);
+    const curX = liveEnginePos?.x ?? currentPlayer?.pos?.x ?? 50;
+    const curY = liveEnginePos?.y ?? currentPlayer?.pos?.y ?? 62;
+    const side = curX <= dogXPct ? -7 : 7;
+    const spotX = Math.max(10, Math.min(90, dogXPct + side));
+    const spotY = Math.max(26, Math.min(88, dogYPct + 2));
+    const waitMs = estimateWalkWaitMs(curX, curY, spotX, spotY, { openPlaza: true });
+
+    const performDogFeed = () => {
+      if (localRoomRef.current !== 'plaza' || isReadyLockedRef.current) return;
+      engineRef.current?.triggerDogInteract();
+      const now = getNowRef.current();
+      const liveMe = latestMeRef.current;
+      const carriedNow = getIngredientById(liveMe?.pos?.carry) ?? carriedAtClick;
+
+      if (carriedNow?.id === 'fresh_beef') {
+        if (!collectedDreamIds.includes('dragon_bone_broth')) {
+          const broth = getIngredientById('dragon_bone_broth');
+          if (!broth) return;
+          sfx.newyearFanfare();
+          lastMoveSentAtRef.current = Date.now();
+          onMovePose?.({
+            x: spotX,
+            y: spotY,
+            c: null,
+            pr: null,
+            em: '🐶 邊牧送了你一份食材！',
+            ef: null,
+            r: 'plaza',
+            carry: broth.id,
+            hp: liveMe?.pos?.hp ?? null,
+            t: now,
+          });
+          showPlazaNotice(`🐶 邊牧收下溫體牛肉，送了你食材 ${broth.emoji} ${broth.name}！`);
+          return;
+        }
+        sfx.powerup();
+        lastMoveSentAtRef.current = Date.now();
+        onMovePose?.({
+          x: spotX,
+          y: spotY,
+          c: null,
+          pr: null,
+          em: '🐶 邊牧開心地吃掉了溫體牛肉！',
+          ef: null,
+          r: 'plaza',
+          carry: null,
+          hp: liveMe?.pos?.hp ?? null,
+          t: now,
+        });
+        showPlazaNotice('🐶 邊牧搖著尾巴大口吃掉了溫體牛肉！');
+        return;
+      }
+
+      sfx.powerup();
+      lastMoveSentAtRef.current = Date.now();
+      onMovePose?.({
+        x: spotX,
+        y: spotY,
+        c: null,
+        pr: null,
+        em: '🐶 邊牧開心地吃掉了狗飼料！',
+        ef: null,
+        r: 'plaza',
+        carry: null,
+        hp: liveMe?.pos?.hp ?? null,
+        t: now,
+      });
+      showPlazaNotice('🐶 邊牧超開心地吃光光狗飼料，尾巴搖個不停！');
+    };
+
+    if (waitMs === 0) {
+      performDogFeed();
+      return;
+    }
+
+    engineRef.current?.emitClickPing(spotX, spotY);
+    showPlazaNotice('🚶 走去找邊牧餵食...');
+    const now = getNowRef.current();
+    lastMoveSentAtRef.current = Date.now();
+    onMovePose?.({
+      x: spotX,
+      y: spotY,
+      c: null,
+      pr: null,
+      em: null,
+      ef: null,
+      r: 'plaza',
+      carry: carriedAtClick.id,
+      hp: currentPlayer?.pos?.hp ?? null,
+      t: now,
+    });
+
+    pendingCatTimerRef.current = window.setTimeout(() => {
+      pendingCatTimerRef.current = null;
+      performDogFeed();
+    }, waitMs);
+  };
+
   const handleDogClick = (dogXPct: number, dogYPct: number) => {
     if (!isWaiting || hostStarting || !onMovePose) return;
     if (guardReadyLock()) return;
@@ -2214,6 +2301,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     cancelPendingHotpotDrop();
     if (roomTransition?.phase === 'walking') {
       cancelPendingRoomSwitch();
+    }
+    if (
+      openPlaza &&
+      myCarriedIngredient &&
+      (myCarriedIngredient.id === 'dog_food' || myCarriedIngredient.id === 'fresh_beef')
+    ) {
+      runDogFeed(dogXPct, dogYPct, myCarriedIngredient);
+      return;
     }
     sfx.click();
     setPetMenu({ kind: 'dog', xPct: dogXPct, yPct: dogYPct });
@@ -2849,6 +2944,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             : ((player.nyPet as
                 | 'shiba'
                 | 'kitty'
+                | 'fox'
+                | 'duck'
                 | 'snowman'
                 | 'ingot'
                 | null) ?? null),
@@ -4188,10 +4285,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         ownedPets={currentPlayer?.nyPets ?? []}
         equippedPet={currentPlayer?.nyPet ?? null}
         hasCarriedIngredient={Boolean(myCarriedIngredient)}
+        carriedItemName={myCarriedIngredient?.name ?? null}
         collectedDreamIds={collectedDreamIds}
         onPullResult={(reward: GachaponReward, costPts: number) => {
-          const bonusPts = reward.kind === 'ingredient' ? (reward.bonusPts ?? 0) : 0;
-          const ptsDelta = bonusPts - costPts;
+          const ptsDelta = -costPts;
           if (reward.kind === 'outfit') {
             onUpdatePlazaPlayer?.(
               {},
@@ -4205,16 +4302,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 ? `獲得稀有衣服「${reward.outfit.name}」！`
                 : `抽到重複稀有衣服「${reward.outfit.name}」`
             );
-          } else if (reward.bonusPts) {
-            onUpdatePlazaPlayer?.({}, { plazaPtsDelta: ptsDelta });
-            showPlazaNotice(
-              reward.ingredient.id === 'cat_food'
-                ? `手上有東西，轉蛋改為 +${reward.bonusPts} 積分回饋！`
-                : `手上有食材，轉蛋食材改為 +${reward.bonusPts} 積分回饋！`
-            );
           } else {
             const now = getNowRef.current();
             lastMoveSentAtRef.current = Date.now();
+            const replaced = myCarriedIngredient ? `（已取代「${myCarriedIngredient.name}」）` : '';
             onUpdatePlazaPlayer?.(
               {
                 pos: {
@@ -4233,11 +4324,40 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               { plazaPtsDelta: ptsDelta }
             );
             showPlazaNotice(
-              reward.ingredient.id === 'cat_food'
-                ? `轉蛋獲得「${reward.ingredient.name}」！`
-                : `轉蛋獲得食材「${reward.ingredient.name}」！`
+              reward.ingredient.id === 'cat_food' || reward.ingredient.id === 'dog_food'
+                ? `轉蛋獲得「${reward.ingredient.name}」！${replaced}`
+                : `轉蛋獲得食材「${reward.ingredient.name}」！${replaced}`
             );
           }
+        }}
+        onBuyPetFood={(foodId, costPts) => {
+          const item = getIngredientById(foodId);
+          if (!item) return;
+          const now = getNowRef.current();
+          lastMoveSentAtRef.current = Date.now();
+          const replaced = myCarriedIngredient ? `（已取代「${myCarriedIngredient.name}」）` : '';
+          onUpdatePlazaPlayer?.(
+            {
+              pos: {
+                x: currentPlayer?.pos?.x ?? 50,
+                y: currentPlayer?.pos?.y ?? 62,
+                c: null,
+                pr: null,
+                em: null,
+                ef: null,
+                r: localRoom,
+                carry: foodId,
+                hp: currentPlayer?.pos?.hp ?? null,
+                t: now,
+              },
+            },
+            { plazaPtsDelta: -costPts }
+          );
+          showPlazaNotice(
+            `${item.emoji} 已兌換「${item.name}」！${replaced}${
+              foodId === 'cat_food' ? '快去餵橘貓吧～' : '快去餵邊牧吧～'
+            }`
+          );
         }}
         onEquipOutfit={(outfitId: string | null) => {
           onUpdatePlazaPlayer?.({ nyOutfit: outfitId });

@@ -62,7 +62,7 @@ export interface PixiPlayerSnapshot {
   /** Whether player has the 8-dream-ingredient Animal Crossing happy flower effect */
   isAcHappy?: boolean;
   /** Animated follower pet driven by active fortune buff/debuff or shop-equipped pet */
-  petKind?: 'luck' | 'devil' | 'shiba' | 'kitty' | 'snowman' | 'ingot' | null;
+  petKind?: 'luck' | 'devil' | 'shiba' | 'kitty' | 'fox' | 'duck' | 'snowman' | 'ingot' | null;
   /** Equipped walking footprint / trail effect */
   trailKind?: 'snow_step' | 'star_dust' | 'paw_print' | 'petal_trail' | null;
   /** Synced cheers clinking-glasses overhead animation timestamps */

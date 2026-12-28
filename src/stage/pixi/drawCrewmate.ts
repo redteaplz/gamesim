@@ -1189,7 +1189,7 @@ export class CrewmateRig {
 
     const spread = 14 - impact * 7.8; // closes in smoothly to touch!
     const tilt = 0.42 - impact * 0.18; // tilts inward toward center
-    const baseY = -56 - Math.sin(Math.min(1, progress) * Math.PI) * 5;
+    const baseY = -88 - Math.sin(Math.min(1, progress) * Math.PI) * 6;
 
     const drawGlass = (cx: number, cy: number, rot: number, flipX: number) => {
       // Compute rotated corners manually using simple 2D transform around glass rim pivot (cx, cy)

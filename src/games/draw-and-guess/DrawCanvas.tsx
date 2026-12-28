@@ -54,6 +54,7 @@ export const DrawCanvas: React.FC<DrawCanvasProps> = ({
   const isDrawingRef = useRef(false);
   const activeStrokeRef = useRef<DrawStroke | null>(null);
   const lastFlushLenRef = useRef(0);
+  const chunkIndexRef = useRef(0);
   const lastRenderedVersionRef = useRef<number>(-1);
   const renderedStrokeCountRef = useRef(0);
   const localHistoryRef = useRef<DrawStroke[]>([]);
@@ -74,7 +75,14 @@ export const DrawCanvas: React.FC<DrawCanvasProps> = ({
     if (shouldFullRedraw) {
       const merged =
         activeStrokeRef.current && isDrawingRef.current
-          ? [...sorted.filter((s) => s.id !== activeStrokeRef.current!.id), activeStrokeRef.current]
+          ? [
+              ...sorted.filter(
+                (s) =>
+                  s.id !== activeStrokeRef.current!.id &&
+                  s.groupId !== activeStrokeRef.current!.id
+              ),
+              activeStrokeRef.current,
+            ]
           : sorted;
       renderStrokesToCanvas(ctx, merged);
       lastRenderedVersionRef.current = drawVersion;
@@ -139,6 +147,7 @@ export const DrawCanvas: React.FC<DrawCanvasProps> = ({
     isDrawingRef.current = true;
     const stroke: DrawStroke = {
       id: strokeId,
+      groupId: strokeId,
       tool,
       color: tool === 'eraser' ? '#ffffff' : color,
       size: tool === 'eraser' ? Math.max(14, size * 1.6) : size,
@@ -147,7 +156,8 @@ export const DrawCanvas: React.FC<DrawCanvasProps> = ({
       uid: currentUserId,
     };
     activeStrokeRef.current = stroke;
-    lastFlushLenRef.current = 2;
+    lastFlushLenRef.current = 0;
+    chunkIndexRef.current = 0;
     drawSingleStroke(ctx, stroke);
   };
 
@@ -163,7 +173,7 @@ export const DrawCanvas: React.FC<DrawCanvasProps> = ({
     const pts = activeStrokeRef.current.points;
     const lx = pts[pts.length - 2];
     const ly = pts[pts.length - 1];
-    if (Math.hypot(x - lx, y - ly) < 3) return;
+    if (Math.hypot(x - lx, y - ly) < 4) return;
 
     pts.push(x, y);
     // Draw incremental segment immediately for zero-lag local feedback
@@ -178,12 +188,22 @@ export const DrawCanvas: React.FC<DrawCanvasProps> = ({
     ctx.stroke();
     ctx.restore();
 
-    // Stream progressive stroke updates during long drags so guessers see it live
+    // Stream incremental overlapping chunks (12 new points = 24 numbers) instead of resending entire stroke
     if (pts.length - lastFlushLenRef.current >= 24) {
+      const startOffset = Math.max(0, lastFlushLenRef.current - 2);
+      const chunkPoints = pts.slice(startOffset);
+      const cIdx = chunkIndexRef.current;
+      chunkIndexRef.current += 1;
       lastFlushLenRef.current = pts.length;
       onEmitStroke({
-        ...activeStrokeRef.current,
-        points: [...pts],
+        id: `${activeStrokeRef.current.id}_${cIdx}`,
+        groupId: activeStrokeRef.current.id,
+        tool: activeStrokeRef.current.tool,
+        color: activeStrokeRef.current.color,
+        size: activeStrokeRef.current.size,
+        points: chunkPoints,
+        seq: activeStrokeRef.current.seq + cIdx,
+        uid: activeStrokeRef.current.uid,
       });
     }
   };
@@ -194,13 +214,33 @@ export const DrawCanvas: React.FC<DrawCanvasProps> = ({
     if (e && canvasRef.current?.hasPointerCapture(e.pointerId)) {
       canvasRef.current.releasePointerCapture(e.pointerId);
     }
-    const finalStroke: DrawStroke = {
-      ...activeStrokeRef.current,
-      points: [...activeStrokeRef.current.points],
-    };
+    const base = activeStrokeRef.current;
+    const pts = base.points;
+    if (chunkIndexRef.current === 0) {
+      // Short stroke: emit in a single message
+      onEmitStroke({
+        ...base,
+        groupId: base.id,
+        points: [...pts],
+      });
+    } else if (pts.length > lastFlushLenRef.current) {
+      const startOffset = Math.max(0, lastFlushLenRef.current - 2);
+      const chunkPoints = pts.slice(startOffset);
+      const cIdx = chunkIndexRef.current;
+      onEmitStroke({
+        id: `${base.id}_${cIdx}`,
+        groupId: base.id,
+        tool: base.tool,
+        color: base.color,
+        size: base.size,
+        points: chunkPoints,
+        seq: base.seq + cIdx,
+        uid: base.uid,
+      });
+    }
     activeStrokeRef.current = null;
     lastFlushLenRef.current = 0;
-    onEmitStroke(finalStroke);
+    chunkIndexRef.current = 0;
   };
 
   return (
