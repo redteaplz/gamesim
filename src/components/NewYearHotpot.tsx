@@ -537,6 +537,7 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
   onLockedInteract,
 }) => {
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [confirmDropItem, setConfirmDropItem] = useState<HotpotIngredientDef | null>(null);
   const [activeDrop, setActiveDrop] = useState<{
     key: string;
     ingredient: HotpotIngredientDef;
@@ -547,6 +548,10 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
   useEffect(() => {
     clockNowRef.current = clockNow ?? Date.now();
   }, [clockNow]);
+
+  useEffect(() => {
+    if (!carriedIngredient) setConfirmDropItem(null);
+  }, [carriedIngredient]);
 
   const collectedSet = useMemo(() => new Set(collectedDreamIds), [collectedDreamIds]);
   const dreamCount = collectedSet.size;
@@ -583,7 +588,8 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
       return;
     }
     if (carriedIngredient) {
-      onDrop();
+      sfx.click();
+      setConfirmDropItem(carriedIngredient);
       return;
     }
     sfx.click();
@@ -1110,6 +1116,82 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
           </AnimatePresence>,
           document.body
         )}
+
+      {/* Confirm Hotpot Drop Modal (prevents accidentally dropping pet items into hotpot) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {confirmDropItem && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setConfirmDropItem(null)}
+                className="fixed inset-0 z-[130] flex items-center justify-center bg-stone-950/55 p-4 backdrop-blur-xs"
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.92, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: 8 }}
+                  transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-xs overflow-hidden rounded-3xl border border-amber-300/70 bg-white shadow-2xl"
+                >
+                  <div className="bg-gradient-to-r from-amber-50 to-orange-50 px-5 pt-5 pb-4 text-center">
+                    <div className="mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ring-amber-200/70">
+                      <IngredientIcon
+                        id={confirmDropItem.id}
+                        emoji={confirmDropItem.emoji}
+                        className="h-9 w-9 text-3xl"
+                      />
+                    </div>
+                    <h3 className="text-base font-black text-stone-900">
+                      確定要丟進火鍋嗎？
+                    </h3>
+                    <p className="mt-1 text-xs font-semibold text-stone-600">
+                      準備把「<strong className="text-amber-700">{confirmDropItem.name}</strong>」投入圍爐火鍋
+                    </p>
+                    {(confirmDropItem.id === 'cat_food' ||
+                      confirmDropItem.id === 'sea_bream') && (
+                      <p className="mt-2 rounded-xl border border-amber-200 bg-amber-100/80 px-2.5 py-1.5 text-[11px] font-bold text-amber-800">
+                        🐱 提示：這份物品也可以拿去餵廣場的橘貓喔！
+                      </p>
+                    )}
+                    {(confirmDropItem.id === 'dog_food' ||
+                      confirmDropItem.id === 'fresh_beef') && (
+                      <p className="mt-2 rounded-xl border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-bold text-sky-800">
+                        🐶 提示：這份物品也可以拿去餵廣場的邊牧小狗喔！
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex gap-2 border-t border-stone-100 bg-white px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        setConfirmDropItem(null);
+                      }}
+                      className="flex-1 cursor-pointer rounded-2xl border border-stone-200 bg-stone-100 py-2 text-xs font-black text-stone-700 transition hover:bg-stone-200 active:scale-[0.98]"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmDropItem(null);
+                        onDrop();
+                      }}
+                      className="flex-1 cursor-pointer rounded-2xl bg-gradient-to-r from-amber-500 to-rose-500 py-2 text-xs font-black text-white shadow-sm transition hover:brightness-105 active:scale-[0.98]"
+                    >
+                      確定下鍋
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </>
   );
 };
@@ -1119,7 +1201,7 @@ export const HotpotToastStack: React.FC<{ logs: HotpotLogEntry[] }> = ({ logs })
   if (recent.length === 0) return null;
   return (
     <div
-      className="pointer-events-none absolute left-1/2 top-[26%] flex -translate-x-1/2 flex-col items-center gap-1"
+      className="pointer-events-none absolute left-1/2 top-[34%] flex -translate-x-1/2 flex-col items-center gap-1"
       style={{ zIndex: 325 }}
     >
       <AnimatePresence>
@@ -1177,9 +1259,10 @@ interface NewYearGardenOverlayProps {
     ingredient: HotpotIngredientDef,
     pos?: { x: number; y: number }
   ) => void;
-  onDiscardIngredient?: () => void;
+  onDiscardIngredient?: (standPos?: { x: number; y: number }) => void;
   onReturnToPlaza: () => void;
   onWalkTo?: (xPct: number, yPct: number) => void;
+  getLivePlayerPos?: () => { x: number; y: number } | null;
   walkCancelTick?: number;
   interactionLocked?: boolean;
   onLockedInteract?: () => void;
@@ -1206,6 +1289,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   onDiscardIngredient,
   onReturnToPlaza,
   onWalkTo,
+  getLivePlayerPos,
   walkCancelTick = 0,
   interactionLocked = false,
   onLockedInteract,
@@ -1347,6 +1431,11 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     noticeTimerRef.current = window.setTimeout(() => setNotice(''), 2400);
   };
 
+  const getLivePlayerPosRef = useRef(getLivePlayerPos);
+  useEffect(() => {
+    getLivePlayerPosRef.current = getLivePlayerPos;
+  }, [getLivePlayerPos]);
+
   const runAfterWalk = (
     targetX: number,
     targetY: number,
@@ -1354,24 +1443,56 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     walkHint?: string
   ) => {
     cancelPendingWalkAction();
+    const livePos = getLivePlayerPosRef.current?.();
     const me = playersInGarden.find((p) => p.id === currentUserId);
-    const curX = me?.pos?.x ?? targetX;
-    const curY = me?.pos?.y ?? targetY;
-    const waitMs = onWalkTo
-      ? estimateWalkWaitMs(curX, curY, targetX, targetY, { openPlaza: true })
-      : 0;
+    const curX = livePos?.x ?? me?.pos?.x ?? null;
+    const curY = livePos?.y ?? me?.pos?.y ?? null;
+    const dist =
+      curX !== null && curY !== null ? Math.hypot(targetX - curX, targetY - curY) : Infinity;
 
-    if (!onWalkTo || waitMs === 0) {
+    if (!onWalkTo || dist <= 4.5) {
       void action();
       return;
     }
 
     onWalkTo(targetX, targetY);
     if (walkHint) showNotice(walkHint);
-    pendingActionTimerRef.current = window.setTimeout(() => {
-      pendingActionTimerRef.current = null;
-      void action();
-    }, waitMs);
+
+    // Poll actual rendered PixiJS position so fishing/trash/plot never trigger before arrival
+    const walkStartedAt = Date.now();
+    const fallbackWait =
+      curX !== null && curY !== null
+        ? estimateWalkWaitMs(curX, curY, targetX, targetY, { openPlaza: true, maxMs: 6500 })
+        : 2200;
+    const maxWaitMs = Math.max(4000, fallbackWait + 2200);
+
+    const checkArrival = () => {
+      const pos = getLivePlayerPosRef.current?.();
+      if (pos) {
+        const d = Math.hypot(targetX - pos.x, targetY - pos.y);
+        if (d <= 4.5) {
+          pendingActionTimerRef.current = null;
+          void action();
+          return;
+        }
+        if (Date.now() - walkStartedAt >= maxWaitMs) {
+          pendingActionTimerRef.current = null;
+          if (d <= 10) {
+            void action();
+          }
+          return;
+        }
+        pendingActionTimerRef.current = window.setTimeout(checkArrival, 80);
+        return;
+      }
+      if (Date.now() - walkStartedAt >= fallbackWait) {
+        pendingActionTimerRef.current = null;
+        void action();
+        return;
+      }
+      pendingActionTimerRef.current = window.setTimeout(checkArrival, 80);
+    };
+    pendingActionTimerRef.current = window.setTimeout(checkArrival, 120);
   };
 
   useEffect(() => {
@@ -1673,7 +1794,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       () => {
         sfx.click();
         onGardenBurst?.(trashCenterXPct, trashCenterYPct, 'box');
-        onDiscardIngredient?.();
+        onDiscardIngredient?.({ x: trashX, y: trashY });
         showNotice(`🗑️ 已丟棄 ${discarded.emoji} ${discarded.name}`);
       },
       '🚶 走去垃圾桶丟棄食材...'
