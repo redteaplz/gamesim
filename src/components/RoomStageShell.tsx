@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getGameMeta } from '../platform/gameRegistry';
-import { buildGameFeedClearPatch } from '../platform/plazaRewards';
+import {
+  buildGameFeedClearPatch,
+  buildReturnToWaitingPlayersPatch,
+} from '../platform/plazaRewards';
 import type { ChairDef, RoomPropDef } from '../platform/roomGeometry';
 import type { AppThemeId } from '../platform/theme';
 import type {
@@ -680,6 +683,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
                         'meta/status': 'waiting',
                         state: null,
                         ...buildGameFeedClearPatch(room.feed),
+                        ...buildReturnToWaitingPlayersPatch(room, adapter.getServerNow()),
                         actions: null,
                       });
                     }

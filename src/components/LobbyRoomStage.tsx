@@ -2210,7 +2210,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           hp: liveMe?.pos?.hp ?? null,
           t: now,
         });
-        showPlazaNotice(`🐱 貓咪呼嚕呼嚕～開心地把貓飼料吃光光了！${fatHint}`);
+        showPlazaNotice(`🐱 貓咪呼嚕呼嚕～開心地把貓罐頭吃光光了！${fatHint}`);
       }
     };
 
@@ -4133,25 +4133,31 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               <div
                 className={`flex items-center gap-0.5 whitespace-nowrap rounded-full font-black shadow-sm ${
                   isLargeRoom
-                    ? 'px-1 py-0 text-[8px] sm:text-[9px]'
+                    ? 'px-1 py-0 text-[7px] leading-tight sm:text-[8.5px]'
                     : compactBody
-                      ? 'px-1.5 py-0.5 text-[9px] sm:text-[10px]'
-                      : 'px-1.5 py-0.5 text-[10px] sm:text-[11px]'
+                      ? 'px-1 py-0 text-[8px] leading-tight sm:text-[9px]'
+                      : 'px-1 py-0 text-[9px] leading-tight sm:px-1.5 sm:py-0.5 sm:text-[10px]'
                 } ${
                   isMe
-                    ? 'bg-stone-900 text-white ring-2 ring-rose-400/80'
+                    ? 'bg-stone-900 text-white ring-1 ring-rose-400/80 sm:ring-2'
                     : 'bg-white/95 text-stone-800 ring-1 ring-stone-300/80'
                 }`}
               >
                 <span
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  className={`h-1 w-1 shrink-0 rounded-full sm:h-1.5 sm:w-1.5 ${
                     player.online ? 'bg-emerald-500' : 'bg-stone-400'
                   }`}
                 />
                 {isHost && (
-                  <Crown className="h-2.5 w-2.5 shrink-0 text-amber-400" />
+                  <Crown className="h-2 w-2 shrink-0 text-amber-400 sm:h-2.5 sm:w-2.5" />
                 )}
-                <span className={isLargeRoom ? 'max-w-[54px] truncate' : 'max-w-[68px] truncate'}>
+                <span
+                  className={
+                    isLargeRoom
+                      ? 'max-w-[44px] truncate sm:max-w-[52px]'
+                      : 'max-w-[54px] truncate sm:max-w-[66px]'
+                  }
+                >
                   {player.name}
                 </span>
                 {openPlaza && (() => {
@@ -4159,7 +4165,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                   if (!carried) return null;
                   return (
                     <span
-                      className="ml-0.5 inline-flex items-center rounded bg-amber-100/95 px-0.5 text-[10px] leading-none text-stone-900 ring-1 ring-amber-300/80"
+                      className="ml-0.5 inline-flex items-center rounded bg-amber-100/95 px-0.5 text-[8.5px] leading-none text-stone-900 ring-1 ring-amber-300/80 sm:text-[9.5px]"
                       title={`帶著 ${carried.name}`}
                     >
                       <IngredientIcon id={carried.id} emoji={carried.emoji} />

@@ -1,4 +1,5 @@
-import type { PlayerState } from './types';
+import { randomFloorSpot } from './roomGeometry';
+import type { PlayerState, RoomData } from './types';
 
 /** Plaza points rewarded to top 3 finishers of Quick Quiz, Music Quiz, and Draw & Guess */
 export const TOP3_PLAZA_PTS = [100, 80, 50] as const;
@@ -46,6 +47,37 @@ export function buildGameFeedClearPatch(
     if (!PERSISTENT_FEED_BUCKETS.has(key)) {
       patch[`feed/${key}`] = null;
     }
+  }
+  return patch;
+}
+
+/**
+ * Builds an RTDB patch resetting all non-host non-bot players' ready state and chair seat
+ * when returning from any game back to the waiting lobby, preventing stale auto-ready states.
+ */
+export function buildReturnToWaitingPlayersPatch(
+  room: RoomData,
+  nowTs: number
+): Record<string, unknown> {
+  const patch: Record<string, unknown> = {
+    [`players/${room.meta.hostId}/pos/em`]: null,
+  };
+  for (const p of Object.values(room.players || {})) {
+    if (!p || !p.id || p.id === room.meta.hostId || p.isBot) continue;
+    const spot = randomFloorSpot();
+    patch[`players/${p.id}/ready`] = false;
+    patch[`players/${p.id}/pos`] = {
+      x: spot.x,
+      y: spot.y,
+      c: null,
+      pr: null,
+      em: null,
+      ef: null,
+      ...(p.pos?.r !== undefined ? { r: p.pos.r } : {}),
+      ...(p.pos?.carry !== undefined ? { carry: p.pos.carry } : {}),
+      ...(p.pos?.hp !== undefined ? { hp: p.pos.hp } : {}),
+      t: nowTs,
+    };
   }
   return patch;
 }

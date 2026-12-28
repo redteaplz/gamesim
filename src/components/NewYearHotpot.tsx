@@ -140,7 +140,7 @@ export const HOTPOT_INGREDIENTS: HotpotIngredientDef[] = [
   },
   {
     id: 'cat_food',
-    name: '貓飼料',
+    name: '貓罐頭',
     emoji: '🥫',
     tier: 'mine',
     source: 'gacha',
@@ -349,6 +349,52 @@ export const IngredientIcon: React.FC<{
         <path d="M10 15.2 Q15 13 21.5 14.5" fill="none" stroke="#fecdd3" strokeWidth="1.6" strokeLinecap="round" />
         <path d="M11 19 Q16.5 16.5 21 19.2" fill="none" stroke="#ffe4e6" strokeWidth="1.3" strokeLinecap="round" />
         <ellipse cx="14.5" cy="12.2" rx="2.6" ry="1.1" transform="rotate(-12 14.5 12.2)" fill="#fff1f2" opacity="0.7" />
+      </svg>
+    );
+  }
+  if (id === 'cat_food') {
+    return (
+      <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+        {/* Soft drop bottom rim */}
+        <ellipse cx="16" cy="24.5" rx="11.5" ry="4.2" fill="#cbd5e1" stroke="#475569" strokeWidth="1.5" />
+        {/* Warm coral-orange tin body */}
+        <path
+          d="M4.5 11.2 L4.5 24.5 C4.5 26.8 9.6 28.7 16 28.7 C22.4 28.7 27.5 26.8 27.5 24.5 L27.5 11.2 Z"
+          fill="#fb923c"
+          stroke="#7c2d12"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+        {/* Subtle shading stripe on right side */}
+        <path
+          d="M22.2 12.2 L22.2 27.5 C25.2 26.8 27 25.7 27 24.4 L27 11.4 Z"
+          fill="#ea580c"
+          opacity="0.65"
+        />
+        {/* Cream wrap label band */}
+        <path
+          d="M5.2 15.2 C5.2 17.2 10 18.7 16 18.7 C22 18.7 26.8 17.2 26.8 15.2 L26.8 21.8 C26.8 23.8 22 25.3 16 25.3 C10 25.3 5.2 23.8 5.2 21.8 Z"
+          fill="#fff7ed"
+          stroke="#9a3412"
+          strokeWidth="0.9"
+        />
+        {/* Cute sky-blue fish emblem on label */}
+        <ellipse cx="14.2" cy="21.5" rx="4.4" ry="2.2" fill="#0ea5e9" stroke="#0369a1" strokeWidth="0.9" />
+        <polygon points="18.2,21.5 21.8,19.4 21.8,23.6" fill="#0ea5e9" stroke="#0369a1" strokeWidth="0.85" strokeLinejoin="round" />
+        <circle cx="12.2" cy="21.1" r="0.65" fill="#fff" />
+        {/* Tiny cat ear silhouette accent on left */}
+        <circle cx="8.6" cy="20.4" r="1.4" fill="#fb923c" opacity="0.85" />
+        {/* Metallic silver top rim */}
+        <ellipse cx="16" cy="11.2" rx="11.5" ry="4.4" fill="#e2e8f0" stroke="#475569" strokeWidth="1.5" />
+        {/* Inner top lid recess */}
+        <ellipse cx="16" cy="11.1" rx="9.1" ry="3.1" fill="#f1f5f9" stroke="#64748b" strokeWidth="1" />
+        {/* Lid score arc & sheen */}
+        <path d="M9.5 11.4 Q16 13.6 22.5 11.4" fill="none" stroke="#94a3b8" strokeWidth="0.9" strokeLinecap="round" />
+        {/* Pull-tab ring on top */}
+        <ellipse cx="17.8" cy="10.4" rx="3.4" ry="1.5" fill="none" stroke="#475569" strokeWidth="1.35" />
+        <circle cx="13.8" cy="10.6" r="1.15" fill="#94a3b8" stroke="#334155" strokeWidth="0.9" />
+        {/* Left vertical glossy highlight on can */}
+        <path d="M7.6 15.6 L7.6 23.2" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" opacity="0.55" />
       </svg>
     );
   }
@@ -610,25 +656,6 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
         style={{ zIndex: 28 }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Callout badge when player is holding an ingredient (hidden for pet feeds, though clicking pot still drops them as mines!) */}
-        <AnimatePresence>
-          {carriedIngredient &&
-            carriedIngredient.id !== 'cat_food' &&
-            carriedIngredient.id !== 'dog_food' && (
-              <motion.button
-                type="button"
-                initial={{ opacity: 0, y: 6, scale: 0.9 }}
-                animate={{ opacity: 1, y: [0, -3, 0], scale: 1 }}
-                exit={{ opacity: 0, y: 4, scale: 0.9 }}
-                transition={{ y: { repeat: Infinity, duration: 1.5, ease: 'easeInOut' } }}
-                onClick={handlePotClick}
-                className="mb-1.5 cursor-pointer whitespace-nowrap rounded-full border border-amber-200 bg-gradient-to-r from-amber-500 to-rose-500 px-3 py-0.5 text-[10px] font-black text-white shadow-lg ring-2 ring-amber-200/70 sm:text-xs"
-              >
-                點我下鍋：<IngredientIcon id={carriedIngredient.id} emoji={carriedIngredient.emoji} /> {carriedIngredient.name}
-              </motion.button>
-            )}
-        </AnimatePresence>
-
         {/* Compact Sculpted Shared Hotpot (sized to leave generous walking space for up to 30 players) */}
         <button
           type="button"
@@ -882,24 +909,6 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
           </motion.div>
         </button>
 
-        {/* Bottom Progress Pill */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            sfx.click();
-            setSummaryOpen(true);
-          }}
-          className={`mt-0.5 cursor-pointer whitespace-nowrap rounded-full border px-2 py-0.5 text-[8.5px] font-black shadow-sm backdrop-blur-xs transition sm:text-[9.5px] ${
-            isGoldenPot
-              ? 'border-yellow-200 bg-gradient-to-r from-amber-500 to-yellow-500 text-stone-950 shadow-yellow-400/50'
-              : 'border-amber-300/60 bg-stone-950/80 text-amber-200 hover:bg-stone-900'
-          }`}
-        >
-          {isGoldenPot
-            ? '✨ 金色夢幻鍋 8/8・點擊喝湯！'
-            : `🍲 夢幻食材 ${dreamCount}/${DREAM_INGREDIENT_COUNT}・一般 ×${commonCount}`}
-        </button>
       </div>
 
       {/* Hotpot Content & Drink Soup Modal */}

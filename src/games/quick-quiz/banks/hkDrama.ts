@@ -3,6 +3,7 @@ import type { QuizQuestion } from '../types';
 export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   {
     id: 'hkd_01',
+    difficulty: 1,
     prompt: '香港警匪經典《無間道》（2002）中，劉德華在天台對梁朝偉說出哪一句影史神級對白？',
     options: ['以前我沒得選，現在我想做個好人', '對不起，我是警察', '三年之後又三年，三年之後又三年', '出來混，遲早要還的'],
     correctIndex: 0,
@@ -10,6 +11,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_02',
+    difficulty: 1,
     prompt: '周星馳電影《少林足球》裡，吳孟達飾演的教練叫什麼外號？',
     options: ['黃金右腳（明鋒）', '鐵頭功', '大力金剛掌', '金剛腿'],
     correctIndex: 0,
@@ -17,6 +19,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_03',
+    difficulty: 1,
     prompt: '周星馳《功夫》（2004）中，隱藏在「豬籠城寨」裡那位總是嘴刁香菸、身穿白睡衣的絕世高手叫什麼？',
     options: ['火雲邪神', '裁縫師', '包租婆', '包租公'],
     correctIndex: 2,
@@ -24,6 +27,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_04',
+    difficulty: 1,
     prompt: '電影《食神》裡，讓挑剔評審薛家燕吃到感動落淚的終極料理叫什麼名字？',
     options: ['黯然銷魂飯', '佛跳牆', '撒尿牛丸', '黃金炒飯'],
     correctIndex: 0,
@@ -31,6 +35,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_05',
+    difficulty: 1,
     prompt: '《唐伯虎點秋香》中，周星馳進入華府當下人時，被分配到的經典編號是多少？',
     options: ['7414', '9527', '8848', '6666'],
     correctIndex: 1,
@@ -38,6 +43,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_06',
+    difficulty: 1,
     prompt: '電影《大話西遊》中，至尊寶最深情的經典台詞「如果非要在這份愛上加一個期限，我希望是……」後面接著什麼？',
     options: ['一千年', '一輩子', '一萬年', '五百年'],
     correctIndex: 2,
@@ -45,6 +51,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_07',
+    difficulty: 1,
     prompt: '電影《喜劇之王》（1999）裡，尹天仇對柳飄飄喊出的哪句話成為最溫柔又心酸的告白？',
     options: ['記得回來找我！', '我養你啊！', '我愛你！', '謝謝妳！'],
     correctIndex: 1,
@@ -52,6 +59,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_08',
+    difficulty: 2,
     prompt: 'TVB 穿越開山經典港劇《尋秦記》（2001）中，古天樂飾演從 21 世紀穿越回戰國時代的 G4 特警叫做？',
     options: ['令狐沖', '張無忌', '項少龍', '段譽'],
     correctIndex: 2,
@@ -59,6 +67,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_09',
+    difficulty: 2,
     prompt: 'TVB 宮鬥始祖港劇《金枝慾孽》（2004）裡，「如妃、爾淳、玉瑩、安茜」之間爾虞我詐，故事背景是在清朝哪一位皇帝時期？',
     options: ['光緒', '嘉慶', '乾隆', '康熙'],
     correctIndex: 1,
@@ -66,6 +75,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_10',
+    difficulty: 1,
     prompt: '香港電影《賭神》（1989）中，周潤發飾演的高進有一個著名的心理戰小動作是什麼？',
     options: ['甩撲克牌', '抽雪茄', '吃瑞士巧克力（Feodora）並摸玉戒', '轉戒指'],
     correctIndex: 2,
@@ -73,6 +83,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_11',
+    difficulty: 1,
     prompt: '吳宇森執導的《英雄本色》（1986）裡，周潤發飾演的「小馬哥」最經典的裝扮是什麼？',
     options: ['長風衣、墨鏡配一根牙籤', '紅色披風', '皮革背心', '白色西裝打領結'],
     correctIndex: 0,
@@ -80,6 +91,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_12',
+    difficulty: 2,
     prompt: 'TVB 超經典警匪臥底港劇《使徒行者》（2014）中，「爆 Seed（薛家強）」與「釘姐（丁小嘉）」分別由哪兩位演員飾演？',
     options: ['陳豪、胡定欣', '馬國明、鍾嘉欣', '林峯、佘詩曼', '黃宗澤、楊怡'],
     correctIndex: 2,
@@ -87,6 +99,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_13',
+    difficulty: 1,
     prompt: '《九品芝麻官》中，包龍星在公堂與青樓學會驚人吵架絕學，在電影裡連「黑的」都能被他講到什麼地步？',
     options: ['直接當上皇帝', '吵到把死人吵活', '把對手氣到吐血、從白罵到黑', '贏得一萬兩黃金'],
     correctIndex: 2,
@@ -94,6 +107,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_14',
+    difficulty: 2,
     prompt: 'TVB 家族商戰長劇《溏心風暴》系列中，李司棋飾演的媽媽最經典、幾乎每吵必喊的名言是？',
     options: ['「做人最緊要係開心！」', '「人生有幾多個十年！」', '「邊個係鬼！」', '「呢度唔係法庭，係我屋企，邊個係人邊個係鬼，我一眼就睇得出！」'],
     correctIndex: 3,
@@ -101,6 +115,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_15',
+    difficulty: 2,
     prompt: 'TVB 經典《巾幗梟雄》系列裡，黎耀祥飾演的「柴九」憑藉哪一句熱血台詞奪得視帝並爆紅？',
     options: ['人生有幾多個十年？最緊要痛快！', '我是要成為海賊王的男人！', '我們都是好朋友', '你覺得呢？'],
     correctIndex: 0,
@@ -108,6 +123,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_16',
+    difficulty: 1,
     prompt: '香港電影《古惑仔》系列裡，鄭伊健飾演的銅鑼灣扛霸子主角叫什麼名字？',
     options: ['烏鴉', '大飛', '山雞', '陳浩南'],
     correctIndex: 3,
@@ -115,6 +131,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_17',
+    difficulty: 1,
     prompt: '香港武打經典《葉問》中，甄子丹飾演的詠春宗師最著名的熱血宣言是？',
     options: ['我是中國人！', '把我的刀拿來！', '天下武功唯快不破！', '我要打十個！'],
     correctIndex: 3,
@@ -122,6 +139,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_18',
+    difficulty: 2,
     prompt: '王家衛執導的文藝神作《花樣年華》（2000）中，梁朝偉與張曼玉在狹窄公寓走廊錯過彼此，配角們常叫他們什麼姓氏？',
     options: ['何寶榮、黎耀輝', '陳先生、李太太', '王太太、林先生', '周慕雲、蘇麗珍'],
     correctIndex: 3,
@@ -129,6 +147,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_19',
+    difficulty: 2,
     prompt: '王家衛《重慶森林》（1994）裡，編號 223 的警察（金城武飾）失戀後，堅持每天買哪一天過期的鳳梨罐頭？',
     options: ['2 月 14 日', '5 月 1 日', '12 月 25 日', '1 月 1 日'],
     correctIndex: 1,
@@ -136,6 +155,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_20',
+    difficulty: 2,
     prompt: 'TVB 經典航空題材港劇《衝上雲霄》裡，吳鎮宇飾演的機長綽號叫什麼？',
     options: ['Laughing 哥', 'Captain Cool', 'Sam 哥（唐亦琛）', '爆 Seed'],
     correctIndex: 2,
@@ -143,6 +163,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_21',
+    difficulty: 1,
     prompt: '香港喜劇經典《整蠱專家》中，周星馳飾演的古晶送給顧客吃的哪顆藥能讓人「什麼真話都藏不住」？',
     options: ['含笑半步癲', '一日喪命散', '誠實豆沙包', '香蕉你個芭樂'],
     correctIndex: 2,
@@ -150,6 +171,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_22',
+    difficulty: 1,
     prompt: '經典港片《殭屍先生》（1985）中，每當殭屍蹦跳靠近時，大家必須做出什麼動作才不會被發現？',
     options: ['閉上眼睛', '暫時停止呼吸', '跳繩', '唱兒歌'],
     correctIndex: 1,
@@ -157,6 +179,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_23',
+    difficulty: 2,
     prompt: '1983 年 TVB 經典武俠劇《射鵰英雄傳》中，黃日華飾演的郭靖與哪一位已故女星飾演的俏皮黃蓉成為永恆經典？',
     options: ['趙雅芝', '翁美玲', '朱茵', '王祖賢'],
     correctIndex: 1,
@@ -164,6 +187,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_24',
+    difficulty: 1,
     prompt: '經典港片《倩女幽魂》（1987）中，張國榮與王祖賢分別飾演哪一對人鬼戀主角？',
     options: ['梁山伯、祝英台', '寧采臣、聶小倩', '許仙、白素貞', '楊過、小龍女'],
     correctIndex: 1,
@@ -171,6 +195,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_25',
+    difficulty: 3,
     prompt: 'TVB 史上最經典的商戰史詩劇《創世紀》（1999）共 100 多集，主角「葉榮添」是由哪一位港星飾演？',
     options: ['陳錦鴻', '羅嘉良', '古天樂', '郭晉安'],
     correctIndex: 1,
@@ -178,6 +203,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_26',
+    difficulty: 3,
     prompt: 'TVB 經典警匪劇《學警狙擊》中，謝天華飾演的哪一位超人氣臥底角色後來甚至獨立拍了電影版？',
     options: ['Sam 哥', '苗僑偉', '卓凱', 'Laughing 哥（梁笑棠）'],
     correctIndex: 3,
@@ -185,6 +211,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_27',
+    difficulty: 2,
     prompt: '經典港劇《大時代》（1992）中，鄭少秋飾演的偏執狂人反派「丁蟹」在股市狂跌時引發香港獨有的哪一個著名都市傳說？',
     options: ['黑色星期三', '丁蟹效應（秋官效應）', '方展博定律', '股神魔咒'],
     correctIndex: 1,
@@ -192,6 +219,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_28',
+    difficulty: 1,
     prompt: '《國產凌凌漆》裡，達聞西發明了哪一樣「有光才會亮、沒光絕對不亮」的超荒謬道具？',
     options: ['太陽能手電筒', '隱形眼鏡望遠鏡', '自動洗碗手套', '會唱歌的吹風機'],
     correctIndex: 0,
@@ -199,6 +227,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_29',
+    difficulty: 1,
     prompt: '電影《破壞之王》裡，林國斌飾演的「斷水流大師兄」說出哪句狂到沒邊的嘴砲台詞？',
     options: ['我不是針對你，我是說在座的各位都是垃圾', '你們全部一起上吧', '快回家喝奶吧', '我只是個路過的'],
     correctIndex: 0,
@@ -206,6 +235,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_30',
+    difficulty: 3,
     prompt: '經典 TVB 喜劇古裝劇《皆大歡喜》中，由薛家燕領銜主演，她所經營的餐館叫做？',
     options: ['同福客棧', '龍門客棧', '悅來客棧', '池力共鎮的「洞蜜園」'],
     correctIndex: 3,
@@ -213,6 +243,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_31',
+    difficulty: 2,
     prompt: '電影《桃姐》（2011）感動無數觀眾，葉德嫻與劉德華憑藉這部片拿下哪兩座影展大獎大滿貫？',
     options: ['最佳動作設計', '最佳動畫片', '奧斯卡最佳剪輯', '葉德嫻威尼斯影后、金馬影后與香港金像獎影后'],
     correctIndex: 3,
@@ -220,6 +251,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_32',
+    difficulty: 2,
     prompt: '經典港劇《神鵰俠侶》（1995）由古天樂與哪一位女星主演，被公認為顏值最高的楊過與小龍女版本之一？',
     options: ['劉亦菲', '趙麗穎', '李若彤', '陳妍希'],
     correctIndex: 2,
@@ -227,6 +259,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_33',
+    difficulty: 1,
     prompt: '成龍經典動作電影《警察故事》系列裡，哪一項「不用特效、真人上陣」的驚人特技成為影史傳奇？',
     options: ['從商場數層樓高的燈串鐵柱直接滑下摔破玻璃', '跳越火山口', '太空漫步', '開潛水艇飛天'],
     correctIndex: 0,
@@ -234,6 +267,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_34',
+    difficulty: 3,
     prompt: 'TVB 經典法醫懸疑港劇《洗冤錄》中，歐陽震華飾演的古代驗屍官主角原型是誰？',
     options: ['包青天', '紀曉嵐', '狄仁傑', '宋慈（《洗冤集錄》作者）'],
     correctIndex: 3,
@@ -241,6 +275,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_35',
+    difficulty: 3,
     prompt: 'TVB 醫療劇《妙手仁心》中，吳啟華飾演哪一位溫柔優雅、戴眼鏡的腦外科醫生？',
     options: ['甘量宏', '唐亦琛', '程至美（Paul）', '韋小寶'],
     correctIndex: 2,
@@ -248,6 +283,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_36',
+    difficulty: 1,
     prompt: '周星馳經典電影《功夫》的反派「火雲邪神」在片中被誰關在「不正常人類研究中心」？',
     options: ['被斧頭幫關起來', '被警局逮捕', '自己自願住進去的（因為打遍天下無敵手覺得孤單）', '被如來佛鎮壓'],
     correctIndex: 2,
@@ -255,6 +291,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_37',
+    difficulty: 3,
     prompt: 'TVB 經典 sitcom《愛・回家》與早期香港家庭劇裡，有一句萬用安慰台詞幾乎每一集都會出現，它是？',
     options: ['「不要說話！」', '「做人呢，最緊要係開心！」', '「這都是命！」', '「快去寫功課！」'],
     correctIndex: 1,
@@ -262,6 +299,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_38',
+    difficulty: 2,
     prompt: '港產片《九龍城寨之圍城》（2024）重建了香港傳奇三不管地帶九龍城寨，片中「信一、十二少、四仔」跟誰住在城寨裡？',
     options: ['陳浩南', '陳洛軍與龍捲風（古天樂飾）', '葉問', '程至美'],
     correctIndex: 1,
@@ -269,6 +307,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_39',
+    difficulty: 1,
     prompt: '經典港片《逃學威龍》中，周星馳飾演的飛虎隊臥底周星星是為了找回什麼才潛入中學當學生？',
     options: ['初戀情書', '考卷解答', '校長的畢業證書', '警察署長的失竊配槍（善良之槍）'],
     correctIndex: 3,
@@ -276,6 +315,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_40',
+    difficulty: 2,
     prompt: 'TVB 經典宮廷劇《宮心計》中，劉三好的三好宗旨「說好話、做好事、……」最後一句是什麼？',
     options: ['吃好飯', '讀好書', '交好友', '存好心'],
     correctIndex: 3,
@@ -283,6 +323,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_41',
+    difficulty: 2,
     prompt: '經典香港電影《寒戰》（2012）中，郭富城與梁家輝分別代表警隊兩大高層交鋒，這部片名「寒戰」其實是什麼意思？',
     options: ['冬天作戰', '一輛被劫持警用衝鋒車事件的行動代號', '冰島任務', '警界退休計畫'],
     correctIndex: 1,
@@ -290,6 +331,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_42',
+    difficulty: 2,
     prompt: 'TVB 經典古裝喜劇《鹿鼎記》（1998）裡，陳小春飾演古靈精怪、憑著機靈娶了七位老婆的主角叫做？',
     options: ['韋小寶', '張無忌', '喬峰', '段譽'],
     correctIndex: 0,
@@ -297,6 +339,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_43',
+    difficulty: 1,
     prompt: '香港喜劇電影《家有囍事》（1992）中，張國榮飾演的常騷與毛舜筠飾演的表姑媽最經典的互動是什麼？',
     options: ['搶銀行', '一起開飛機', '一輩子只愛打麻將跟歡喜冤家吵嘴', '賽車飆速'],
     correctIndex: 2,
@@ -304,6 +347,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_44',
+    difficulty: 1,
     prompt: '電影《審死官》裡，周星馳飾演為了賺錢連黑心官司都接、但被老婆罵醒的知名廣東四大狀師之一叫什麼？',
     options: ['宋世傑', '方唐鏡', '陳夢吉', '包青天'],
     correctIndex: 0,
@@ -311,6 +355,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_45',
+    difficulty: 2,
     prompt: '香港電影《毒舌大狀》（2023）打破香港華語片票房紀錄，由哪一位棟篤笑始祖男星主演大律師林涼水？',
     options: ['黃子華', '劉青雲', '甄子丹', '周潤發'],
     correctIndex: 0,
@@ -318,6 +363,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_46',
+    difficulty: 3,
     prompt: 'TVB 經典警匪劇《刑事偵緝檔案》系列裡，陶大宇與郭可盈飾演的經典螢幕情侶搭檔叫做？',
     options: ['薛家強、丁小嘉', '唐亦琛、蘇怡', '韋小寶、雙兒', '張大勇、高婕'],
     correctIndex: 3,
@@ -325,6 +371,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_47',
+    difficulty: 2,
     prompt: '港產片《春嬌與志明》系列裡，張志明每次去便利商店都要做什麼奇怪的招牌怪癖？',
     options: ['把所有麵包排成正方形', '對著關東煮唱歌', '喝光免費試喝', '把乾冰倒進馬桶裡看煙霧'],
     correctIndex: 3,
@@ -332,6 +379,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_48',
+    difficulty: 2,
     prompt: '電影《無雙》（2018）中，周潤發與郭富城展開驚天大反轉，他們在片中主要偽造什麼東西？',
     options: ['世界名畫', '超級美鈔（偽鈔）', '限量手錶', '古董瓷器'],
     correctIndex: 1,
@@ -339,6 +387,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_49',
+    difficulty: 2,
     prompt: 'TVB 經典刑偵港劇《法證先鋒》主要展現的是哪一種辦案元素？',
     options: ['法證科學鑑識＋法醫＋重案組三線合作', '時間倒流', '純靠占卜卜卦', '魔法飛劍'],
     correctIndex: 0,
@@ -346,6 +395,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_50',
+    difficulty: 2,
     prompt: '香港影壇最高年度獎項「香港電影金像獎」，頒發給得獎者的經典獎盃造型是什麼？',
     options: ['手捧明珠（膠卷圍繞）的女神雕像', '一座紫荊花塔', '一隻金色獅子', '一架老式攝影機'],
     correctIndex: 0,
@@ -353,6 +403,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_51',
+    difficulty: 1,
     prompt: '周星馳電影《食神》（1996）中，史蒂芬周原本經營、後來卻被背叛奪走的餐飲集團叫做？',
     options: ['太興燒味集團', '大家樂餐飲集團', '大快樂飲食集團', '翡翠拉麵集團'],
     correctIndex: 2,
@@ -360,6 +411,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_52',
+    difficulty: 1,
     prompt: '《食神》裡，總是滿口髒話、臉上有大刀疤卻真心支持史蒂芬周的「火雞姐」由哪一位女星飾演？',
     options: ['邱淑貞', '莫文蔚', '張敏', '袁詠儀'],
     correctIndex: 1,
@@ -367,6 +419,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_53',
+    difficulty: 1,
     prompt: '《食神》中讓人一咬會噴汁、甚至能拿來打乒乓球的「爆漿撒尿牛丸」，是由哪兩種食材創新結合而成？',
     options: ['瀨尿蝦與手打牛肉丸', '蟹膏與魚蛋', '花枝與貢丸', '龍蝦與豬肉丸'],
     correctIndex: 0,
@@ -374,6 +427,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_54',
+    difficulty: 1,
     prompt: '《食神》裡，史蒂芬周盛讚「可以藏在民居之中，隨手可得，還可以坐著它來隱藏殺機」的七大武器之首是什麼？',
     options: ['木棍', '鐵鎚', '菜刀', '折凳'],
     correctIndex: 3,
@@ -381,6 +435,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_55',
+    difficulty: 1,
     prompt: '《食神》大反派「唐牛」（谷德昭飾）在片中自稱畢業於哪一所傳奇名校？',
     options: ['藍帶少林廚房分校', '中國廚藝訓練學院（第 105 屆）', '香港皇家餐飲學院', '上海中華小當家學院'],
     correctIndex: 1,
@@ -388,6 +443,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_56',
+    difficulty: 1,
     prompt: '周星馳《少林足球》（2001）中，趙薇飾演的「阿梅」用什麼功夫做出又Ｑ又好吃的饅頭？',
     options: ['詠春拳', '鐵砂掌', '太極拳', '九陰白骨爪'],
     correctIndex: 2,
@@ -395,6 +451,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_57',
+    difficulty: 1,
     prompt: '《少林足球》裡，負責在隊中擔任守門員、長相激似李小龍的四師兄，他的絕技叫什麼？',
     options: ['鐵頭功', '大力金剛腿', '鬼影擒拿手', '旋風地堂腿'],
     correctIndex: 2,
@@ -402,6 +459,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_58',
+    difficulty: 1,
     prompt: '《少林足球》中，林子聰飾演體型圓潤卻愛吃生雞蛋的六師弟（肥仔聰），他的少林絕學是什麼？',
     options: ['如來神掌', '輕功水上飄', '獅吼功', '金鐘罩鐵布衫'],
     correctIndex: 1,
@@ -409,6 +467,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_59',
+    difficulty: 1,
     prompt: '《少林足球》的終極決賽對手「魔鬼隊」，幕後教練強雄是由哪一位香港影壇資深前輩飾演？',
     options: ['劉松仁', '謝賢', '秦沛', '曾江'],
     correctIndex: 1,
@@ -416,6 +475,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_60',
+    difficulty: 1,
     prompt: '《少林足球》中，阿星鼓勵大師兄時說出哪一句至今仍是最熱血的勵志名言？',
     options: ['人活著就是要把球踢進網子！', '天下武功唯快不破！', '做人如果沒有夢想，那跟鹹魚有什麼分別？', '只要有心，人人都可以踢球！'],
     correctIndex: 2,
@@ -423,6 +483,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_61',
+    difficulty: 1,
     prompt: '周星馳電影《功夫》（2004）中，阿星小時候曾經拿出存下來的錢買《如來神掌》秘笈，想保護的那位啞女，長大後在街頭做什麼工作？',
     options: ['麵包店老闆', '賣冰淇淋的小販', '洗衣店女工', '花店店員'],
     correctIndex: 1,
@@ -430,6 +491,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_62',
+    difficulty: 1,
     prompt: '《功夫》裡，豬籠城寨三位隱世高手之一的「裁縫師」（趙志凌飾），他精通哪一門剛猛拳法？',
     options: ['洪家鐵線拳', '七傷拳', '五郎八卦棍', '十二路譚腿'],
     correctIndex: 0,
@@ -437,6 +499,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_63',
+    difficulty: 1,
     prompt: '《功夫》中，元華飾演的「包租公」看似好色軟弱，其實也是深藏不露的絕世高手，他的拿手武功是？',
     options: ['獅吼功', '太極拳', '降龍十八掌', '獨孤九劍'],
     correctIndex: 1,
@@ -444,6 +507,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_64',
+    difficulty: 1,
     prompt: '《功夫》裡，陳國坤飾演的「斧頭幫」幫主琛哥在招喚幫眾圍攻時，說出哪一句經典台詞？',
     options: ['今天不是你死就是我亡！', '給我一個面子，通通住手！', '天若有情天亦老！', '一支穿雲箭，千軍萬馬來相見！'],
     correctIndex: 3,
@@ -451,6 +515,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_65',
+    difficulty: 1,
     prompt: '《功夫》中，斧頭幫請來對付豬籠城寨兩位瞎眼琴師高手，他們的武器是什麼？',
     options: ['飛刀', '雙截棍', '古琴（音律殺招）', '流星鎚'],
     correctIndex: 2,
@@ -458,6 +523,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_66',
+    difficulty: 1,
     prompt: '《九品芝麻官》（1994）中，張敏飾演慘遭滅門冤枉、卻在公堂上大呼冤情的關鍵女角叫做？',
     options: ['陳圓圓', '柳飄飄', '戚秦氏', '秋香'],
     correctIndex: 2,
@@ -465,6 +531,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_67',
+    difficulty: 1,
     prompt: '《九品芝麻官》裡，水師提督之子「常威」（鄒兆龍飾）在公堂上喊出哪一句厚臉皮辯解成為流行迷因？',
     options: ['我不會武功（我天生神力）！', '我只是路過的！', '那不是我寫的！', '一切都是誤會！'],
     correctIndex: 0,
@@ -472,6 +539,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_68',
+    difficulty: 1,
     prompt: '《九品芝麻官》中，吳啟華飾演哪一位狡猾狀師，在公堂上不斷跳進跳出喊「我跳出來了，我又站進去了，打我啊笨蛋！」？',
     options: ['方唐鏡', '包不同', '陳夢吉', '宋世傑'],
     correctIndex: 0,
@@ -479,6 +547,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_69',
+    difficulty: 1,
     prompt: '《九品芝麻官》裡，徐錦江飾演滿臉紅鬍子、原本想捉拿包龍星卻後來義氣相助的捕頭外號叫做？',
     options: ['虎爺', '鷹眼', '獅王', '豹頭（雷豹）'],
     correctIndex: 3,
@@ -486,6 +555,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_70',
+    difficulty: 1,
     prompt: '《唐伯虎點秋香》（1993）中，與唐伯虎並稱「江南四大才子」的另外三位好友是？',
     options: ['李白、杜甫、白居易', '王羲之、歐陽詢、顏真卿', '祝枝山、文徵明、徐禎卿', '蘇軾、黃庭堅、米芾'],
     correctIndex: 2,
@@ -493,6 +563,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_71',
+    difficulty: 1,
     prompt: '《唐伯虎點秋香》裡，陳百祥飾演的祝枝山最愛欠債並逼唐伯虎幫他畫什麼來抵債？',
     options: ['《清明上河圖》', '《神鳥鳳凰圖》（小雞吃米圖）', '《千里江山圖》', '《富春山居圖》'],
     correctIndex: 1,
@@ -500,6 +571,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_72',
+    difficulty: 1,
     prompt: '《唐伯虎點秋香》中，唐伯虎與華夫人互相誇張推銷各自發明的天下奇毒，分別叫做什麼？',
     options: ['十香軟筋散 與 鶴頂紅', '三屍腦神丹 與 生死符', '一日喪命散 與 含笑半步癲', '斷腸草 與 化屍粉'],
     correctIndex: 2,
@@ -507,6 +579,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_73',
+    difficulty: 1,
     prompt: '《唐伯虎點秋香》裡，華安在華府門外跟賣身葬父的對手比慘時，為了哪一隻「慘死的小動物」痛哭流涕？',
     options: ['蟑螂「小強」', '金魚「阿花」', '倉鼠「丸子」', '烏龜「大福」'],
     correctIndex: 0,
@@ -514,6 +587,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_74',
+    difficulty: 1,
     prompt: '《大話西遊》（1995）由劉鎮偉執導、周星馳主演，電影一共分為上下兩集，副標題分別是？',
     options: ['《大鬧天宮》與《三打白骨精》', '《花果山》與《火焰山》', '《水簾洞》與《女兒國》', '《月光寶盒》與《仙履奇緣》'],
     correctIndex: 3,
@@ -521,6 +595,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_75',
+    difficulty: 1,
     prompt: '《大話西遊》中，朱茵飾演的「紫霞仙子」立下誓言：只要誰能拔出她手中的哪一件兵器，就是她的意中人？',
     options: ['芭蕉扇', '金箍棒', '紫青寶劍', '九齒釘耙'],
     correctIndex: 2,
@@ -528,6 +603,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_76',
+    difficulty: 1,
     prompt: '《大話西遊》裡，羅家英飾演囉嗦到讓小妖都想自殺的唐僧，他在獄中深情獻唱哪一首英文金曲？',
     options: ['〈My Heart Will Go On〉', '〈Hotel California〉', '〈Only You〉', '〈Yesterday〉'],
     correctIndex: 2,
@@ -535,6 +611,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_77',
+    difficulty: 1,
     prompt: '《大話西遊》中，至尊寶每次想要啟動「月光寶盒」穿越時空時，都必須大喊哪一句咒語？',
     options: ['般若波羅蜜', '阿彌陀佛', '急急如律令', '唵嘛呢叭咪吽'],
     correctIndex: 0,
@@ -542,6 +619,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_78',
+    difficulty: 1,
     prompt: '《破壞之王》（1994）裡，周星馳飾演的懦弱外賣仔「何金銀」向哪一位師父學習傳說中的「中國古拳法」？',
     options: ['陳真', '鬼王達（魔鬼筋肉人）', '黃飛鴻', '方世玉'],
     correctIndex: 1,
@@ -549,6 +627,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_79',
+    difficulty: 1,
     prompt: '《破壞之王》中，何金銀在擂台上用來反擊斷水流大師兄的瘋狂絕招叫做？',
     options: ['降龍十八掌', '天外飛仙', '葵花點穴手', '無敵風火輪'],
     correctIndex: 3,
@@ -556,6 +635,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_80',
+    difficulty: 1,
     prompt: '《破壞之王》裡，何金銀為了英雄救美又不被阿麗認出來，頭上戴著哪一個卡通人物的面具？',
     options: ['皮卡丘', '蝙蝠俠', '加菲貓', '哆啦 A 夢'],
     correctIndex: 2,
@@ -563,6 +643,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_81',
+    difficulty: 1,
     prompt: '《逃學威龍》（1991）中，飛虎隊員周星星奉命臥底潛入的那一所中學叫做？',
     options: ['皇仁中學', '愛丁堡中學', '聖保羅書院', '拔萃男書院'],
     correctIndex: 1,
@@ -570,6 +651,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_82',
+    difficulty: 1,
     prompt: '《逃學威龍》裡，吳孟達飾演臥底成學校校工、總是與周星星扮父子的搭檔叫做？',
     options: ['海大富', '明鋒', '曹達華（達叔）', '三叔'],
     correctIndex: 2,
@@ -577,6 +659,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_83',
+    difficulty: 1,
     prompt: '《逃學威龍》中，張敏飾演溫柔善良卻讓周星星一見鍾情的愛丁堡中學老師叫什麼名字？',
     options: ['陳老師', '林老師', '何老師（Miss Ho）', '黃老師'],
     correctIndex: 2,
@@ -584,6 +667,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_84',
+    difficulty: 1,
     prompt: '《國產凌凌漆》（1994）中，特務凌凌漆平日隱藏身分在深圳做什麼工作維生？',
     options: ['修腳踏車', '賣雲吞麵', '賣豬肉（豬肉佬）', '開理髮店'],
     correctIndex: 2,
@@ -591,6 +675,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_85',
+    difficulty: 1,
     prompt: '《國產凌凌漆》裡，上級指派凌凌漆前往香港秘密尋回哪一件國家珍貴失竊物？',
     options: ['清明上河圖', '和氏璧', '恐龍頭骨化石', '傳國玉璽'],
     correctIndex: 2,
@@ -598,6 +683,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_86',
+    difficulty: 2,
     prompt: '《國產凌凌漆》中，周星馳邊叼著香菸邊深情彈奏鋼琴，演唱哪一首張學友經典粵語情歌？',
     options: ['〈一千個傷心的理由〉', '〈吻別〉', '〈每天愛你多一些〉', '〈李香蘭〉'],
     correctIndex: 3,
@@ -605,6 +691,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_87',
+    difficulty: 1,
     prompt: '《國產凌凌漆》裡，達聞西將西瓜刀、單車鍊、硫酸、毒藥與手榴彈全部綁在一起的終極武器叫什麼？',
     options: ['萬能防身箱', '超級殺傷王', '無敵原子砲', '要你命 3000'],
     correctIndex: 3,
@@ -612,6 +699,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_88',
+    difficulty: 1,
     prompt: '《喜劇之王》（1999）裡，尹天仇不論走到哪裡都隨身攜帶、當作演戲聖經的那本書叫做？',
     options: ['《戲劇概論》', '《如何成為影帝》', '《演員的自我修養》', '《編劇基礎》'],
     correctIndex: 2,
@@ -619,6 +707,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_89',
+    difficulty: 1,
     prompt: '《喜劇之王》中，哪一位國際動作巨星驚喜客串了一名「示範中槍死法超浮誇」的臨時演員？',
     options: ['甄子丹', '洪金寶', '成龍', '李連杰'],
     correctIndex: 2,
@@ -626,6 +715,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_90',
+    difficulty: 1,
     prompt: '《喜劇之王》裡，尹天仇雖然總是演跑龍套，但他在海邊哪個地方免費教街坊鄰居演技？',
     options: ['廟街戲台', '學校禮堂', '社區圖書館', '街坊福利會'],
     correctIndex: 3,
@@ -633,6 +723,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_91',
+    difficulty: 1,
     prompt: '電影《賭俠》（1990）中，劉德華飾演的陳刀仔與周星馳聯手，他們在慈善賭船上對抗哪一位同樣擁有特異功能的獨眼反派？',
     options: ['洪光', '強雄', '陳金城', '大軍'],
     correctIndex: 3,
@@ -640,6 +731,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_92',
+    difficulty: 1,
     prompt: '《賭俠》裡，保護賭神徒弟陳刀仔、幾乎從頭到尾不說話卻槍法神準的冷酷保鑣叫做？',
     options: ['高進', '龍五', '海珊', '陳松'],
     correctIndex: 1,
@@ -647,6 +739,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_93',
+    difficulty: 1,
     prompt: '《賭聖》（1990）中，來自廣州、擁有特異功能的少年左頌星（周星馳飾）發現暗戀對象「綺夢」（張敏飾）的哪一個招牌身體特徵？',
     options: ['左耳戴藍耳環', '右肩有蝴蝶刺青', '手腕綁紅線', '腋下有一顆痣'],
     correctIndex: 3,
@@ -654,6 +747,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_94',
+    difficulty: 1,
     prompt: '《賭聖》裡，由吳孟達飾演、總是愛拍左頌星馬屁並帶他到處賭錢的親戚叫做？',
     options: ['三叔', '二叔公', '大舅子', '表哥'],
     correctIndex: 0,
@@ -661,6 +755,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_95',
+    difficulty: 1,
     prompt: '1992 年電影版《鹿鼎記》中，韋小寶拍天地會總舵主陳近南（劉松仁飾）馬屁時，說出哪一句經典誇張台詞？',
     options: ['我對你的敬仰猶如滔滔江水連綿不絕', '你的英姿堪比萬里長城', '遇見你是我這輩子最大的幸運', '你是我生命中的一道光'],
     correctIndex: 0,
@@ -668,6 +763,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_96',
+    difficulty: 1,
     prompt: '1992 年電影版《鹿鼎記》（含《神龍教》）裡，哪一位經典氣質女神跨刀飾演神龍教聖女／教主「龍兒」？',
     options: ['張曼玉', '林青霞', '王祖賢', '關之琳'],
     correctIndex: 1,
@@ -675,6 +771,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_97',
+    difficulty: 1,
     prompt: '周星馳 1992 年的古裝喜劇經典《審死官》在香港與台灣各有超紅片名，它在台灣叫什麼名字？',
     options: ['《大狀鬧公堂》', '《威龍闖天關》', '《狀元闖京城》', '《龍的傳人》'],
     correctIndex: 1,
@@ -682,6 +779,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_98',
+    difficulty: 2,
     prompt: '周星馳電影《算死草》（1997）中，他飾演與宋世傑齊名的廣東四大狀師之一「陳夢吉」，他的傻徒弟阿歡是由誰飾演？',
     options: ['杜汶澤', '陳百祥', '鄭中基', '葛民輝'],
     correctIndex: 3,
@@ -689,6 +787,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_99',
+    difficulty: 2,
     prompt: '《算死草》裡，與陳夢吉在清末法庭上展開激烈舌戰的死對頭狀師「方唐鏡」是由哪一位港星飾演？',
     options: ['林子聰', '黃一飛', '吳啟華', '羅家英'],
     correctIndex: 3,
@@ -696,6 +795,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_100',
+    difficulty: 1,
     prompt: '《家有囍事》（1992）中，周星馳飾演花心電台 DJ「常歡」，在意外撞傷腦袋後自稱得了什麼超長怪病？',
     options: ['嚴重無藥可救戀愛失衡症', '無定向喪心病狂間歇性全身機能失調症', '急性全面性喜怒無常症', '間歇性失憶兼妄想症'],
     correctIndex: 1,
@@ -703,6 +803,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_101',
+    difficulty: 2,
     prompt: '電影《無間道》（2002）中，陳永仁與劉健明在音響店重逢時，兩人一起試聽了哪一首蔡琴的經典歌曲？',
     options: ['〈被遺忘的時光〉', '〈你的眼神〉', '〈恰似你的溫柔〉', '〈讀你〉'],
     correctIndex: 0,
@@ -710,6 +811,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_102',
+    difficulty: 2,
     prompt: '《無間道》裡，唯一知道陳永仁真實臥底身分的上司黃志誠警司，是由哪一位影帝飾演？',
     options: ['黃秋生', '任達華', '吳鎮宇', '張家輝'],
     correctIndex: 0,
@@ -717,6 +819,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_103',
+    difficulty: 1,
     prompt: '《無間道》中，陳永仁在黑幫臥底忍無可忍時，曾無奈抱怨自己當臥底原本說好三年，結果「三年之後又三年，三年之後又三年」快滿幾年了？',
     options: ['十五年', '五年', '十年', '七年'],
     correctIndex: 2,
@@ -724,6 +827,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_104',
+    difficulty: 2,
     prompt: '《無間道》中，負責替陳永仁進行心理治療、並讓他終於能安心入睡的心理醫生「李心兒」是由哪一位女星飾演？',
     options: ['楊千嬅', '鄭秀文', '莫文蔚', '陳慧琳'],
     correctIndex: 3,
@@ -731,6 +835,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_105',
+    difficulty: 2,
     prompt: '《古惑仔》系列中，陳小春飾演的山雞（趙山河）曾經一度逃到台灣避風頭，並加入了台灣的哪一個虛構幫派？',
     options: ['東星社', '三聯幫', '竹聯幫', '洪興社'],
     correctIndex: 1,
@@ -738,6 +843,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_106',
+    difficulty: 1,
     prompt: '《古惑仔》系列裡，張耀揚飾演的反派「烏鴉」在片中最愛做什麼令人氣到牙癢癢的招牌壞動作？',
     options: ['動不動就掀翻整張桌子', '在關公像前剪頭髮', '用毛巾砸對手', '把酒杯捏碎'],
     correctIndex: 0,
@@ -745,6 +851,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_107',
+    difficulty: 2,
     prompt: '《古惑仔之人在江湖》（1996）首集中，沙啞嗓音、性格瘋狂陰狠的洪興反派「靚坤」是由哪一位影帝飾演？',
     options: ['梁家輝', '吳鎮宇', '林家棟', '黃秋生'],
     correctIndex: 1,
@@ -752,6 +859,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_108',
+    difficulty: 2,
     prompt: '《英雄本色》（1986）中，狄龍飾演的黑道大哥宋子豪與張國榮飾演的宋子傑之間是什麼關係？',
     options: ['親兄弟（哥哥做黑道、弟弟是警察）', '拜把結義兄弟', '警隊師徒搭檔', '童年鄰居死黨'],
     correctIndex: 0,
@@ -759,6 +867,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_109',
+    difficulty: 2,
     prompt: '《英雄本色》中，表面恭敬卻背後捅宋子豪一刀、最終害小馬哥腿殘的大反派「譚成」由誰飾演？',
     options: ['成奎安', '張耀揚', '王敏德', '李子雄'],
     correctIndex: 3,
@@ -766,6 +875,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_110',
+    difficulty: 3,
     prompt: '被譽為港片暴力美學巔峰的《英雄本色》，由吳宇森執導、哪一位傳奇導演擔任監製？',
     options: ['杜琪峯', '陳可辛', '王家衛', '徐克'],
     correctIndex: 3,
@@ -773,6 +883,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_111',
+    difficulty: 2,
     prompt: '吳宇森執導的《喋血雙雄》（1989）裡，周潤發飾演的殺手「小莊」與警探李鷹（李修賢飾）最後在哪一個充滿白鴿的經典場景聯手槍戰？',
     options: ['教堂', '廢棄電影院', '火車站', '碼頭貨櫃場'],
     correctIndex: 0,
@@ -780,6 +891,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_112',
+    difficulty: 3,
     prompt: '《喋血雙雄》中，因為一場槍戰意外失明、而被殺手小莊默默守護的夜總會歌女「珍妮」由哪位歌手兼演員飾演？',
     options: ['葉蒨文', '林憶蓮', '梅豔芳', '王菲'],
     correctIndex: 0,
@@ -787,6 +899,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_113',
+    difficulty: 2,
     prompt: '王家衛《重慶森林》（1994）裡，王菲飾演的快餐店店員阿菲，每次一邊打掃一邊在店裡瘋狂播放哪一首英文金曲？',
     options: ['〈Take My Breath Away〉', '〈Stand by Me〉', '〈California Dreamin\'〉', '〈La Vie en Rose〉'],
     correctIndex: 2,
@@ -794,6 +907,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_114',
+    difficulty: 3,
     prompt: '《重慶森林》第一段故事中，林青霞飾演的神秘女殺手最標誌性的造型是什麼？',
     options: ['紅色旗袍配長手套', '黑色皮衣配短髮', '白色婚紗配蕾絲頭紗', '金色假髮、墨鏡配卡其色風衣雨衣'],
     correctIndex: 3,
@@ -801,6 +915,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_115',
+    difficulty: 2,
     prompt: '《重慶森林》第二段故事裡，編號 663 的警察（梁朝偉飾）失戀後，常對著家裡的哪一樣東西深情傾訴？',
     options: ['貓咪與金魚', '肥皂、毛巾與毛絨玩偶', '老式黑膠唱片機', '牆上的日曆'],
     correctIndex: 1,
@@ -808,6 +923,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_116',
+    difficulty: 3,
     prompt: '梁朝偉憑藉王家衛《花樣年華》（2000）的精湛演出，創下了哪一項香港影壇的歷史紀錄？',
     options: ['連續十年蟬聯香港金像獎影帝', '首位榮獲坎城影展最佳男主角（影帝）的香港演員', '首位獲得奧斯卡終身成就獎的華人', '首位拿下柏林影展金熊獎的男星'],
     correctIndex: 1,
@@ -815,6 +931,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_117',
+    difficulty: 3,
     prompt: '《花樣年華》片尾，周慕雲遠赴柬埔寨的哪一座世界遺產古蹟，對著古老石壁樹洞說出心底的秘密並以泥土封住？',
     options: ['吳哥窟', '金字塔', '長城', '泰姬瑪哈陵'],
     correctIndex: 0,
@@ -822,6 +939,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_118',
+    difficulty: 2,
     prompt: '王家衛《春光乍洩》（1997）中，張國榮與梁朝偉遠走他鄉展開戀情，故事主要發生在哪一個南美洲國家？',
     options: ['阿根廷（布宜諾斯艾利斯）', '巴西（里約熱內盧）', '墨西哥（墨西哥城）', '秘魯（利馬）'],
     correctIndex: 0,
@@ -829,6 +947,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_119',
+    difficulty: 2,
     prompt: '《春光乍洩》裡，何寶榮與黎耀輝買了一盞印著瀑布的旋轉燈，兩人始終渴望一起親眼去看的著名瀑布是？',
     options: ['維多利亞瀑布', '伊瓜蘇瀑布', '天使瀑布', '尼加拉大瀑布'],
     correctIndex: 1,
@@ -836,6 +955,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_120',
+    difficulty: 2,
     prompt: '《春光乍洩》中，何寶榮（張國榮飾）每當想挽回關係時，最常對黎耀輝說的經典台詞是什麼？',
     options: ['你到底愛不愛我？', '我們永遠不要分開。', '黎耀輝，不如我們從頭來過。', '如果有多一張機票，你會跟我走嗎？'],
     correctIndex: 2,
@@ -843,6 +963,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_121',
+    difficulty: 2,
     prompt: '王家衛武俠經典《東邪西毒》（1994）中，黃藥師帶給歐陽鋒的那壇據說「喝了就能忘掉過去」的神奇美酒叫什麼？',
     options: ['女兒紅', '醉生夢死', '孟婆湯', '忘情水'],
     correctIndex: 1,
@@ -850,6 +971,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_122',
+    difficulty: 3,
     prompt: '《東邪西毒》裡，林青霞一人分飾一對兄妹（其實是同一個人的雙重人格），這個悲劇角色的名字叫做？',
     options: ['練霓裳', '慕容燕／慕容嫣', '東方不敗', '小昭'],
     correctIndex: 1,
@@ -857,6 +979,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_123',
+    difficulty: 2,
     prompt: '陳可辛執導的《甜蜜蜜》（1996）中，黎小軍（黎明）與李翹（張曼玉）在香港的十年聚散，是藉由哪一位台灣傳奇歌后的歌聲串連？',
     options: ['蔡琴', '鳳飛飛', '蘇芮', '鄧麗君'],
     correctIndex: 3,
@@ -864,6 +987,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_124',
+    difficulty: 2,
     prompt: '《甜蜜蜜》裡，黑幫老大豹哥（曾志偉飾）為了逗害怕老鼠的李翹開心，特地把什麼卡通圖案紋在自己背上？',
     options: ['加菲貓', '米老鼠', '凱蒂貓', '史努比'],
     correctIndex: 1,
@@ -871,6 +995,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_125',
+    difficulty: 3,
     prompt: '《甜蜜蜜》結尾，失散多年的黎小軍與李翹在美國紐約街頭的電器行櫥窗前再次重逢，當時電視正在播報什麼重大新聞？',
     options: ['香港回歸轉播', '美國總統大選', '鄧麗君逝世的消息', '奧運開幕典禮'],
     correctIndex: 2,
@@ -878,6 +1003,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_126',
+    difficulty: 1,
     prompt: '電影《賭神》（1989）中，高進意外受傷失憶後變得像個大孩子，陳刀仔（劉德華飾）幫他取了什麼可愛的綽號？',
     options: ['巧克力', '糖果', '阿發', '奶茶'],
     correctIndex: 0,
@@ -885,6 +1011,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_127',
+    difficulty: 2,
     prompt: '《賭神》中，高進的宿敵「新加坡賭王」陳金城（鮑漢琳飾）在最終賭局上原本想靠什麼道具作弊？',
     options: ['透視手錶', '遙控色子', '迷你隱形耳機', '液晶體顯影眼鏡'],
     correctIndex: 3,
@@ -892,6 +1019,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_128',
+    difficulty: 2,
     prompt: '成龍自導自演的《警察故事》（1985）中，除了張曼玉飾演女友阿美，另一位被陳家駒保護的關鍵女證人「莎蓮娜」是由哪位女星飾演？',
     options: ['關之琳', '林青霞', '鍾楚紅', '楊紫瓊'],
     correctIndex: 1,
@@ -899,6 +1027,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_129',
+    difficulty: 2,
     prompt: '《警察故事》系列氣勢磅礴的經典粵語主題曲〈英雄故事〉是由哪一位巨星親自演唱？',
     options: ['張學友', '成龍', '林子祥', '譚詠麟'],
     correctIndex: 1,
@@ -906,6 +1035,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_130',
+    difficulty: 1,
     prompt: '《倩女幽魂》（1987）裡，書生寧采臣不小心寄宿在荒郊野嶺、女鬼聶小倩出沒的哪一座破廟？',
     options: ['金山寺', '少林寺', '寒山寺', '蘭若寺'],
     correctIndex: 3,
@@ -913,6 +1043,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_131',
+    difficulty: 1,
     prompt: '《倩女幽魂》中，午馬飾演性格豪邁、絕招喊出「天地無極，乾坤借法」的正義道士叫什麼名字？',
     options: ['丘處機', '張真人', '燕赤霞', '九叔'],
     correctIndex: 2,
@@ -920,6 +1051,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_132',
+    difficulty: 1,
     prompt: '徐克執導的《黃飛鴻》（1991）中，李連杰飾演的黃飛鴻在佛山開設的中醫館叫做什麼？',
     options: ['濟世樓', '寶芝林', '同德堂', '回春堂'],
     correctIndex: 1,
@@ -927,6 +1059,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_133',
+    difficulty: 2,
     prompt: '《黃飛鴻》系列氣勢萬鈞的經典主題曲〈男兒當自強〉，曲調改編自哪一首中國傳統古曲？',
     options: ['《高山流水》', '《十面埋伏》', '《梅花三弄》', '《將軍令》'],
     correctIndex: 3,
@@ -934,6 +1067,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_134',
+    difficulty: 1,
     prompt: '電影《葉問》（2008）中，葉問一邊說出這句溫柔的金句一邊聽妻子（熊黛林飾）的話，原話是什麼？',
     options: ['愛老婆的人才會變強。', '打贏全世界不如回家吃晚飯。', '男人只要拳頭夠硬就好。', '這個世界上沒有怕老婆的男人，只有尊重老婆的男人。'],
     correctIndex: 3,
@@ -941,6 +1075,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_135',
+    difficulty: 2,
     prompt: '《葉問》首集裡，由樊少皇飾演、帶著手下到佛山各武館強硬踢館卻被葉問用雞毛撢子擊敗的北方拳師叫做？',
     options: ['龍捲風', '三浦', '張天志', '金山找'],
     correctIndex: 3,
@@ -948,6 +1083,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_136',
+    difficulty: 1,
     prompt: '經典港片《殭屍先生》（1985）中，除了暫時停止呼吸與額頭貼符咒，道長還常用哪一種日常食材壓制殭屍屍毒？',
     options: ['黑胡椒', '糯米', '紅豆', '白砂糖'],
     correctIndex: 1,
@@ -955,6 +1091,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_137',
+    difficulty: 2,
     prompt: '《殭屍先生》裡，九叔（林正英飾）身邊兩位總是闖禍、一帥一逗趣的徒弟「秋生」與「文才」分別由誰飾演？',
     options: ['錢小豪、許冠英', '梁家輝、張學友', '廖偉雄、吳孟達', '元彪、洪金寶'],
     correctIndex: 0,
@@ -962,6 +1099,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_138',
+    difficulty: 2,
     prompt: '《寒戰》（2012）中，梁家輝飾演的警務處行動副處長李文彬，與郭富城飾演的管理副處長劉傑輝展開權力與法治交鋒，哪位台灣男星飾演李文彬的兒子李家俊？',
     options: ['彭于晏', '趙又廷', '阮經天', '張孝全'],
     correctIndex: 0,
@@ -969,6 +1107,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_139',
+    difficulty: 2,
     prompt: '《寒戰》中，李文彬（梁家輝飾）說出哪一句經典台詞，點出整部電影探討制度與權力運作的核心？',
     options: ['做人最要緊的是不要後悔。', '每一個機構，每一個部門，每一個崗位，都有自己的遊戲規則。', '我是警察，我只講證據。', '在這裡我就是法律。'],
     correctIndex: 1,
@@ -976,6 +1115,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_140',
+    difficulty: 3,
     prompt: '許鞍華執導的溫情電影《桃姐》（2011），其實是改編自哪一位真實人物與老傭人相處的故事？',
     options: ['許鞍華的鄰居故事', '電影監製李恩霖的真實經歷', '杜琪峯的家族往事', '劉德華的童年記憶'],
     correctIndex: 1,
@@ -983,6 +1123,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_141',
+    difficulty: 2,
     prompt: '《桃姐》中，桃姐在梁家服務長達約 60 年，而劉德華在片中飾演哪一個貼心又略帶憨厚的少爺角色？',
     options: ['陳家駒（警察）', '阿傑（餐廳老闆）', '羅傑（Roger，電影監製）', '阿祖（醫生）'],
     correctIndex: 2,
@@ -990,6 +1131,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_142',
+    difficulty: 2,
     prompt: '《九龍城寨之圍城》（2024）中，由伍允龍飾演、擁有刀槍不入硬氣功並狂笑喊「你打我唔入啊」的狂人反派叫做？',
     options: ['陳洛軍', '信一', '十二少', '王九'],
     correctIndex: 3,
@@ -997,6 +1139,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_143',
+    difficulty: 3,
     prompt: '《九龍城寨之圍城》由鄭保瑞執導，除了重現震撼的城寨建築美學，電影原著最初源自哪兩人的作品？',
     options: ['余兒小說與司徒劍僑漫畫', '金庸武俠小說', '黃易穿越小說', '倪匡科幻小說'],
     correctIndex: 0,
@@ -1004,6 +1147,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_144',
+    difficulty: 2,
     prompt: '《九龍城寨之圍城》裡，龍捲風（古天樂飾）請落魄的陳洛軍吃的那碗象徵城寨人情味的日常美食是什麼？',
     options: ['菠蘿油', '咖哩魚蛋', '腸粉', '叉燒飯'],
     correctIndex: 3,
@@ -1011,6 +1155,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_145',
+    difficulty: 2,
     prompt: '爾冬陞執導的經典愛情片《新不了情》（1993）中，袁詠儀飾演罹患哪一種疾病卻依然樂觀開朗的女孩阿敏？',
     options: ['骨癌', '先天性心臟病', '失聰', '失明'],
     correctIndex: 0,
@@ -1018,6 +1163,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_146',
+    difficulty: 3,
     prompt: '《新不了情》中，阿敏全家人在香港哪一個充滿市井人情味的地方靠賣藝唱歌維生？',
     options: ['太平山頂', '赤柱市集', '廟街', '中環蘭桂坊'],
     correctIndex: 2,
@@ -1025,6 +1171,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_147',
+    difficulty: 1,
     prompt: '港片《頭文字D》（2005）中，周杰倫飾演的藤原拓海每天凌晨開著父親的哪一款傳奇車款送豆腐上秋名山？',
     options: ['本田 Civic EG6', '豐田 AE86（Toyota Sprinter Trueno）', '日產 GT-R R32', '馬自達 RX-7'],
     correctIndex: 1,
@@ -1032,6 +1179,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_148',
+    difficulty: 2,
     prompt: '《頭文字D》裡，陳冠希與余文樂分別飾演拓海的哪兩位勁敵車手？',
     options: ['藤原文太 與 阿木', '武內樹 與 池谷浩一郎', '高橋涼介 與 中里毅', '莊司慎吾 與 須藤京一'],
     correctIndex: 2,
@@ -1039,6 +1187,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_149',
+    difficulty: 3,
     prompt: '爾冬陞執導的寫實警匪片《門徒》（2007）中，劉德華飾演表面低調的電器行老闆、其實是超級大毒梟，他的名字叫做？',
     options: ['龍捲風', '韓琛', '昆哥（林昆）', '豹哥'],
     correctIndex: 2,
@@ -1046,6 +1195,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_150',
+    difficulty: 3,
     prompt: '《門徒》中，臥底阿力（吳彥祖飾）跟著昆哥深入東南亞哪一個臭名昭著的毒品生產地考察？',
     options: ['百慕達三角', '金三角', '馬六甲海峽', '湄公河三角洲'],
     correctIndex: 1,
@@ -1053,6 +1203,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_151',
+    difficulty: 2,
     prompt: '1980 年 TVB 經典港劇《上海灘》中，除了周潤發飾許文強、趙雅芝飾馮程程，還有哪一位男星飾演重情重義的兄弟「丁力」？',
     options: ['黃日華', '呂良偉', '苗僑偉', '梁朝偉'],
     correctIndex: 1,
@@ -1060,6 +1211,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_152',
+    difficulty: 2,
     prompt: '《上海灘》紅遍全華語圈的經典主題曲〈上海灘〉由葉麗儀演唱，開場最具氣勢的第一句歌詞是什麼？',
     options: ['問世間，情是何物？', '風雲變色，江山依舊在。', '浪奔，浪流，萬里滔滔江水永不休。', '鐵血丹心，依稀往夢似曾見。'],
     correctIndex: 2,
@@ -1067,6 +1219,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_153',
+    difficulty: 3,
     prompt: '《上海灘》大結局中，許文強打算離開上海卻在什麼著名地點門口遭亂槍射殺，留下永恆遺憾？',
     options: ['和平飯店頂樓', '外灘海關大樓', '南京路茶樓', '百樂門'],
     correctIndex: 3,
@@ -1074,6 +1227,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_154',
+    difficulty: 3,
     prompt: '1983 年 TVB《射鵰英雄傳》被譽為武俠劇巔峰，當年播映時總共分為哪三個經典篇章？',
     options: ['《牛家村》《大漠風沙》《重陽宮》', '《降龍掌》《打狗棒》《絕情谷》', '《江南七怪》《桃花島》《九陰真經》', '《鐵血丹心》《東邪西毒》《華山論劍》'],
     correctIndex: 3,
@@ -1081,6 +1235,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_155',
+    difficulty: 3,
     prompt: '1983 年版《射鵰英雄傳》中，由苗僑偉飾演風流倜儻卻走上歧途的「小王爺楊康」，與他配對的穆念慈由誰飾演？',
     options: ['曾華倩', '周海媚', '劉嘉玲', '楊盼盼'],
     correctIndex: 3,
@@ -1088,6 +1243,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_156',
+    difficulty: 3,
     prompt: '1995 年古天樂、李若彤版《神鵰俠侶》的香港版主題曲〈神話・情話〉，是由哪兩位台灣實力派歌手合唱？',
     options: ['周華健、齊豫', '張信哲、林憶蓮', '李宗盛、辛曉琪', '巫啟賢、陳淑樺'],
     correctIndex: 0,
@@ -1095,6 +1251,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_157',
+    difficulty: 2,
     prompt: '《神鵰俠侶》中，郭靖小女兒郭襄在「風陵渡口」初次聽到神鵰大俠的事蹟，從此對楊過留下深刻執念。請問楊過是被誰砍斷右手臂？',
     options: ['郭芙', '李莫愁', '金輪法王', '公孫止'],
     correctIndex: 0,
@@ -1102,6 +1259,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_158',
+    difficulty: 2,
     prompt: '《神鵰俠侶》裡，小龍女因身中情花劇毒留書寫下「十六年後，在此重會」，楊過癡等十六年後終於在什麼地方找到她？',
     options: ['活死人墓', '終南山古塔', '絕情谷底', '襄陽城外'],
     correctIndex: 2,
@@ -1109,6 +1267,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_159',
+    difficulty: 3,
     prompt: '2001 年 TVB 版《倚天屠龍記》中，吳啟華飾演張無忌、黎姿飾演趙敏，而黑化前後變化極大的周芷若由哪位女星飾演？',
     options: ['佘詩曼', '宣萱', '蔡少芬', '鄧萃雯'],
     correctIndex: 0,
@@ -1116,6 +1275,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_160',
+    difficulty: 2,
     prompt: '《倚天屠龍記》中流傳最廣的江湖口訣：「武林至尊，寶刀屠龍，號令天下，莫敢不從。」後面接著哪兩句？',
     options: ['倚天不出，誰與爭鋒。', '江湖夜雨，十年燈火。', '唯我獨尊，千秋萬載。', '刀劍無情，恩怨難消。'],
     correctIndex: 0,
@@ -1123,6 +1283,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_161',
+    difficulty: 2,
     prompt: '《倚天屠龍記》裡，張無忌被困在明教光明頂密道時，意外在羊皮紙上學會了哪一門明教鎮教神功？',
     options: ['凌波微步', '北冥神功', '乾坤大挪移', '黯然銷魂掌'],
     correctIndex: 2,
@@ -1130,6 +1291,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_162',
+    difficulty: 2,
     prompt: 'TVB《尋秦記》（2001）中，林峯飾演原本流落趙國的「趙盤」，後來被項少龍扶植冒充成為哪一位歷史帝王？',
     options: ['秦始皇（嬴政）', '魏武帝（曹操）', '漢武帝（劉徹）', '唐太宗（李世民）'],
     correctIndex: 0,
@@ -1137,6 +1299,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_163',
+    difficulty: 3,
     prompt: '《尋秦記》裡，江華飾演因嫉妒項少龍而走火入魔、一路黑化並捲入秦國後宮權鬥的劍術高手叫做？',
     options: ['連晉（後改名嫪毐）', '趙穆', '呂不韋', '李斯'],
     correctIndex: 0,
@@ -1144,6 +1307,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_164',
+    difficulty: 3,
     prompt: '《尋秦記》氣勢十足的粵語主題曲〈天命最高〉是由哪一位男主角親自演唱？',
     options: ['林峯', '鄭伊健', '陳奕迅', '古天樂'],
     correctIndex: 3,
@@ -1151,6 +1315,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_165',
+    difficulty: 3,
     prompt: 'TVB 神劇《大時代》（1992）中，劉青雲飾演男主角方展博，而陪伴在他身邊節儉善良的女友「阮梅」（慳妹／小猶太）由哪位玉女掌門人飾演？',
     options: ['藍潔瑛', '周慧敏', '李麗珍', '郭藹明'],
     correctIndex: 1,
@@ -1158,6 +1323,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_166',
+    difficulty: 3,
     prompt: '《大時代》經典主題曲〈歲月無情〉是由劇中飾演「丁蟹」的哪一位資深巨星親自演唱？',
     options: ['林子祥', '張國榮', '鄭少秋', '譚詠麟'],
     correctIndex: 2,
@@ -1165,6 +1331,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_167',
+    difficulty: 3,
     prompt: '《大時代》裡，劉松仁飾演方展博正氣凜然的父親叫做什麼名字？後來不幸遭丁蟹毆打致殘而引發兩家世仇。',
     options: ['方進新', '唐仁佳', '許文強', '葉榮添'],
     correctIndex: 0,
@@ -1172,6 +1339,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_168',
+    difficulty: 3,
     prompt: 'TVB 百集商戰巨作《創世紀》（1999）中，與羅嘉良（飾葉榮添）白手起家創立力天世紀的另外兩位死黨兄弟是誰？',
     options: ['丁蟹與方展博', '程至美與黎國柱', '唐亦琛與凌雲志', '許文彪（陳錦鴻飾）與馬志強（郭晉安飾）'],
     correctIndex: 3,
@@ -1179,6 +1347,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_169',
+    difficulty: 3,
     prompt: '《創世紀》下半部《天地有情》中，哪一位人氣小生強勢登場飾演報復葉榮添的大反派「張自力」？',
     options: ['吳卓羲', '古天樂', '林峯', '黃宗澤'],
     correctIndex: 1,
@@ -1186,6 +1355,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_170',
+    difficulty: 3,
     prompt: 'TVB 宮鬥始祖《金枝慾孽》（2004）中，由鄧萃雯飾演心計深沉卻重情重義的資深妃嬪「如妃」，全劇四位女主另三位演員分別是？',
     options: ['佘詩曼、黎姿、張可頤', '宣萱、關詠荷、陳慧珊', '楊怡、陳法拉、徐子珊', '蔡少芬、胡杏兒、鍾嘉欣'],
     correctIndex: 0,
@@ -1193,6 +1363,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_171',
+    difficulty: 3,
     prompt: '《金枝慾孽》裡，林保怡飾演周旋於如妃、爾淳與玉瑩之間的癡情太醫叫做？',
     options: ['陳近南', '孫白颺', '孔武', '程至美'],
     correctIndex: 1,
@@ -1200,6 +1371,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_172',
+    difficulty: 3,
     prompt: '《金枝慾孽》中，陳豪飾演原本只是鄉下粗人、後來一步步升官並深愛安茜與如妃的侍衛叫做？',
     options: ['高彥博', '孔武', '唐至安', '李怡'],
     correctIndex: 1,
@@ -1207,6 +1379,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_173',
+    difficulty: 3,
     prompt: 'TVB 古裝宮廷劇《宮心計》（2009）中，原本情同姊妹的劉三好與反目黑化的麗妃「姚金鈴」分別由哪兩位視后主演？',
     options: ['鄧萃雯、黎姿', '胡杏兒、鍾嘉欣', '佘詩曼、楊怡', '陳法拉、徐子珊'],
     correctIndex: 2,
@@ -1214,6 +1387,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_174',
+    difficulty: 3,
     prompt: '《宮心計》裡，陳豪飾演初期為了避開權鬥而裝傻保命、後來順利登基的皇帝叫什麼名字？',
     options: ['嬴政（秦始皇）', '玄燁（康熙）', '李怡（光王）', '顒琰（嘉慶）'],
     correctIndex: 2,
@@ -1221,6 +1395,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_175',
+    difficulty: 3,
     prompt: 'TVB《使徒行者》（2014）裡，由資深綠葉許紹雄飾演、表面總是笑瞇瞇其實深藏不露的黑幫大哥外號叫做？',
     options: ['豹頭', '歡喜哥（覃歡喜）', '烏鴉', '鬼王達'],
     correctIndex: 1,
@@ -1228,6 +1403,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_176',
+    difficulty: 3,
     prompt: '《使徒行者》中，負責聯絡並尋找失聯臥底的刑事情報科總督察「卓凱」是由哪一位氣場滿滿的型男前輩飾演？',
     options: ['苗僑偉', '鄭少秋', '羅嘉良', '陳豪'],
     correctIndex: 0,
@@ -1235,6 +1411,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_177',
+    difficulty: 3,
     prompt: '《使徒行者》橫掃各大音樂榜的超洗腦片尾曲〈越難越愛〉，是由哪一位香港女歌手演唱？',
     options: ['吳若希', '容祖兒', '楊千嬅', '鄧紫棋'],
     correctIndex: 0,
@@ -1242,6 +1419,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_178',
+    difficulty: 3,
     prompt: 'TVB 經典航空劇《衝上雲霄》（2003）中，除了吳鎮宇飾 Sam 哥、陳慧珊飾樂以珊，哪一位男星飾演 Sam 哥的機長好友「凌雲志（Vincent）」？',
     options: ['歐陽震華', '吳啟華', '馬德鐘', '林保怡'],
     correctIndex: 2,
@@ -1249,6 +1427,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_179',
+    difficulty: 3,
     prompt: '《衝上雲霄》裡，被劇迷稱為最帥年輕見習機師組合「S4」的四位演員分別是？',
     options: ['古天樂、林峯、鄭嘉穎、陳豪', '黎耀祥、許紹雄、梁烈唯、沈震軒', '陶大宇、林文龍、郭晉安、張智霖', '吳卓羲、陳鍵鋒、黃宗澤、馬國明'],
     correctIndex: 3,
@@ -1256,6 +1435,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_180',
+    difficulty: 3,
     prompt: 'TVB 經典醫療劇《妙手仁心》（1998）中，除了吳啟華飾溫柔的腦外科醫生程至美，還有哪兩位演員分別飾演急症室醫生黎國柱與法醫江新月？',
     options: ['歐陽震華、關詠荷', '林保怡、陳慧珊', '苗僑偉、佘詩曼', '羅嘉良、宣萱'],
     correctIndex: 1,
@@ -1263,6 +1443,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_181',
+    difficulty: 3,
     prompt: '《妙手仁心》中，蔡少芬飾演開朗善良、患有重病卻陪伴在程至美身邊的律師女友叫做？',
     options: ['唐姿禮（Jackie）', '蘇怡（Zoe）', '常在心', '高婕（Jessie）'],
     correctIndex: 0,
@@ -1270,6 +1451,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_182',
+    difficulty: 3,
     prompt: 'TVB《法證先鋒》（2006）中，歐陽震華飾演的法證部靈魂人物、冷靜睿智的高級化驗師叫什麼名字？',
     options: ['高彥博（Tim Sir）', '程至美', '陳小生', '宋慈'],
     correctIndex: 0,
@@ -1277,6 +1459,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_183',
+    difficulty: 3,
     prompt: '《法證先鋒》第一部的破案鐵三角除了高彥博之外，另外兩位「法醫兼推理作家」與「重案組高級督察」分別由誰飾演？',
     options: ['陶大宇、郭可盈', '林文龍、蒙嘉慧', '鄭嘉穎、胡杏兒', '馬德鐘、宣萱'],
     correctIndex: 1,
@@ -1284,6 +1467,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_184',
+    difficulty: 3,
     prompt: 'TVB 經典女性警匪劇《陀槍師姐》（1998）中，兩位性格截然不同的配槍女警「朱素娥（娥姐）」與「陳三元」分別由誰主演？',
     options: ['佘詩曼、黎姿', '楊怡、陳法拉', '郭可盈、蔡少芬', '關詠荷、滕麗名'],
     correctIndex: 3,
@@ -1291,6 +1475,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_185',
+    difficulty: 3,
     prompt: '《陀槍師姐》裡，歐陽震華飾演槍法精準、對娥姐體貼呵護的「陳小生」，他在劇中與陳三元是什麼親戚關係？',
     options: ['叔叔（三元叫他小生叔）', '姐夫', '表弟', '親哥哥'],
     correctIndex: 0,
@@ -1298,6 +1483,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_186',
+    difficulty: 3,
     prompt: 'TVB《巾幗梟雄》（2009）中，鄧萃雯飾演足智多謀、臨危接手無錫米商「慶豐年」的四奶奶叫什麼名字？',
     options: ['鈕祜祿・如玥', '鄭九妹', '劉三好', '康寶琦'],
     correctIndex: 3,
@@ -1305,6 +1491,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_187',
+    difficulty: 3,
     prompt: '《巾幗梟雄》續集《巾幗梟雄之義海豪情》（2010）背景移至抗戰廣州，黎耀祥與鄧萃雯分別飾演哪一對傳奇搭檔？',
     options: ['柴九 與 康寶琦', '高彥博 與 梁小柔', '劉醒 與 鄭九妹（九姑娘）', '唐亦琛 與 蘇怡'],
     correctIndex: 2,
@@ -1312,6 +1499,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_188',
+    difficulty: 3,
     prompt: '《巾幗梟雄之義海豪情》裡，劉醒（黎耀祥飾）對著上司狂飆的哪一句爆氣台詞意外成為橫掃網路十多年的鬼畜迷因？',
     options: ['我全都要！', '邊個係人邊個係鬼！', '做人最緊要係開心！', '吃屎啦，梁非凡！'],
     correctIndex: 3,
@@ -1319,6 +1507,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_189',
+    difficulty: 3,
     prompt: 'TVB 警匪劇《潛行狙擊》（2011）中，黃宗澤飾演為達目的不擇手段、魅力十足卻最終黑化的反派外號叫做？',
     options: ['跛 Co（蘇星柏）', '歡喜哥', '張自力', '爆 Seed'],
     correctIndex: 0,
@@ -1326,6 +1515,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_190',
+    difficulty: 3,
     prompt: '《潛行狙擊》裡，由陳法拉飾演 Laughing Gor（謝天華飾）的上司兼戀人，後來不幸墜樓殉職的女督察是誰？',
     options: ['梁小柔（Madam Leung）', '樂以珊（Belle）', '丁小嘉（釘姐）', '周望晴（Madam Jo）'],
     correctIndex: 3,
@@ -1333,6 +1523,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_191',
+    difficulty: 3,
     prompt: '1998 年陳小春版 TVB《鹿鼎記》裡，飾演年輕康熙皇帝「小玄子」的男星是誰？',
     options: ['古天樂', '溫兆倫', '馬浚偉', '鄭嘉穎'],
     correctIndex: 2,
@@ -1340,6 +1531,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_192',
+    difficulty: 3,
     prompt: '1998 年版《鹿鼎記》中，氣質古典的梁小冰在劇中一人分飾哪一對經典母女角色？',
     options: ['蘇荃 與 曾柔', '方怡 與 沐劍屏', '雙兒 與 建寧公主', '阿珂 與 陳圓圓'],
     correctIndex: 3,
@@ -1347,6 +1539,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_193',
+    difficulty: 3,
     prompt: '1996 年 TVB《西遊記》創下超高收視，飾演鬼馬靈動、口頭禪「Yo，洗乜驚呀！」的孫悟空是由哪位男星主演？',
     options: ['周星馳', '陳浩民', '張衛健', '六小齡童'],
     correctIndex: 2,
@@ -1354,6 +1547,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_194',
+    difficulty: 3,
     prompt: '1996 年 TVB《西遊記》中，黎耀祥飾演貪吃卻超愛吟詩的豬八戒，他最洗腦的失戀金句是什麼？',
     options: ['唯有飲者留其名。', '人生有幾多個十年？', '曾經有一份真誠的愛情放在我面前。', '多情自古空餘恨，此恨綿綿無絕期！'],
     correctIndex: 3,
@@ -1361,6 +1555,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_195',
+    difficulty: 3,
     prompt: '2000 年創下香港電視超高收視的處境喜劇《男親女愛》中，黃子華飾師爺余樂天，與哪位氣場超強的金馬影后合演大律師毛小慧（Miss Mo）？',
     options: ['葉德嫻', '薛家燕', '汪明荃', '鄭裕玲'],
     correctIndex: 3,
@@ -1368,6 +1563,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_196',
+    difficulty: 3,
     prompt: '《男親女愛》裡，師爺余樂天在劇中竟然把什麼意想不到的「生物」取名叫做「小強」並當寵物一樣疼愛？',
     options: ['蟑螂', '寄居蟹', '烏龜', '倉鼠'],
     correctIndex: 0,
@@ -1375,6 +1571,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_197',
+    difficulty: 3,
     prompt: 'TVB 家族商戰神劇《溏心風暴》（2007）第一部，故事圍繞著經營哪一種傳統海味生意起家的唐家？',
     options: ['茶餐廳連鎖', '中藥材行', '鮑魚海味店（唐記鮑魚）', '老字號餅家'],
     correctIndex: 2,
@@ -1382,6 +1579,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_198',
+    difficulty: 3,
     prompt: '《溏心風暴》中，陳豪飾演唐家養子「得得地」（唐至安），而鍾嘉欣飾演令他苦戀多年的氣質女孩叫什麼名字？',
     options: ['常在心', '劉三好', '高婕', '於素心'],
     correctIndex: 0,
@@ -1389,6 +1587,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_199',
+    difficulty: 3,
     prompt: 'TVB 長壽處境喜劇《皆大歡喜》（古裝版）中，薛家燕飾演慈姑游念慈，分別由哪兩位男星飾演她的大兒子「金年」與二兒子「金月」？',
     options: ['古天樂、林峯', '吳卓羲、馬國明', '陳豪、黃宗澤', '林文龍、謝天華'],
     correctIndex: 3,
@@ -1396,6 +1595,7 @@ export const HK_DRAMA_QUESTIONS: QuizQuestion[] = [
   },
   {
     id: 'hkd_200',
+    difficulty: 3,
     prompt: '《皆大歡喜》（古裝版）裡，曾獲國際華裔小姐冠軍的廖碧兒，憑藉飾演哪一個可愛俏皮的公主角色一舉走紅？',
     options: ['建寧公主', '文成公主', '深田公主（恭欣素）', '太平公主'],
     correctIndex: 2,
