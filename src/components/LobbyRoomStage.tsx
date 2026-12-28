@@ -307,7 +307,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const [nyRemainMs, setNyRemainMs] = useState<number>(() =>
     Math.max(0, (nyCountdownTargetAt ?? NEWYEAR_2027_TAIWAN_MS) - Date.now())
   );
-  const [nyCelebrating, setNyCelebrating] = useState(false);
   const lastCelebratedTargetRef = useRef<number | null>(null);
   const seenFireworkPoseRef = useRef<Map<string, number>>(new Map());
 
@@ -370,13 +369,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const [fortuneCooldownUntil, setFortuneCooldownUntil] = useState(0);
   const [plazaNotice, setPlazaNotice] = useState<string | null>(null);
   const plazaNoticeTimerRef = useRef<number | null>(null);
-  const [mineBroadcast, setMineBroadcast] = useState<{
-    id: string;
-    playerName: string;
-    ingredientName: string;
-    ingredientEmoji: string;
-  } | null>(null);
-  const mineBroadcastTimerRef = useRef<number | null>(null);
 
   const showPlazaNotice = (msg: string) => {
     setPlazaNotice(msg);
@@ -440,9 +432,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       }
       if (plazaNoticeTimerRef.current !== null) {
         window.clearTimeout(plazaNoticeTimerRef.current);
-      }
-      if (mineBroadcastTimerRef.current !== null) {
-        window.clearTimeout(mineBroadcastTimerRef.current);
       }
     };
   }, []);
@@ -725,19 +714,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     const latestMine = newEntries.find((entry) => entry.ingredient.tier === 'mine');
     if (latestMine) {
       sfx.wrong();
-      setMineBroadcast({
-        id: latestMine.id,
-        playerName: latestMine.playerName,
-        ingredientName: latestMine.ingredient.name,
-        ingredientEmoji: latestMine.ingredient.emoji,
-      });
-      if (mineBroadcastTimerRef.current !== null) {
-        window.clearTimeout(mineBroadcastTimerRef.current);
-      }
-      mineBroadcastTimerRef.current = window.setTimeout(() => {
-        setMineBroadcast(null);
-        mineBroadcastTimerRef.current = null;
-      }, 4800);
       return;
     }
 
@@ -909,6 +885,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           } else if (text.startsWith('🥂')) {
             seenChatBurstRef.current.set(p.id, chatMsg.t);
             recordCheersFever(p.id, burstX, burstY);
+          } else if (text.startsWith('🏮')) {
+            seenChatBurstRef.current.set(p.id, chatMsg.t);
+            engineRef.current?.emitSkyLanternAt(burstX, burstY);
+            sfx.powerup();
+          } else if (text.startsWith('🌸')) {
+            seenChatBurstRef.current.set(p.id, chatMsg.t);
+            engineRef.current?.emitFlowerShowerAt(burstX, burstY);
+            sfx.ready();
           }
         }
 
@@ -1168,7 +1152,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   useEffect(() => {
     if (!isNewYear || !isWaiting) return;
     const targetMs = nyCountdownTargetAt ?? NEWYEAR_2027_TAIWAN_MS;
-    let hideTimer: number | null = null;
     const tick = () => {
       const nowMs = getNowRef.current();
       const remain = Math.max(0, targetMs - nowMs);
@@ -1177,12 +1160,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         // Trigger grand 10s fireworks show only if countdown expired recently (within 15s)
         if (nowMs - targetMs < 15000) {
           lastCelebratedTargetRef.current = targetMs;
-          setNyCelebrating(true);
           sfx.newyearFanfare();
           engineRef.current?.emitGrandFireworkShow(10_000);
-          hideTimer = window.setTimeout(() => {
-            setNyCelebrating(false);
-          }, 10_200);
         }
       }
     };
@@ -1190,7 +1169,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     const timer = window.setInterval(tick, 250);
     return () => {
       window.clearInterval(timer);
-      if (hideTimer !== null) window.clearTimeout(hideTimer);
     };
   }, [isNewYear, isWaiting, nyCountdownTargetAt]);
 
@@ -1899,41 +1877,45 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     if (!openPlaza || !isWaiting || hostStarting || !onMovePose) return;
     if (guardReadyLock()) return;
     cancelPendingPose();
+    const livePos = engineRef.current?.getPlayerPosition(currentUserId);
+    const liveMe = latestMeRef.current;
     const now = getNowRef.current();
     lastMoveSentAtRef.current = Date.now();
     onMovePose({
-      x: pos?.x ?? currentPlayer?.pos?.x ?? 50,
-      y: pos?.y ?? currentPlayer?.pos?.y ?? 62,
+      x: pos?.x ?? livePos?.x ?? liveMe?.pos?.x ?? 50,
+      y: pos?.y ?? livePos?.y ?? liveMe?.pos?.y ?? 62,
       c: null,
       pr: null,
       em: null,
       ef: null,
       r: 'garden',
       carry: ingredient.id,
-      hp: currentPlayer?.pos?.hp ?? null,
+      hp: liveMe?.pos?.hp ?? null,
       fish: null,
       t: now,
     });
   };
 
-  const handleDiscardIngredient = () => {
+  const handleDiscardIngredient = (standPos?: { x: number; y: number }) => {
     if (!openPlaza || !isWaiting || hostStarting || !myCarriedIngredient || !onMovePose) {
       return;
     }
     if (guardReadyLock()) return;
     cancelPendingPose();
+    const livePos = engineRef.current?.getPlayerPosition(currentUserId);
+    const liveMe = latestMeRef.current;
     const now = getNowRef.current();
     lastMoveSentAtRef.current = Date.now();
     onMovePose({
-      x: currentPlayer?.pos?.x ?? 83,
-      y: currentPlayer?.pos?.y ?? 65,
+      x: standPos?.x ?? livePos?.x ?? liveMe?.pos?.x ?? 83,
+      y: standPos?.y ?? livePos?.y ?? liveMe?.pos?.y ?? 65,
       c: null,
       pr: null,
       em: null,
       ef: null,
       r: 'garden',
       carry: null,
-      hp: currentPlayer?.pos?.hp ?? null,
+      hp: liveMe?.pos?.hp ?? null,
       t: now,
     });
   };
@@ -3039,7 +3021,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   ]);
 
   const nyCountdown = formatCountdownParts(nyRemainMs);
-  const showNyCelebrateBanner = isNewYear && isWaiting && nyCelebrating;
   const isLargeRoom = maxPlayers > 16;
 
   const waitingHintText = openPlaza
@@ -3458,30 +3439,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           />
         </div>
 
-        {/* Happy New Year 2027 Celebration Banner on Countdown Zero */}
-        <AnimatePresence>
-          {showNyCelebrateBanner && (
-            <motion.div
-              key="ny-celebrate-banner"
-              initial={{ opacity: 0, scale: 0.72, y: -10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: -8 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 20 }}
-              className="pointer-events-none absolute inset-x-4 top-[31%] flex justify-center"
-              style={{ zIndex: 320 }}
-            >
-              <div className="rounded-3xl border-2 border-amber-200 bg-gradient-to-r from-rose-600/95 via-amber-500/95 to-rose-600/95 px-6 py-3 text-center shadow-[0_0_32px_rgba(251,191,36,0.75)]">
-                <div className="text-lg font-black tracking-wide text-white drop-shadow sm:text-2xl">
-                  🎆 2027 新年快樂！🎆
-                </div>
-                <div className="mt-0.5 text-[11px] font-bold text-amber-50 sm:text-xs">
-                  祝大家平安喜樂、歐氣滿滿、財運爆棚！
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
         {/* Crisp Single-line Prop Labels (smoothly fade/scale away when game starts or in garden) */}
         <AnimatePresence>
           {isWaiting &&
@@ -3569,31 +3526,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           />
         )}
 
-        {/* Full-Room Mine Broadcast Banner */}
-        <AnimatePresence>
-          {openPlaza && mineBroadcast && (
-            <motion.div
-              key={mineBroadcast.id}
-              initial={{ opacity: 0, scale: 0.85, y: -12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: -8 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-              className="pointer-events-none absolute inset-x-4 top-[30%] flex justify-center"
-              style={{ zIndex: 330 }}
-            >
-              <div className="rounded-2xl border-2 border-rose-200 bg-gradient-to-r from-rose-700 via-red-600 to-stone-900 px-5 py-2.5 text-center text-white shadow-[0_0_28px_rgba(244,63,94,0.8)]">
-                <div className="text-sm font-black tracking-wide sm:text-base">
-                  💣 地雷警報！鍋底全部清空！
-                </div>
-                <div className="mt-0.5 text-[11px] font-bold text-rose-100 sm:text-xs">
-                  {mineBroadcast.playerName} 投入了 {mineBroadcast.ingredientEmoji}{' '}
-                  {mineBroadcast.ingredientName}，所有已收集的夢幻食材已重置！
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
         {/* New Year Open Plaza: Backyard Garden & Fishing Overlay */}
         {openPlaza && localRoom === 'garden' && (
           <NewYearGardenOverlay
@@ -3607,6 +3539,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             collectedDreamIds={collectedDreamIds}
             interactionLocked={isReadyLocked}
             onLockedInteract={guardReadyLock}
+            getLivePlayerPos={() =>
+              engineRef.current?.getPlayerPosition(currentUserId) ?? null
+            }
             onFishStateChange={(fish, standPos) => {
               if (!onMovePose || !openPlaza || !isWaiting) return;
               const liveMe = latestMeRef.current;

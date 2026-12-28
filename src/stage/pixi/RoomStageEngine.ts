@@ -95,6 +95,21 @@ export class RoomStageEngine {
   private readonly dog = new LobbyDogEntity();
   private readonly kickFx = new KickFxLayer();
   private readonly particles = new ParticleSystem();
+  private readonly lanternLayer = new Container();
+  private skyLanterns: Array<{
+    g: Container;
+    glow: Graphics;
+    flame: Graphics;
+    x: number;
+    y: number;
+    vy: number;
+    life: number;
+    maxLife: number;
+    swayAmp: number;
+    swayFreq: number;
+    phase: number;
+    sparkTimer: number;
+  }> = [];
 
   private readonly chairEntities = new Map<number, LoungeChairEntity>();
   private readonly chairVisualPos = new Map<number, { x: number; y: number; scale: number }>();
@@ -191,6 +206,9 @@ export class RoomStageEngine {
     this.playersLayer.addChild(this.dog.container);
     app.stage.addChild(this.kickFx.container);
     app.stage.addChild(this.particles.container);
+    this.lanternLayer.label = 'sky-lanterns';
+    this.lanternLayer.eventMode = 'none';
+    app.stage.addChild(this.lanternLayer);
 
     // Create persistent prop graphics
     for (const prop of ROOM_PROPS) {
@@ -759,6 +777,122 @@ export class RoomStageEngine {
         this.particles.emitConfettiRain(this.width, this.height, 44);
       }
     }, 1350);
+  }
+
+  public emitFlowerShowerAt(xPct: number, yPct: number): void {
+    if (!this.ready || this.destroyed) return;
+    const x = (xPct / 100) * this.width;
+    const y = Math.max(40, (yPct / 100) * this.height - 54);
+    this.particles.emitFlowerShower(x, y, 30);
+    window.setTimeout(() => {
+      if (!this.destroyed && this.ready) {
+        this.particles.emitFlowerShower(x, Math.max(30, y - 16), 20);
+      }
+    }, 280);
+  }
+
+  public emitSkyLanternAt(xPct: number, yPct: number): void {
+    if (!this.ready || this.destroyed) return;
+    // Cap concurrent lanterns for smooth mobile performance
+    if (this.skyLanterns.length >= 16) {
+      const oldest = this.skyLanterns.shift();
+      if (oldest) {
+        this.lanternLayer.removeChild(oldest.g);
+        oldest.g.destroy({ children: true });
+      }
+    }
+
+    const startX = (xPct / 100) * this.width;
+    const startY = Math.max(60, (yPct / 100) * this.height - 46);
+    const g = new Container();
+
+    // Soft radiant warm halo behind the lantern
+    const glow = new Graphics();
+    glow.circle(0, -2, 30).fill({ color: 0xf59e0b, alpha: 0.14 });
+    glow.circle(0, -2, 20).fill({ color: 0xfde047, alpha: 0.22 });
+    g.addChild(glow);
+
+    // Classic Pingxi tapered paper sky lantern body
+    const body = new Graphics();
+    // Top warm vermilion crown
+    body
+      .moveTo(-10, -17)
+      .quadraticCurveTo(0, -22, 10, -17)
+      .lineTo(13, -3)
+      .lineTo(9, 11)
+      .lineTo(-9, 11)
+      .lineTo(-13, -3)
+      .closePath()
+      .fill({ color: 0xf97316, alpha: 0.96 });
+    // Warm sunlit amber center panel
+    body
+      .moveTo(-7, -14)
+      .quadraticCurveTo(0, -17, 7, -14)
+      .lineTo(9, -2)
+      .lineTo(6.5, 9.5)
+      .lineTo(-6.5, 9.5)
+      .lineTo(-9, -2)
+      .closePath()
+      .fill({ color: 0xfbbf24, alpha: 0.92 });
+    // Inner glowing parchment heart
+    body.ellipse(0, 1, 5.2, 6.8).fill({ color: 0xfef3c7, alpha: 0.9 });
+    // Traditional bamboo ribs & rim
+    body.moveTo(-9, -15).quadraticCurveTo(-5.5, -2, -5.5, 10).stroke({ color: 0xb45309, width: 1.1, alpha: 0.65 });
+    body.moveTo(9, -15).quadraticCurveTo(5.5, -2, 5.5, 10).stroke({ color: 0xb45309, width: 1.1, alpha: 0.65 });
+    body.moveTo(-12.5, -3).quadraticCurveTo(0, 0, 12.5, -3).stroke({ color: 0xc2410c, width: 1, alpha: 0.5 });
+    body
+      .moveTo(-10, -17)
+      .quadraticCurveTo(0, -22, 10, -17)
+      .lineTo(13, -3)
+      .lineTo(9, 11)
+      .lineTo(-9, 11)
+      .lineTo(-13, -3)
+      .closePath()
+      .stroke({ color: 0x9a3412, width: 1.2, alpha: 0.75 });
+    // Bottom bamboo ring
+    body.ellipse(0, 11, 8.8, 2.2).stroke({ color: 0x78350f, width: 1.5, alpha: 0.85 });
+    g.addChild(body);
+
+    // Flickering candle flame near the base opening
+    const flame = new Graphics();
+    flame.ellipse(0, 8.6, 2.8, 3.6).fill({ color: 0xfef08a, alpha: 0.95 });
+    flame.ellipse(0, 9.2, 1.5, 2.0).fill({ color: 0xffffff, alpha: 0.95 });
+    g.addChild(flame);
+
+    g.position.set(startX, startY);
+    this.lanternLayer.addChild(g);
+
+    this.skyLanterns.push({
+      g,
+      glow,
+      flame,
+      x: startX,
+      y: startY,
+      vy: 42 + Math.random() * 14,
+      life: 0,
+      maxLife: 6.2 + Math.random() * 1.4,
+      swayAmp: 12 + Math.random() * 10,
+      swayFreq: 1.25 + Math.random() * 0.45,
+      phase: Math.random() * Math.PI * 2,
+      sparkTimer: 0.08,
+    });
+
+    // Release warm golden launch sparkles
+    for (let i = 0; i < 8; i++) {
+      const a = -Math.PI * 0.9 + Math.random() * Math.PI * 0.8;
+      this.particles.emit({
+        kind: 'sparkle',
+        x: startX + (Math.random() - 0.5) * 10,
+        y: startY + 8,
+        vx: Math.cos(a) * (18 + Math.random() * 24),
+        vy: Math.sin(a) * (16 + Math.random() * 22) - 10,
+        size: 2.8 + Math.random() * 1.8,
+        endSize: 0.2,
+        maxLife: 0.7 + Math.random() * 0.4,
+        color: i % 2 === 0 ? 0xfef08a : 0xfb923c,
+        alpha: 0.95,
+      });
+    }
   }
 
   private emitStageTransitionBurst(): void {
@@ -1666,8 +1800,51 @@ export class RoomStageEngine {
       this.kickFx.update(null, -1, w, h);
     }
 
-    // 7. Step particle system
+    // 7. Step particle system & rising sky lanterns
     this.particles.update(dtSec);
+    if (this.skyLanterns.length > 0) {
+      for (let i = this.skyLanterns.length - 1; i >= 0; i--) {
+        const l = this.skyLanterns[i];
+        l.life += dtSec;
+        if (l.life >= l.maxLife || l.y < -60) {
+          this.lanternLayer.removeChild(l.g);
+          l.g.destroy({ children: true });
+          this.skyLanterns.splice(i, 1);
+          continue;
+        }
+        const t = l.life / l.maxLife;
+        l.y -= l.vy * dtSec;
+        const swayX = Math.sin(l.life * l.swayFreq + l.phase) * l.swayAmp;
+        const scale = 1.0 - t * 0.42;
+        const fadeIn = Math.min(1, t * 8);
+        const fadeOut = t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.28) : 1;
+        l.g.position.set(l.x + swayX, l.y);
+        l.g.scale.set(scale);
+        l.g.rotation = Math.cos(l.life * l.swayFreq + l.phase) * 0.08;
+        l.g.alpha = fadeIn * fadeOut;
+
+        const flicker = 0.86 + Math.sin(l.life * 17 + l.phase) * 0.14;
+        l.flame.scale.set(flicker, 0.9 + Math.cos(l.life * 21 + l.phase) * 0.16);
+        l.glow.alpha = 0.78 + Math.sin(l.life * 8 + l.phase) * 0.22;
+
+        l.sparkTimer -= dtSec;
+        if (l.sparkTimer <= 0 && t < 0.75) {
+          l.sparkTimer = 0.22 + Math.random() * 0.18;
+          this.particles.emit({
+            kind: 'sparkle',
+            x: l.x + swayX + (Math.random() - 0.5) * 6 * scale,
+            y: l.y + 11 * scale,
+            vx: (Math.random() - 0.5) * 10,
+            vy: 8 + Math.random() * 12,
+            size: 2.0 * scale,
+            endSize: 0.2,
+            maxLife: 0.55 + Math.random() * 0.25,
+            color: 0xfde047,
+            alpha: 0.72 * fadeOut,
+          });
+        }
+      }
+    }
 
     // 8. Push direct DOM transform coordinates (zero React re-renders!)
     this.callbacks.onOverlayFrame?.(this.overlayMap);
@@ -1676,6 +1853,7 @@ export class RoomStageEngine {
   public destroy(): void {
     this.destroyed = true;
     this.ready = false;
+    this.skyLanterns = [];
     if (this.app) {
       const canvas = this.app.canvas;
       canvas.removeEventListener('pointerdown', this.handlePointerDown);
@@ -1686,6 +1864,7 @@ export class RoomStageEngine {
       this.dog.destroy();
       this.kickFx.destroy();
       this.particles.destroy();
+      this.lanternLayer.destroy({ children: true });
       this.app.destroy(true, { children: true });
       this.app = null;
     } else {
@@ -1700,6 +1879,7 @@ export class RoomStageEngine {
       this.playersLayer.destroy({ children: true });
       this.kickFx.destroy();
       this.particles.destroy();
+      this.lanternLayer.destroy({ children: true });
     }
     this.chairEntities.clear();
     this.chairVisualPos.clear();

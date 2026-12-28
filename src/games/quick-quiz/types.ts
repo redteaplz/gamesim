@@ -19,7 +19,7 @@ export type SanitizedQuizQuestion = Pick<QuizQuestion, 'id' | 'prompt' | 'option
 
 export interface QuizSettings {
   bankId: string;
-  /** Selected built-in bank IDs for multi-bank random draw (e.g. ['general', 'music']) */
+  /** Selected built-in bank IDs for multi-bank random draw (e.g. ['general', 'anime']) */
   bankIds?: string[];
   bankName?: string;
   questionCount: number;

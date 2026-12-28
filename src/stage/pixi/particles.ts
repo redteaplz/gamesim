@@ -512,6 +512,32 @@ export class ParticleSystem {
     });
   }
 
+  public emitFlowerShower(x: number, y: number, count = 28): void {
+    const colors = [0xf9a8d4, 0xfbcfe8, 0xfda4af, 0xfb7185, 0xfef08a, 0xfed7aa, 0xffffff];
+    for (let i = 0; i < count; i++) {
+      const ang = -Math.PI * 0.92 + Math.random() * Math.PI * 0.84;
+      const spd = 48 + Math.random() * 78;
+      const isSparkle = i % 5 === 0;
+      this.emit({
+        kind: isSparkle ? 'sparkle' : 'petal',
+        x: x + (Math.random() - 0.5) * 20,
+        y: y + (Math.random() - 0.5) * 10,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 36 - Math.random() * 26,
+        gravity: isSparkle ? 32 : 52,
+        size: isSparkle ? 3.4 + Math.random() * 2.2 : 4.8 + Math.random() * 3.0,
+        endSize: isSparkle ? 0.3 : 3.2,
+        maxLife: 1.85 + Math.random() * 1.15,
+        color: colors[i % colors.length],
+        alpha: 0.96,
+        rotation: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 6.5,
+        swayAmp: 12 + Math.random() * 14,
+        swayFreq: 2.6 + Math.random() * 1.8,
+      });
+    }
+  }
+
   public update(dtSec: number): void {
     const dt = Math.min(0.05, Math.max(0.001, dtSec));
     for (let i = 0; i < this.pool.length; i++) {
