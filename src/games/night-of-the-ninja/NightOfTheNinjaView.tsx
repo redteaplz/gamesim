@@ -922,7 +922,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                       <>
                         <div className="text-xs font-black text-amber-300">
                           🎭 你看到了：
-                          {activePrompt.peekedHouses
+                          {(activePrompt.peekedHouses || [])
                             .map((h) => `${h.playerName}＝【${h.house.label}】`)
                             .join(' ／ ')}
                         </div>
@@ -1084,7 +1084,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                     ⚡ 警告！你即將被「{gameState.pendingKill.sourceLabel}」斬殺！
                   </div>
                   <div className="flex flex-wrap justify-center gap-2">
-                    {gameState.pendingKill.availableReacts.map((rc) => (
+                    {(gameState.pendingKill.availableReacts || []).map((rc) => (
                       <button
                         key={rc.id}
                         type="button"

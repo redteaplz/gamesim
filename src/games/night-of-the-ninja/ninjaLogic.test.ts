@@ -188,4 +188,154 @@ describe('ninjaLogic', () => {
     expect(decided).toBe(true);
     expect(privateStates[actorId].activePrompt).toBeNull();
   });
+
+  it('shapeshifter skips cleanly when fewer than 2 other alive players remain and rejects duplicate targets', async () => {
+    const { tickNinjaSimulation } = await import('./ninjaLogic');
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialNinjaGame(
+      players,
+      { targetScore: 10, actionTimeSec: 25, autoNextRound: true },
+      1000
+    );
+    const [p1, p2, p3, p4] = players.map((p) => p.id);
+
+    // Reject duplicate targets and self-targeting
+    state.phase = 'phase_resolve';
+    state.nightPhase = 'trickster';
+    state.activeQueueIdx = 0;
+    state.playQueue = [
+      {
+        playerId: p1,
+        card: { id: 'ss_1', type: 'shapeshifter', timing: 'trickster', priority: 1 },
+        resolved: false,
+        step: 'pick_target',
+      },
+    ];
+    expect(
+      applyNinjaAction(
+        state,
+        hostSecret,
+        privateStates,
+        { uid: p1, type: 'resolve_target', targetIds: [p2, p2] },
+        2000
+      )
+    ).toBe(false);
+    expect(
+      applyNinjaAction(
+        state,
+        hostSecret,
+        privateStates,
+        { uid: p1, type: 'resolve_target', targetIds: [p1, p2] },
+        2000
+      )
+    ).toBe(false);
+
+    // Only 1 other alive player remains -> timeout skips instead of softlocking
+    state.players[p3].alive = false;
+    state.players[p4].alive = false;
+    state.phaseEndsAt = 1500;
+    const advanced = tickNinjaSimulation(state, hostSecret, privateStates, 2000);
+    expect(advanced).toBe(true);
+    expect(state.phase).not.toBe('phase_resolve');
+  });
+
+  it('thief compares total honor score instead of token count and spirit_merchant notifies both players on swap', () => {
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialNinjaGame(
+      players,
+      { targetScore: 10, actionTimeSec: 25, autoNextRound: true },
+      1000
+    );
+    const [actorId, targetId] = players.map((p) => p.id);
+    // Keep a shinobi card in hand so advancing past trickster does not immediately trigger round_reveal scoring
+    hostSecret.hands[actorId] = [
+      { id: 'sh_keep', type: 'shinobi', timing: 'shinobi', priority: 1 },
+    ];
+    state.nightPhaseIndex = 2;
+
+    // Same token count (1 vs 1), higher total score (4 vs 2) -> thief steals!
+    hostSecret.tokensByPlayer[actorId] = [2];
+    hostSecret.tokensByPlayer[targetId] = [4];
+    state.phase = 'phase_resolve';
+    state.nightPhase = 'trickster';
+    state.activeQueueIdx = 0;
+    state.playQueue = [
+      {
+        playerId: actorId,
+        card: { id: 'th_1', type: 'thief', timing: 'trickster', priority: 5 },
+        resolved: false,
+        step: 'pick_target',
+      },
+    ];
+    expect(
+      applyNinjaAction(
+        state,
+        hostSecret,
+        privateStates,
+        { uid: actorId, type: 'resolve_target', targetId },
+        2000
+      )
+    ).toBe(true);
+    expect(hostSecret.tokensByPlayer[actorId]).toEqual([2, 4]);
+    expect(hostSecret.tokensByPlayer[targetId]).toEqual([]);
+
+    // Equal total score (4 vs 4) despite target having more tokens (2 vs 1) -> does NOT steal
+    hostSecret.tokensByPlayer[actorId] = [4];
+    hostSecret.tokensByPlayer[targetId] = [2, 2];
+    state.phase = 'phase_resolve';
+    state.nightPhase = 'trickster';
+    state.nightPhaseIndex = 2;
+    state.activeQueueIdx = 0;
+    state.playQueue = [
+      {
+        playerId: actorId,
+        card: { id: 'th_2', type: 'thief', timing: 'trickster', priority: 5 },
+        resolved: false,
+        step: 'pick_target',
+      },
+    ];
+    applyNinjaAction(
+      state,
+      hostSecret,
+      privateStates,
+      { uid: actorId, type: 'resolve_target', targetId },
+      2500
+    );
+    expect(hostSecret.tokensByPlayer[actorId]).toEqual([4]);
+    expect(hostSecret.tokensByPlayer[targetId]).toEqual([2, 2]);
+
+    // spirit_merchant swap sends toast notifications to both players
+    hostSecret.tokensByPlayer[actorId] = [2];
+    hostSecret.tokensByPlayer[targetId] = [4];
+    state.phase = 'phase_resolve';
+    state.nightPhase = 'trickster';
+    state.nightPhaseIndex = 2;
+    state.activeQueueIdx = 0;
+    state.playQueue = [
+      {
+        playerId: actorId,
+        card: { id: 'sm_2', type: 'spirit_merchant', timing: 'trickster', priority: 4 },
+        resolved: false,
+        step: 'pick_target',
+      },
+    ];
+    applyNinjaAction(
+      state,
+      hostSecret,
+      privateStates,
+      { uid: actorId, type: 'resolve_target', targetId },
+      3000
+    );
+    applyNinjaAction(
+      state,
+      hostSecret,
+      privateStates,
+      { uid: actorId, type: 'resolve_decision', confirm: true },
+      3500
+    );
+    expect(hostSecret.tokensByPlayer[actorId]).toEqual([4]);
+    expect(hostSecret.tokensByPlayer[targetId]).toEqual([2]);
+    expect(privateStates[actorId].toast?.text).toContain('交換');
+    expect(privateStates[targetId].toast?.text).toContain('靈魂商人');
+  });
 });
