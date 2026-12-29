@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Eye } from 'lucide-react';
 import { getGameMeta } from '../platform/gameRegistry';
 import {
   buildGameFeedClearPatch,
@@ -20,6 +21,8 @@ import { QuickQuizView } from '../games/quick-quiz/QuickQuizView';
 import { TimeBombView } from '../games/time-bomb/TimeBombView';
 import { NightOfTheNinjaView } from '../games/night-of-the-ninja/NightOfTheNinjaView';
 import { DrawGuessView } from '../games/draw-and-guess/DrawGuessView';
+import { OneNightWerewolfView } from '../games/one-night-werewolf/OneNightWerewolfView';
+import { GameSpectatorModal } from './GameSpectatorModal';
 import { LobbyRoomStage } from './LobbyRoomStage';
 import { WaitingRoomView } from './WaitingRoomView';
 
@@ -119,7 +122,9 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   const isTimeBomb = gameId === 'time-bomb';
   const isNinja = gameId === 'night-of-the-ninja';
   const isDrawGuess = gameId === 'draw-and-guess';
-  const isCardGame = isTimeBomb || isNinja || isDrawGuess;
+  const isWerewolf = gameId === 'one-night-werewolf';
+  const isCardGame = isTimeBomb || isNinja || isDrawGuess || isWerewolf;
+  const [spectatorOpen, setSpectatorOpen] = useState(false);
   const status = room.meta.status;
   const isWaiting = status === 'waiting';
   const isPlaying = status === 'playing';
@@ -580,11 +585,18 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
       )}
 
       {isSpectatingInWaiting && (
-        <div className="flex items-center justify-center gap-2 rounded-2xl border border-amber-400/50 bg-stone-950/85 px-3.5 py-2 text-xs font-extrabold text-amber-200 shadow-sm backdrop-blur-xs">
+        <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-amber-400/50 bg-stone-950/85 px-3.5 py-2 text-xs font-extrabold text-amber-200 shadow-sm backdrop-blur-xs">
           <span>🎮</span>
           <span>
             {gameMeta.title} 進行中（{gamePlayers.length} 人已入場）— 你可繼續留在廣場／菜園自由活動！
           </span>
+          <button
+            type="button"
+            onClick={() => setSpectatorOpen(true)}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-black text-stone-950 shadow-xs transition hover:bg-amber-300"
+          >
+            <Eye className="h-3 w-3" /> 觀察模式
+          </button>
         </div>
       )}
 
@@ -641,6 +653,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           nextWaitingText={playingStageProps?.nextWaitingText ?? null}
           onNextAction={stageCallbacks.onNextAction}
           theme={theme}
+          playingPlayerIds={isPlaying ? room.meta.playingPlayerIds ?? null : null}
           isCurrentReady={waitingState?.isCurrentReady ?? false}
           onToggleReady={
             isSpectatingInWaiting ? undefined : stageCallbacks.onToggleReady
@@ -682,10 +695,21 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           onSecretBankEnabledChange={onSecretBankEnabledChange}
           onHostQuestionOrderChange={setHostQuestionOrder}
           theme={theme}
+          isSpectating={isSpectatingInWaiting}
+          onOpenSpectator={() => setSpectatorOpen(true)}
         />
       ) : (
         (() => {
           switch (gameId) {
+            case 'one-night-werewolf':
+              return (
+                <OneNightWerewolfView
+                  room={gameRoom}
+                  currentUserId={currentUserId}
+                  adapter={adapter}
+                  onBackToLobby={() => void onLeave()}
+                />
+              );
             case 'time-bomb':
               return (
                 <TimeBombView
@@ -763,6 +787,15 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           }
         })()
       )}
+
+      {/* Read-only Spectator Modal for New Year plaza players */}
+      <GameSpectatorModal
+        open={spectatorOpen && isSpectatingInWaiting}
+        onClose={() => setSpectatorOpen(false)}
+        room={gameRoom}
+        currentUserId={currentUserId}
+        adapter={adapter}
+      />
     </div>
   );
 };

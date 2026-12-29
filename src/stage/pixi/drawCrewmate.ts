@@ -43,6 +43,8 @@ export interface CrewmateRigExtras {
   heldToy?: 'bubble_machine' | 'sparkler' | 'balloon' | null;
   heldToyProgress?: number; // 0..1 active (10s duration)
   heldToyFloatOff?: number; // 0..1 balloon drifting skyward after 10s
+  /** True when the player is actively inside a game (renders sleek glowing VR headset) */
+  isInGame?: boolean;
 }
 
 /**
@@ -67,6 +69,7 @@ export class CrewmateRig {
   private readonly visorContainer = new Container();
   private readonly visorG = new Graphics();
   private readonly visorGlintG = new Graphics();
+  private readonly vrHeadsetG = new Graphics();
   private readonly lapCreaseG = new Graphics();
   private readonly backFacingPackG = new Graphics();
   private readonly hatPivot = new Container();
@@ -95,6 +98,7 @@ export class CrewmateRig {
   private cheersHaveContent = false;
   private selfRingHasContent = false;
   private heldToyHasContent = false;
+  private vrHasContent = false;
   private lobsterDrawn = false;
   private bodyColor = 0xf43f5e;
   private shadeColor = 0xbe123c;
@@ -120,6 +124,8 @@ export class CrewmateRig {
     this.bodyPivot.addChild(this.visorContainer);
     this.visorContainer.addChild(this.visorG);
     this.visorContainer.addChild(this.visorGlintG);
+    this.vrHeadsetG.visible = false;
+    this.visorContainer.addChild(this.vrHeadsetG);
     this.bodyPivot.addChild(this.lapCreaseG);
     this.bodyPivot.addChild(this.backFacingPackG);
     this.bodyPivot.addChild(this.hatPivot);
@@ -393,6 +399,37 @@ export class CrewmateRig {
 
     if (!isFacingAway) {
       this.visorContainer.position.set(pose.lookX * 5.8, pose.lookY * 3.6 - 23);
+      const showVr = Boolean(extras.isInGame) && !extras.isDead && !showCat;
+      this.vrHeadsetG.visible = showVr;
+      if (showVr) {
+        this.vrHasContent = true;
+        const vg = this.vrHeadsetG;
+        vg.clear();
+        const pulse = 0.65 + 0.35 * Math.sin(extras.timeSec * 4.8);
+        // Dark elastic head straps wrapping around helmet sides
+        vg.roundRect(-17.5, -4.6, 35, 3.8, 1.8)
+          .fill(0x1e293b)
+          .stroke({ color: 0x0f172a, width: 1.0 });
+        // Outer white/pearl curved VR visor shell
+        vg.roundRect(-14.2, -7.8, 28.4, 14.2, 5.2)
+          .fill(0xf8fafc)
+          .stroke({ color: 0x1e293b, width: 1.8 });
+        // Recessed glossy dark obsidian optics faceplate
+        vg.roundRect(-12.0, -5.6, 24.0, 9.8, 3.8)
+          .fill(0x0f172a)
+          .stroke({ color: 0x334155, width: 1.0 });
+        // Pulsing neon cyan / electric-violet gaming LED strip across front
+        vg.roundRect(-9.2, -1.6, 18.4, 2.2, 1.1).fill({ color: 0x38bdf8, alpha: pulse });
+        vg.roundRect(-4.6, -1.3, 9.2, 1.4, 0.7).fill({ color: 0xe0f2fe, alpha: pulse });
+        // Tiny pink-magenta side power indicator dot
+        vg.circle(10.0, -3.5, 1.25).fill({ color: 0xf472b6, alpha: 0.7 + pulse * 0.3 });
+        // Subtle specular lens sheen
+        vg.moveTo(-9.5, -4.2).lineTo(-3.5, -4.2)
+          .stroke({ color: 0xffffff, width: 1.2, alpha: 0.45, cap: 'round' });
+      } else if (this.vrHasContent) {
+        this.vrHeadsetG.clear();
+        this.vrHasContent = false;
+      }
     }
 
     if (isFacingAway) {
