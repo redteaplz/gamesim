@@ -335,7 +335,7 @@ export class LocalRoomAdapter implements RoomAdapter {
     profile: PlayerProfile,
     settings: Record<string, unknown>,
     maxPlayers = 8,
-    options?: { strictHost?: boolean; fixedCode?: string }
+    options?: { strictHost?: boolean; fixedCode?: string; testRoom?: boolean }
   ): Promise<RoomData> {
     const user = await this.ensureUser(profile);
     const fixedCode = options?.fixedCode?.trim().toUpperCase() || null;
@@ -385,6 +385,7 @@ export class LocalRoomAdapter implements RoomAdapter {
         createdAt: now,
         historyId,
         ...(options?.strictHost ? { strictHost: true } : {}),
+        ...(options?.testRoom ? { testRoom: true } : {}),
         wardrobeLock: null,
         settings,
       },

@@ -470,7 +470,9 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           showNotice(
             wonCrop.id === 'taro'
               ? '火鍋會加芋頭嗎'
-              : `採收了 ${wonCrop.emoji} ${wonCrop.name}！快回廣場下鍋吧`
+              : curBuff?.kind === 'bad' && wonCrop.tier === 'dream'
+                ? `😈 大凶意外收穫！採到了 ${wonCrop.emoji} ${wonCrop.name}！`
+                : `採收了 ${wonCrop.emoji} ${wonCrop.name}！快回廣場下鍋吧`
           );
         } finally {
           setPendingPlotIdx(null);
@@ -534,7 +536,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         onFishStateChange?.(null, { x: pondStandXPct, y: pondStandYPct });
         sfx.wrong();
         onGardenBurst?.(pondCenterXPct, pondCenterYPct, 'fish');
-        showNotice('💀 小凶水逆中！釣竿晃了半天什麼都沒釣到…');
+        showNotice('😈 大凶小惡魔作祟！釣不到好東西，快去菜圃採收試試吧！');
         return;
       }
       const catchItem = pickIngredientBySource(
@@ -547,7 +549,11 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       sfx.powerup();
       onGardenBurst?.(pondCenterXPct, pondCenterYPct, 'fish');
       onAcquireIngredient(catchItem, { x: pondStandXPct, y: pondStandYPct });
-      showNotice(`🎣 釣到了 ${catchItem.emoji} ${catchItem.name}！快回廣場下鍋吧`);
+      showNotice(
+        curBuff?.kind === 'good' && catchItem.tier === 'dream'
+          ? `✨ 福神庇佑！釣到了稀有 ${catchItem.emoji} ${catchItem.name}！`
+          : `🎣 釣到了 ${catchItem.emoji} ${catchItem.name}！快回廣場下鍋吧`
+      );
     }
   };
 

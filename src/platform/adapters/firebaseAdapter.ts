@@ -135,7 +135,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     profile: PlayerProfile,
     settings: Record<string, unknown>,
     maxPlayers = 8,
-    options?: { strictHost?: boolean; fixedCode?: string }
+    options?: { strictHost?: boolean; fixedCode?: string; testRoom?: boolean }
   ): Promise<RoomData> {
     const user = await this.ensureUser(profile);
     const clampedMax = Math.min(30, Math.max(2, Math.round(maxPlayers)));
@@ -175,6 +175,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
           createdAt: now,
           historyId,
           ...(options?.strictHost ? { strictHost: true } : {}),
+          ...(options?.testRoom ? { testRoom: true } : {}),
           wardrobeLock: null,
           settings,
         },
@@ -513,6 +514,13 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     await update(
       ref(this.db, this.roomPath(code, `players/${playerId}`)),
       patch
+    );
+  }
+
+  async addBotPlayer(code: string, bot: PlayerState): Promise<void> {
+    await set(
+      ref(this.db, this.roomPath(code, `players/${bot.id}`)),
+      bot
     );
   }
 

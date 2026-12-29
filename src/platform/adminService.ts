@@ -10,7 +10,19 @@ import {
   type Auth,
   type User,
 } from 'firebase/auth';
-import { get, getDatabase, ref, remove, set, type Database } from 'firebase/database';
+import {
+  endBefore,
+  equalTo,
+  get,
+  getDatabase,
+  limitToLast,
+  orderByChild,
+  query,
+  ref,
+  remove,
+  set,
+  type Database,
+} from 'firebase/database';
 import type { QuizQuestion } from '../games/quick-quiz/types';
 import { FirebaseRoomAdapter } from './adapters/firebaseAdapter';
 import { getActiveFirebaseConfig } from './firebaseConfig';
@@ -30,6 +42,12 @@ import type { GameHistoryEntry } from './types';
 
 const ADMIN_APP_NAME = 'gamesim-admin';
 const SECRET_BANK_PATH = 'secretBanks/default';
+export const HISTORY_PAGE_SIZE = 20;
+
+export interface HistoryPageCursor {
+  createdAt: number;
+  id: string;
+}
 
 export interface SecretBankData {
   name: string;
@@ -111,7 +129,105 @@ export type FetchHistoryResult =
   | { ok: true; entries: GameHistoryEntry[] }
   | { ok: false; reason: 'unconfigured' | 'denied' | 'error'; message: string };
 
-export async function fetchAdminGameHistory(): Promise<FetchHistoryResult> {
+export type FetchHistoryPageResult =
+  | {
+      ok: true;
+      entries: GameHistoryEntry[];
+      hasMore: boolean;
+      nextCursor: HistoryPageCursor | null;
+    }
+  | { ok: false; reason: 'unconfigured' | 'denied' | 'error'; message: string };
+
+function mapHistoryError(err: unknown, fallback: string): {
+  ok: false;
+  reason: 'denied' | 'error';
+  message: string;
+} {
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const msg = err instanceof Error ? err.message : String(err || '');
+  if (
+    code.toLowerCase().includes('permission') ||
+    msg.toLowerCase().includes('permission_denied')
+  ) {
+    return {
+      ok: false,
+      reason: 'denied',
+      message: '此 Google 帳號沒有管理員權限，無法存取遊戲歷史紀錄。',
+    };
+  }
+  return {
+    ok: false,
+    reason: 'error',
+    message: msg || fallback,
+  };
+}
+
+function sortHistoryDesc(entries: GameHistoryEntry[]): GameHistoryEntry[] {
+  return entries.sort((a, b) => {
+    const dt = (b.createdAt || 0) - (a.createdAt || 0);
+    if (dt !== 0) return dt;
+    return String(b.id || '').localeCompare(String(a.id || ''));
+  });
+}
+
+/** Pulls only a single page of recent gameHistory rows using the RTDB createdAt index. */
+export async function fetchAdminGameHistoryPage(options?: {
+  pageSize?: number;
+  cursor?: HistoryPageCursor | null;
+}): Promise<FetchHistoryPageResult> {
+  const runtime = getAdminRuntime();
+  if (!runtime) {
+    return {
+      ok: false,
+      reason: 'unconfigured',
+      message: '尚未設定 Firebase 連線資訊。',
+    };
+  }
+  const pageSize = Math.max(1, options?.pageSize ?? HISTORY_PAGE_SIZE);
+  const fetchCount = pageSize + 1;
+  try {
+    const baseRef = ref(runtime.db, 'gameHistory');
+    const q = options?.cursor
+      ? query(
+          baseRef,
+          orderByChild('createdAt'),
+          endBefore(options.cursor.createdAt, options.cursor.id),
+          limitToLast(fetchCount)
+        )
+      : query(baseRef, orderByChild('createdAt'), limitToLast(fetchCount));
+
+    const snap = await get(q);
+    if (!snap.exists()) {
+      return { ok: true, entries: [], hasMore: false, nextCursor: null };
+    }
+    const raw = snap.val() as Record<string, GameHistoryEntry>;
+    const all = sortHistoryDesc(
+      Object.values(raw || {}).filter((e): e is GameHistoryEntry =>
+        Boolean(e && e.id && e.roomCode)
+      )
+    );
+    const hasMore = all.length > pageSize;
+    const entries = hasMore ? all.slice(0, pageSize) : all;
+    const last = entries[entries.length - 1];
+    return {
+      ok: true,
+      entries,
+      hasMore,
+      nextCursor:
+        hasMore && last
+          ? { createdAt: last.createdAt || 0, id: last.id }
+          : null,
+    };
+  } catch (err: unknown) {
+    return mapHistoryError(err, '讀取歷史紀錄失敗');
+  }
+}
+
+/** Fetches only active (playing / waiting) rooms using the RTDB status index. */
+export async function fetchAdminActiveRooms(): Promise<FetchHistoryResult> {
   const runtime = getAdminRuntime();
   if (!runtime) {
     return {
@@ -121,37 +237,37 @@ export async function fetchAdminGameHistory(): Promise<FetchHistoryResult> {
     };
   }
   try {
-    const snap = await get(ref(runtime.db, 'gameHistory'));
-    if (!snap.exists()) {
-      return { ok: true, entries: [] };
+    const baseRef = ref(runtime.db, 'gameHistory');
+    const [playingSnap, waitingSnap] = await Promise.all([
+      get(query(baseRef, orderByChild('status'), equalTo('playing'))),
+      get(query(baseRef, orderByChild('status'), equalTo('waiting'))),
+    ]);
+    const map = new Map<string, GameHistoryEntry>();
+    for (const snap of [playingSnap, waitingSnap]) {
+      if (!snap.exists()) continue;
+      const raw = snap.val() as Record<string, GameHistoryEntry>;
+      for (const e of Object.values(raw || {})) {
+        if (e && e.id && e.roomCode) {
+          map.set(e.id, e);
+        }
+      }
     }
-    const raw = snap.val() as Record<string, GameHistoryEntry>;
-    const entries = Object.values(raw || {})
-      .filter((e): e is GameHistoryEntry => Boolean(e && e.id && e.roomCode))
-      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const entries = Array.from(map.values()).sort((a, b) => {
+      if (a.status !== b.status) {
+        return a.status === 'playing' ? -1 : 1;
+      }
+      return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+    });
     return { ok: true, entries };
   } catch (err: unknown) {
-    const code =
-      err && typeof err === 'object' && 'code' in err
-        ? String((err as { code?: unknown }).code || '')
-        : '';
-    const msg = err instanceof Error ? err.message : String(err || '');
-    if (
-      code.toLowerCase().includes('permission') ||
-      msg.toLowerCase().includes('permission_denied')
-    ) {
-      return {
-        ok: false,
-        reason: 'denied',
-        message: '此 Google 帳號沒有管理員權限，無法存取遊戲歷史紀錄。',
-      };
-    }
-    return {
-      ok: false,
-      reason: 'error',
-      message: msg || '讀取歷史紀錄失敗',
-    };
+    return mapHistoryError(err, '讀取進行中房間失敗');
   }
+}
+
+export async function fetchAdminGameHistory(): Promise<FetchHistoryResult> {
+  const res = await fetchAdminGameHistoryPage({ pageSize: HISTORY_PAGE_SIZE });
+  if (!res.ok) return res;
+  return { ok: true, entries: res.entries };
 }
 
 export async function deleteAdminGameHistory(historyId: string): Promise<void> {

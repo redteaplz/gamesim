@@ -116,6 +116,7 @@ import {
   FORTUNE_PET_DELAY_MS,
   NEWYEAR_HOTPOT_INGREDIENTS,
   pickRandomBlessing,
+  pickRandomCaution,
   pickRandomFortune,
 } from './newYearDecorData';
 import type {
@@ -2583,31 +2584,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       }
       nyFortuneCdUntilRef.current = now + FORTUNE_COOLDOWN_MS;
       const fortune = pickRandomFortune();
-      if (fortune.buffKind === 'death') {
-        sfx.amongUsDeath();
-        handleUpdatePlazaPlayer({
-          soupBuff: {
-            effects: [],
-            until: now + 5_000,
-            dead: true,
-            t: now,
-          },
-          pos: {
-            x: 80,
-            y: 76,
-            c: null,
-            pr: 'jukebox',
-            em: fortune.emote,
-            ef: fortune.id,
-            r: me?.pos?.r ?? 'plaza',
-            carry: me?.pos?.carry ?? null,
-            hp: me?.pos?.hp ?? null,
-            t: now,
-          },
-        });
-        showWardrobeNotice('💀 抽到大凶！當場陣亡，5 秒後復活！');
-        return;
-      }
       sfx.click();
       if (fortune.buffKind === 'good') {
         handleUpdatePlazaPlayer({
@@ -2630,7 +2606,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             t: now,
           },
         });
-        showWardrobeNotice(`✨ 抽到大吉！${fortune.buffLabel}（60 秒，小福神即將降臨！）`);
+        showWardrobeNotice('✨ 抽到大吉！福神護體 60 秒，釣到稀有魚類機率增加！');
       } else if (fortune.buffKind === 'bad') {
         handleUpdatePlazaPlayer({
           nyBuff: {
@@ -2652,7 +2628,25 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             t: now,
           },
         });
-        showWardrobeNotice('😈 抽到小凶！小惡魔附身，水逆 Debuff 60 秒！');
+        showWardrobeNotice('😈 抽到大凶！小惡魔附身 60 秒，釣魚不佳但採收會有意外收穫！');
+      } else if (fortune.id === 'fortune_bad') {
+        const caution = pickRandomCaution();
+        handleUpdatePlazaPlayer({
+          nyBuff: null,
+          pos: {
+            x: 80,
+            y: 76,
+            c: null,
+            pr: 'jukebox',
+            em: `🎐 小凶！${caution}`,
+            ef: fortune.id,
+            r: me?.pos?.r ?? 'plaza',
+            carry: me?.pos?.carry ?? null,
+            hp: me?.pos?.hp ?? null,
+            t: now,
+          },
+        });
+        showWardrobeNotice(`🎐 抽到小凶！${caution}`);
       } else {
         const blessing = pickRandomBlessing();
         handleUpdatePlazaPlayer({
@@ -2830,7 +2824,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     };
   });
 
-  const canAddBot = isHost && adapter.mode === 'local';
+  const canAddBot =
+    isHost && (adapter.mode === 'local' || Boolean(room.meta.testRoom));
   useEffect(() => {
     if (!externalStage || !onStageStateChange) return;
     onStageStateChange(

@@ -160,6 +160,8 @@ export interface RoomMeta {
   historyId?: string;
   /** When true, host disconnect closes the room for everyone instead of transferring host */
   strictHost?: boolean;
+  /** When true, host may spawn automated test bots inside this room (including online Firebase mode) */
+  testRoom?: boolean;
   wardrobeLock?: WardrobeLock | null;
   gardenPlots?: Record<string, GardenPlotRecord | null> | null;
   kickEvent?: KickEvent | null;
@@ -241,7 +243,7 @@ export interface RoomAdapter {
     profile: PlayerProfile,
     settings: Record<string, unknown>,
     maxPlayers?: number,
-    options?: { strictHost?: boolean; fixedCode?: string }
+    options?: { strictHost?: boolean; fixedCode?: string; testRoom?: boolean }
   ): Promise<RoomData>;
   joinRoom(code: string, profile: PlayerProfile): Promise<RoomData>;
   leaveRoom(code: string, playerId: string): Promise<void>;

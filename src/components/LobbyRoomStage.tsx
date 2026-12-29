@@ -64,11 +64,13 @@ import {
   NY_PET_ITEMS,
   NY_TRAIL_ITEMS,
   OUTFIT_DUPLICATE_REFUND_PTS,
-  pickRandomBlessing,
-  pickRandomFortune,
   type NyShopPetId,
   type NyTrailId,
 } from './newYearDecorData';
+import {
+  NewYearFortuneModal,
+  type FortuneDrawResult,
+} from './NewYearFortuneModal';
 import {
   NewYearGachaponModal,
   type GachaponReward,
@@ -349,6 +351,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const isReadyLockedRef = useRef(false);
   const initializedHotpotRef = useRef(false);
   const [gachaponOpen, setGachaponOpen] = useState(false);
+  const [fortuneModalOpen, setFortuneModalOpen] = useState(false);
 
   // Synced cat chubbiness derived from feed/cat log (3 -> lv1, 5 -> lv2, 7+ -> lv3; wand trims -1)
   const { catFeedScore, catFatLevel } = useMemo(() => {
@@ -1650,13 +1653,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         em = gift.emote;
         sfx.click();
       } else if (isNewYear) {
-        const nowClick = getNowRef.current();
-        if (nowClick < fortuneCooldownUntil) {
-          const remain = Math.max(1, Math.ceil((fortuneCooldownUntil - nowClick) / 1000));
-          sfx.wrong();
-          showPlazaNotice(`⏳ 抽籤冷卻中！請再等 ${remain} 秒`);
-          return;
-        }
         const targetSpot = pickPropInteractSpot(prop, sortedPlayers, currentUserId);
         const curX = currentPlayer?.pos?.x ?? targetSpot.x;
         const curY = currentPlayer?.pos?.y ?? targetSpot.y;
@@ -1665,89 +1661,30 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           isSeated: isCurrentSeated,
         });
 
-        // Start shaking the fortune box strictly AFTER walking up to it;
-        // commit nyBuff/soupBuff strictly AFTER the shake finishes (no early spoilers!),
-        // and delay follower pet spawn until after reading the result!
-        const startFortuneShake = () => {
-          const drawNow = getNowRef.current();
-          if (drawNow < fortuneCooldownUntil) {
-            const remain = Math.max(1, Math.ceil((fortuneCooldownUntil - drawNow) / 1000));
-            sfx.wrong();
-            showPlazaNotice(`⏳ 抽籤冷卻中！請再等 ${remain} 秒`);
-            return;
-          }
-          const fortune = pickRandomFortune();
-          const blessing = fortune.buffKind === null ? pickRandomBlessing() : null;
-          const resultEmote = blessing ? `🧧 小吉！${blessing}` : fortune.emote;
-          setFortuneCooldownUntil(drawNow + FORTUNE_COOLDOWN_MS);
-          lastMoveSentAtRef.current = Date.now();
+        if (pendingFortuneWalkTimerRef.current !== null) {
+          window.clearTimeout(pendingFortuneWalkTimerRef.current);
+          pendingFortuneWalkTimerRef.current = null;
+        }
+        sfx.click();
 
-          const liveMe = latestMeRef.current;
+        if (waitMs === 0) {
+          lastMoveSentAtRef.current = Date.now();
           onMovePose({
             x: targetSpot.x,
             y: targetSpot.y,
             c: null,
             pr: prop.id,
-            em: resultEmote,
-            ef: fortune.id,
-            r: liveMe?.pos?.r ?? 'plaza',
-            carry: liveMe?.pos?.carry ?? null,
-            hp: liveMe?.pos?.hp ?? null,
-            t: drawNow,
+            em: '⛩️ 抽籤中...',
+            ef: null,
+            r: currentPlayer?.pos?.r ?? 'plaza',
+            carry: currentPlayer?.pos?.carry ?? null,
+            hp: currentPlayer?.pos?.hp ?? null,
+            t: getNowRef.current(),
           });
-          sfx.click();
-
-          if (pendingFortuneRevealTimerRef.current !== null) {
-            window.clearTimeout(pendingFortuneRevealTimerRef.current);
-          }
-          pendingFortuneRevealTimerRef.current = window.setTimeout(() => {
-            pendingFortuneRevealTimerRef.current = null;
-            const revealNow = getNowRef.current();
-            if (fortune.buffKind === 'death') {
-              onUpdatePlazaPlayer?.({
-                soupBuff: {
-                  effects: [],
-                  until: revealNow + 5_000,
-                  dead: true,
-                  t: revealNow,
-                },
-              });
-              showPlazaNotice('💀 抽到大凶！當場陣亡，5 秒後復活！');
-              return;
-            }
-            if (fortune.buffKind === 'good') {
-              onUpdatePlazaPlayer?.({
-                nyBuff: {
-                  kind: 'good',
-                  label: fortune.buffLabel,
-                  until: revealNow + fortune.buffDurationMs,
-                  petShowAt: revealNow + FORTUNE_PET_DELAY_MS,
-                },
-              });
-              showPlazaNotice(`✨ 抽到大吉！${fortune.buffLabel}（60 秒，小福神即將降臨！）`);
-            } else if (fortune.buffKind === 'bad') {
-              onUpdatePlazaPlayer?.({
-                nyBuff: {
-                  kind: 'bad',
-                  label: fortune.buffLabel,
-                  until: revealNow + fortune.buffDurationMs,
-                  petShowAt: revealNow + FORTUNE_PET_DELAY_MS,
-                },
-              });
-              showPlazaNotice('😈 抽到小凶！小惡魔附身，水逆 Debuff 60 秒！');
-            } else {
-              onUpdatePlazaPlayer?.({ nyBuff: null });
-              showPlazaNotice(`🧧 抽到小吉！${blessing ?? ''}`);
-            }
-          }, FORTUNE_DRAW_MS + 240);
-        };
-
-        if (waitMs === 0) {
-          startFortuneShake();
+          setFortuneModalOpen(true);
           return;
         }
 
-        // Neutral walk pose: no fortune result, no buff, no pet spoiler while walking!
         engineRef.current?.emitClickPing(targetSpot.x, targetSpot.y);
         showPlazaNotice('🚶 走去祈福籤筒抽籤...');
         lastMoveSentAtRef.current = Date.now();
@@ -1761,11 +1698,24 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           r: currentPlayer?.pos?.r ?? 'plaza',
           carry: currentPlayer?.pos?.carry ?? null,
           hp: currentPlayer?.pos?.hp ?? null,
-          t: nowClick,
+          t: getNowRef.current(),
         });
         pendingFortuneWalkTimerRef.current = window.setTimeout(() => {
           pendingFortuneWalkTimerRef.current = null;
-          startFortuneShake();
+          const liveMe = latestMeRef.current;
+          onMovePose({
+            x: targetSpot.x,
+            y: targetSpot.y,
+            c: null,
+            pr: prop.id,
+            em: '⛩️ 抽籤中...',
+            ef: null,
+            r: liveMe?.pos?.r ?? 'plaza',
+            carry: liveMe?.pos?.carry ?? null,
+            hp: liveMe?.pos?.hp ?? null,
+            t: getNowRef.current(),
+          });
+          setFortuneModalOpen(true);
         }, waitMs);
         return;
       } else {
@@ -4316,6 +4266,87 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         onUnequipPet={() => {
           onUpdatePlazaPlayer?.({ nyPet: null });
           showPlazaNotice('已收回隨行寵物');
+        }}
+      />
+
+      <NewYearFortuneModal
+        open={openPlaza && fortuneModalOpen}
+        cooldownRemainSec={
+          fortuneCooldownUntil > clockNow
+            ? Math.max(1, Math.ceil((fortuneCooldownUntil - clockNow) / 1000))
+            : 0
+        }
+        onClose={() => {
+          if (pendingFortuneWalkTimerRef.current !== null) {
+            window.clearTimeout(pendingFortuneWalkTimerRef.current);
+            pendingFortuneWalkTimerRef.current = null;
+          }
+          setFortuneModalOpen(false);
+          if (currentPlayer?.pos?.pr === 'jukebox' && currentPlayer?.pos?.em === '⛩️ 抽籤中...') {
+            onMovePose?.({
+              x: currentPlayer?.pos?.x ?? 80,
+              y: currentPlayer?.pos?.y ?? 76,
+              c: null,
+              pr: null,
+              em: null,
+              ef: null,
+              r: currentPlayer?.pos?.r ?? 'plaza',
+              carry: currentPlayer?.pos?.carry ?? null,
+              hp: currentPlayer?.pos?.hp ?? null,
+              t: getNowRef.current(),
+            });
+          }
+        }}
+        onDrawCommit={({ fortune, subText }: FortuneDrawResult) => {
+          const drawNow = getNowRef.current();
+          setFortuneCooldownUntil(drawNow + FORTUNE_COOLDOWN_MS);
+          lastMoveSentAtRef.current = Date.now();
+          const liveMe = latestMeRef.current;
+          const resultEmote =
+            fortune.id === 'fortune_lucky'
+              ? `🧧 小吉！${subText}`
+              : fortune.id === 'fortune_bad'
+                ? `🎐 小凶！${subText}`
+                : fortune.emote;
+          onMovePose?.({
+            x: liveMe?.pos?.x ?? 80,
+            y: liveMe?.pos?.y ?? 76,
+            c: null,
+            pr: 'jukebox',
+            em: resultEmote,
+            ef: fortune.id,
+            r: liveMe?.pos?.r ?? 'plaza',
+            carry: liveMe?.pos?.carry ?? null,
+            hp: liveMe?.pos?.hp ?? null,
+            t: drawNow,
+          });
+          if (fortune.buffKind === 'good') {
+            onUpdatePlazaPlayer?.({
+              nyBuff: {
+                kind: 'good',
+                label: fortune.buffLabel,
+                until: drawNow + fortune.buffDurationMs,
+                petShowAt: drawNow + FORTUNE_PET_DELAY_MS,
+              },
+            });
+            showPlazaNotice('✨ 抽到大吉！福神降臨 60 秒，釣到稀有魚類機率增加！');
+          } else if (fortune.buffKind === 'bad') {
+            onUpdatePlazaPlayer?.({
+              nyBuff: {
+                kind: 'bad',
+                label: fortune.buffLabel,
+                until: drawNow + fortune.buffDurationMs,
+                petShowAt: drawNow + FORTUNE_PET_DELAY_MS,
+              },
+            });
+            showPlazaNotice('😈 抽到大凶！小惡魔附身 60 秒：釣魚釣不到好東西，但採收有意外收穫！');
+          } else if (fortune.id === 'fortune_bad') {
+            onUpdatePlazaPlayer?.({ nyBuff: null });
+            showPlazaNotice(`🎐 抽到小凶！${subText}`);
+          } else {
+            onUpdatePlazaPlayer?.({ nyBuff: null });
+            showPlazaNotice(`🧧 抽到小吉！${subText}`);
+          }
         }}
       />
     </div>
