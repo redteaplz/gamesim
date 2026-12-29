@@ -141,4 +141,51 @@ describe('ninjaLogic', () => {
     expect(normPriv.honorTokens).toEqual([]);
     expect(normPriv.intelNotes).toEqual([]);
   });
+
+  it('spirit_merchant omits undefined peekedTokenValue when target has no honor tokens', () => {
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialNinjaGame(
+      players,
+      { targetScore: 10, actionTimeSec: 25, autoNextRound: true },
+      1000
+    );
+    const actorId = players[0].id;
+    const targetId = players[1].id;
+    hostSecret.tokensByPlayer[targetId] = [];
+    state.phase = 'phase_resolve';
+    state.nightPhase = 'trickster';
+    state.activeQueueIdx = 0;
+    state.playQueue = [
+      {
+        playerId: actorId,
+        card: { id: 'c_sm', type: 'spirit_merchant', timing: 'trickster', priority: 4 },
+        resolved: false,
+        step: 'pick_target',
+        peekTargetIds: [],
+      },
+    ];
+
+    const resolved = applyNinjaAction(
+      state,
+      hostSecret,
+      privateStates,
+      { uid: actorId, type: 'resolve_target', targetId },
+      2000
+    );
+    expect(resolved).toBe(true);
+    const prompt = privateStates[actorId].activePrompt;
+    expect(prompt?.kind).toBe('spirit_merchant_decide');
+    expect('peekedTokenValue' in (prompt || {})).toBe(false);
+    expect(prompt?.peekedTokenCount).toBe(0);
+
+    const decided = applyNinjaAction(
+      state,
+      hostSecret,
+      privateStates,
+      { uid: actorId, type: 'resolve_decision', confirm: false },
+      2500
+    );
+    expect(decided).toBe(true);
+    expect(privateStates[actorId].activePrompt).toBeNull();
+  });
 });

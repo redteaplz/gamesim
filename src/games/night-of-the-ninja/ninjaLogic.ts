@@ -870,7 +870,7 @@ export function applyNinjaAction(
 
     if (cardType === 'spirit_merchant') {
       const targetTokens = hostSecret.tokensByPlayer[targetId] || [];
-      const peekVal = randomPick(targetTokens) ?? undefined;
+      const peekVal = randomPick(targetTokens);
       item.step = 'decide';
       item.peekTargetIds = [targetId];
       priv.activePrompt = {
@@ -881,12 +881,12 @@ export function applyNinjaAction(
           { playerId: targetId, playerName: target.name, house: targetHouse },
         ],
         peekedTokenCount: targetTokens.length,
-        peekedTokenValue: peekVal,
+        ...(peekVal !== null ? { peekedTokenValue: peekVal } : {}),
       };
       addIntel(
         priv,
         state.round,
-        `靈魂商人：${target.name} 是【${targetHouse.label}】${peekVal ? `（標記 ${peekVal} 分）` : ''}`,
+        `靈魂商人：${target.name} 是【${targetHouse.label}】${peekVal !== null ? `（標記 ${peekVal} 分）` : ''}`,
         now
       );
       state.updatedAt = now;
