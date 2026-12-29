@@ -149,4 +149,28 @@ describe('takeFiveLogic', () => {
     state.players.p1.penalty = 66;
     expect(shouldFinishGameAfterHand(state)).toBe(true);
   });
+
+  it('handles Firebase RTDB stripped empty arrays/objects without crashing', () => {
+    const { state } = createInitialTakeFiveGame(makePlayers(2), createDefaultTakeFiveSettings(), 1000);
+    // Simulate RTDB removing empty arrays/objects
+    const strippedState = {
+      ...state,
+      revealedPlays: undefined as unknown as typeof state.revealedPlays,
+      resolveSteps: undefined as unknown as typeof state.resolveSteps,
+      winnerIds: undefined as unknown as typeof state.winnerIds,
+    };
+    const res = resolveTakeFivePlays({
+      startRows: strippedState.rows,
+      players: strippedState.players,
+      plays: [
+        { uid: 'p1', card: 50 },
+        { uid: 'p2', card: 99 },
+      ],
+      animPrefix: 'rtdb',
+    });
+    expect(res.steps.length).toBeGreaterThan(0);
+    expect(() =>
+      buildAnimatedRowsSnapshot(strippedState.preResolveRows, undefined as unknown as typeof res.steps, 2)
+    ).not.toThrow();
+  });
 });

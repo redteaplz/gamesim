@@ -141,14 +141,17 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
   }, [isHost, adapter, roomCode]);
 
   const sendAction = useCallback(
-    (payload: TakeFiveActionInput) => {
-      if (readOnly || !adapter.submitPrivateAction) return;
-      void adapter
-        .submitPrivateAction(roomCode, generateId('tf'), {
+    async (payload: TakeFiveActionInput): Promise<boolean> => {
+      if (readOnly || !adapter.submitPrivateAction) return false;
+      try {
+        await adapter.submitPrivateAction(roomCode, generateId('tf'), {
           uid: currentUserId,
           ...payload,
-        })
-        .catch(() => {});
+        });
+        return true;
+      } catch {
+        return false;
+      }
     },
     [readOnly, adapter, roomCode, currentUserId]
   );
@@ -168,21 +171,50 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
       const rawActions = { ...pendingActionsRef.current };
       const processedMsgIds: string[] = [];
 
+      // Normalize arrays/maps that Firebase RTDB strips when empty (returns undefined)
+      const safeRows = Array.isArray(curState.rows)
+        ? curState.rows.map((r) => (Array.isArray(r) ? [...r] : []))
+        : [[], [], [], []];
+      const safePreRows = Array.isArray(curState.preResolveRows)
+        ? curState.preResolveRows.map((r) => (Array.isArray(r) ? [...r] : []))
+        : safeRows.map((r) => [...r]);
+      const safeRevealed = Array.isArray(curState.revealedPlays)
+        ? curState.revealedPlays.map((p) => ({ ...p }))
+        : [];
+      const safeSteps = Array.isArray(curState.resolveSteps)
+        ? curState.resolveSteps.map((s) => ({
+            ...s,
+            eatenCards: Array.isArray(s.eatenCards) ? [...s.eatenCards] : [],
+          }))
+        : [];
+      const safePlayers = Object.fromEntries(
+        Object.entries(curState.players || {}).map(([k, v]) => [k, { ...v }])
+      );
+      const safeOrder = Array.isArray(curState.playerOrder)
+        ? [...curState.playerOrder]
+        : Object.keys(safePlayers);
+      const safeWinners = Array.isArray(curState.winnerIds)
+        ? [...curState.winnerIds]
+        : [];
+
       const nextSecret: TakeFiveHostSecret = {
         hands: Object.fromEntries(
-          Object.entries(curSecret.hands || {}).map(([k, v]) => [k, [...(v || [])]])
+          Object.entries(curSecret.hands || {}).map(([k, v]) => [
+            k,
+            Array.isArray(v) ? v.map(Number) : [],
+          ])
         ),
         selected: { ...(curSecret.selected || {}) },
       };
       const nextState: TakeFiveGameState = {
         ...curState,
-        rows: curState.rows.map((r) => [...r]),
-        preResolveRows: curState.preResolveRows.map((r) => [...r]),
-        players: Object.fromEntries(
-          Object.entries(curState.players).map(([k, v]) => [k, { ...v }])
-        ),
-        revealedPlays: curState.revealedPlays.map((p) => ({ ...p })),
-        resolveSteps: [...curState.resolveSteps],
+        rows: safeRows,
+        preResolveRows: safePreRows,
+        players: safePlayers,
+        playerOrder: safeOrder,
+        revealedPlays: safeRevealed,
+        resolveSteps: safeSteps,
+        winnerIds: safeWinners,
       };
 
       let stateChanged = false;
@@ -192,7 +224,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
       const beginResolveOrPause = (forcedFirstRowIndex?: number | null) => {
         const plays = nextState.playerOrder
           .filter((uid) => typeof nextSecret.selected[uid] === 'number')
-          .map((uid) => ({ uid, card: nextSecret.selected[uid] }));
+          .map((uid) => ({ uid, card: Number(nextSecret.selected[uid]) }));
         if (plays.length === 0) return;
 
         const animPrefix = generateId('tfa');
@@ -450,25 +482,25 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
 
   // --- Sequential Card-by-Card Animation Calculation ---
   const animState = useMemo(() => {
-    if (!state || state.phase !== 'resolve' || state.resolveSteps.length === 0) {
+    const safeRows = Array.isArray(state?.rows) ? state.rows : [[], [], [], []];
+    const safeSteps = Array.isArray(state?.resolveSteps) ? state.resolveSteps : [];
+    const safePreRows =
+      Array.isArray(state?.preResolveRows) && state.preResolveRows.length === 4
+        ? state.preResolveRows
+        : safeRows;
+    if (!state || state.phase !== 'resolve' || safeSteps.length === 0) {
       return {
         visibleCount: 0,
         activeStep: null as TakeFiveResolveStep | null,
-        displayRows: state?.rows ?? [[], [], [], []],
+        displayRows: safeRows,
       };
     }
     const elapsed = Math.max(0, (clockNow || state.phaseStartedAt) - state.phaseStartedAt);
     const rawIdx = Math.floor(elapsed / TAKE_FIVE_STEP_MS);
-    const visibleCount = Math.min(state.resolveSteps.length, rawIdx + 1);
+    const visibleCount = Math.min(safeSteps.length, rawIdx + 1);
     const activeStep =
-      rawIdx >= 0 && rawIdx < state.resolveSteps.length
-        ? state.resolveSteps[rawIdx]
-        : null;
-    const displayRows = buildAnimatedRowsSnapshot(
-      state.preResolveRows.length === 4 ? state.preResolveRows : state.rows,
-      state.resolveSteps,
-      visibleCount
-    );
+      rawIdx >= 0 && rawIdx < safeSteps.length ? safeSteps[rawIdx] : null;
+    const displayRows = buildAnimatedRowsSnapshot(safePreRows, safeSteps, visibleCount);
     return { visibleCount, activeStep, displayRows };
   }, [state, clockNow]);
 
@@ -506,7 +538,16 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
     );
   }
 
-  const me = state.players[currentUserId];
+  const statePlayers = state.players || {};
+  const stateOrder = Array.isArray(state.playerOrder)
+    ? state.playerOrder
+    : Object.keys(statePlayers);
+  const stateRevealed = Array.isArray(state.revealedPlays) ? state.revealedPlays : [];
+  const stateSteps = Array.isArray(state.resolveSteps) ? state.resolveSteps : [];
+  const stateWinnerIds = Array.isArray(state.winnerIds) ? state.winnerIds : [];
+  const stateRows = Array.isArray(state.rows) ? state.rows : [[], [], [], []];
+
+  const me = statePlayers[currentUserId];
   const roundKey = `${state.handNumber}:${state.round}`;
   const myLockedCard =
     privateState.selectedCard ??
@@ -517,14 +558,14 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
   const isChooser =
     !readOnly && state.phase === 'choose_row' && state.pendingChooserUid === currentUserId;
   const chooserPlayer = state.pendingChooserUid
-    ? state.players[state.pendingChooserUid]
+    ? statePlayers[state.pendingChooserUid]
     : null;
   const remainingSec = Math.max(
     0,
     Math.ceil((state.phaseDeadlineAt - (clockNow || state.phaseStartedAt)) / 1000)
   );
-  const submittedCount = state.playerOrder.filter(
-    (uid) => state.players[uid]?.submitted
+  const submittedCount = stateOrder.filter(
+    (uid) => statePlayers[uid]?.submitted
   ).length;
 
   const activePickedCard =
@@ -533,7 +574,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
   // Risk preview for the currently highlighted hand card during select phase
   const previewTargetIdx =
     state.phase === 'select' && activePickedCard !== null
-      ? findTargetRowIndex(state.rows, activePickedCard)
+      ? findTargetRowIndex(stateRows, activePickedCard)
       : null;
 
   const handleConfirmPlay = (cardToPlay: number) => {
@@ -542,13 +583,19 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
     sfx.submit();
     setLocalLockedCard({ roundKey, card: cardToPlay });
     setPickedCard(null);
-    sendAction({ type: 'play', card: cardToPlay });
+    void sendAction({ type: 'play', card: cardToPlay }).then((ok) => {
+      if (!ok) {
+        setLocalLockedCard((prev) =>
+          prev && prev.roundKey === roundKey && prev.card === cardToPlay ? null : prev
+        );
+      }
+    });
   };
 
   const handlePickRow = (rowIndex: number) => {
     if (!isChooser) return;
     sfx.click();
-    sendAction({ type: 'choose_row', rowIndex });
+    void sendAction({ type: 'choose_row', rowIndex });
   };
 
   const handleReturnToWaiting = async () => {
@@ -567,12 +614,12 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
     });
   };
 
-  const rankedPlayers = [...state.playerOrder]
-    .map((uid) => state.players[uid])
+  const rankedPlayers = [...stateOrder]
+    .map((uid) => statePlayers[uid])
     .filter(Boolean)
     .sort((a, b) => a.penalty - b.penalty || a.name.localeCompare(b.name, 'zh-Hant'));
 
-  const displayRows = state.phase === 'resolve' ? animState.displayRows : state.rows;
+  const displayRows = state.phase === 'resolve' ? animState.displayRows : stateRows;
   const activeStep = animState.activeStep;
 
   return (
@@ -687,7 +734,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
       {/* Sequential Reveal Strip during resolve & choose_row */}
       <AnimatePresence>
         {(state.phase === 'resolve' || state.phase === 'choose_row') &&
-          state.revealedPlays.length > 0 && (
+          stateRevealed.length > 0 && (
             <motion.div
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
@@ -700,7 +747,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
                     ? isChooser
                       ? `🚨 輪到你！你的牌 ${state.pendingChooserCard} 比所有列都小，請點選下方要吃掉的一列！`
                       : `⏳ 等待 ${chooserPlayer?.name || '玩家'} 選擇要吃掉哪一列（牌面 ${state.pendingChooserCard}）`
-                    : `🎬 依序落牌結算中（${animState.visibleCount}/${state.resolveSteps.length}）`}
+                    : `🎬 依序落牌結算中（${animState.visibleCount}/${stateSteps.length}）`}
                 </span>
                 {activeStep && (
                   <span
@@ -721,7 +768,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
               </div>
 
               <div className="flex items-end gap-2 overflow-x-auto overflow-y-hidden px-1 pt-2.5 pb-1.5">
-                {state.revealedPlays.map((rp, idx) => {
+                {stateRevealed.map((rp, idx) => {
                   const p = state.players[rp.uid];
                   const isActive =
                     state.phase === 'choose_row'
@@ -954,7 +1001,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
 
           <div className="mt-4 space-y-2">
             {rankedPlayers.map((p, idx) => {
-              const isWinner = state.winnerIds.includes(p.id);
+              const isWinner = stateWinnerIds.includes(p.id);
               const bonus = idx === 0 ? 100 : idx === 1 ? 80 : idx === 2 ? 50 : 0;
               return (
                 <div
@@ -1030,7 +1077,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
               ) : state.phase === 'select' ? (
                 mySubmitted ? (
                   <span className="inline-flex items-center gap-1 text-emerald-700">
-                    <Check className="h-3.5 w-3.5" /> 已蓋牌鎖定（{myLockedCard}），等待其他玩家（{submittedCount}/{state.playerOrder.length}）
+                    <Check className="h-3.5 w-3.5" /> 已蓋牌鎖定（{myLockedCard}），等待其他玩家（{submittedCount}/{stateOrder.length}）
                   </span>
                 ) : (
                   <span>
@@ -1041,7 +1088,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
                     {activePickedCard !== null &&
                       previewTargetIdx !== null &&
                       previewTargetIdx >= 0 &&
-                      state.rows[previewTargetIdx]?.length >= TAKE_FIVE_MAX_ROW_CARDS && (
+                      stateRows[previewTargetIdx]?.length >= TAKE_FIVE_MAX_ROW_CARDS && (
                         <span className="ml-1.5 text-rose-600">💥 暫估會爆第 {previewTargetIdx + 1} 列！</span>
                       )}
                   </span>
@@ -1072,13 +1119,13 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
               const disabled = readOnly || state.phase !== 'select' || mySubmitted;
               const riskTarget =
                 !readOnly && state.phase === 'select' && !mySubmitted
-                  ? findTargetRowIndex(state.rows, card)
+                  ? findTargetRowIndex(stateRows, card)
                   : null;
               const isRisky =
                 riskTarget === -1 ||
                 (riskTarget !== null &&
                   riskTarget >= 0 &&
-                  state.rows[riskTarget]?.length >= TAKE_FIVE_MAX_ROW_CARDS);
+                  stateRows[riskTarget]?.length >= TAKE_FIVE_MAX_ROW_CARDS);
 
               return (
                 <BullCard

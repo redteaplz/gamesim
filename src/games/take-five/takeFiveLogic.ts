@@ -469,11 +469,13 @@ export function buildAnimatedRowsSnapshot(
   steps: readonly TakeFiveResolveStep[],
   visibleStepCount: number
 ): number[][] {
-  const rows = preResolveRows.map((r) => [...r]);
-  const limit = Math.max(0, Math.min(steps.length, visibleStepCount));
+  const safeRows = Array.isArray(preResolveRows) ? preResolveRows : [];
+  const safeSteps = Array.isArray(steps) ? steps : [];
+  const rows = safeRows.map((r) => (Array.isArray(r) ? [...r] : []));
+  const limit = Math.max(0, Math.min(safeSteps.length, visibleStepCount));
   for (let i = 0; i < limit; i++) {
-    const step = steps[i];
-    if (!rows[step.rowIndex]) continue;
+    const step = safeSteps[i];
+    if (!step || !rows[step.rowIndex]) continue;
     if (step.kind === 'place') {
       rows[step.rowIndex].push(step.card);
     } else {
