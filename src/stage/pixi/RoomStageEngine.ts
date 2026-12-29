@@ -1989,6 +1989,7 @@ export class RoomStageEngine {
             ? (nowMs - p.heldToyAt - 10_000) / 2_400
             : -1,
         isInGame: Boolean(p.isInGame),
+        streak: p.streak ?? 0,
       });
 
       // Emit active 10-second handheld toy particles (bubbles & golden sparkler sparks)

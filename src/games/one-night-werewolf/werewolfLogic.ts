@@ -105,20 +105,11 @@ export function createInitialWerewolfGame(
           : '另一張守衛牌在中央底牌中。';
     }
 
-    const noActionRole =
-      role === 'villager' ||
-      role === 'tanner' ||
-      role === 'hunter' ||
-      role === 'minion' ||
-      role === 'mason' ||
-      role === 'insomniac' ||
-      (role === 'werewolf' && !isLoneWolf);
-
     privateStates[p.id] = {
       initialRole: role,
       ...(knownPeers ? { knownPeers } : {}),
       isLoneWolf,
-      actionSubmitted: Boolean(noActionRole),
+      actionSubmitted: false,
       nightResult: initialResult,
       seenRole: null,
     };

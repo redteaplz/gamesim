@@ -1638,8 +1638,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     targetX: number,
     targetY: number,
     action: () => void | Promise<void>,
-    walkHint?: string
+    walkHint?: string,
+    options?: { arrivalRadius?: number; minMaxWaitMs?: number }
   ) => {
+    const arrivalRadius = options?.arrivalRadius ?? 4.5;
     cancelPendingWalkAction();
     const livePos = getLivePlayerPosRef.current?.();
     const me = playersInGarden.find((p) => p.id === currentUserId);
@@ -1648,7 +1650,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     const dist =
       curX !== null && curY !== null ? Math.hypot(targetX - curX, targetY - curY) : Infinity;
 
-    if (!onWalkTo || dist <= 4.5) {
+    if (!onWalkTo || dist <= arrivalRadius) {
       void action();
       return;
     }
@@ -1656,26 +1658,26 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     onWalkTo(targetX, targetY);
     if (walkHint) showNotice(walkHint);
 
-    // Poll actual rendered PixiJS position so fishing/trash/plot never trigger before arrival
+    // Poll actual rendered PixiJS position so fishing/trash/plot/campfire never trigger prematurely
     const walkStartedAt = Date.now();
     const fallbackWait =
       curX !== null && curY !== null
-        ? estimateWalkWaitMs(curX, curY, targetX, targetY, { openPlaza: true, maxMs: 6500 })
+        ? estimateWalkWaitMs(curX, curY, targetX, targetY, { openPlaza: true, maxMs: 7500 })
         : 2200;
-    const maxWaitMs = Math.max(4000, fallbackWait + 2200);
+    const maxWaitMs = Math.max(options?.minMaxWaitMs ?? 4000, fallbackWait + 3200);
 
     const checkArrival = () => {
       const pos = getLivePlayerPosRef.current?.();
       if (pos) {
         const d = Math.hypot(targetX - pos.x, targetY - pos.y);
-        if (d <= 4.5) {
+        if (d <= arrivalRadius) {
           pendingActionTimerRef.current = null;
           void action();
           return;
         }
         if (Date.now() - walkStartedAt >= maxWaitMs) {
           pendingActionTimerRef.current = null;
-          if (d <= 10) {
+          if (d <= Math.max(10, arrivalRadius + 4)) {
             void action();
           }
           return;
@@ -2201,7 +2203,8 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
               onCampfireDance?.({ x: danceX, y: danceY });
               showNotice('💃 在營火旁開心跳舞中！點其他地方即可停止');
             },
-            '🚶 走去營火旁準備跳舞...'
+            '🚶 走去營火旁準備跳舞...',
+            { arrivalRadius: 8.5, minMaxWaitMs: 6500 }
           );
         };
         return (

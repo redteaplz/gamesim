@@ -22,8 +22,10 @@ import {
   buildHistoryId,
   buildHistoryPlayersMap,
 } from '../../platform/gameHistory';
-import { buildTop3PlazaPtsPatch } from '../../platform/plazaRewards';
-import { randomFloorSpot } from '../../platform/roomGeometry';
+import {
+  buildReturnToWaitingPlayersPatch,
+  buildTop3PlazaPtsPatch,
+} from '../../platform/plazaRewards';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import { formatScore, formatSeconds, sfx } from '../../platform/utils';
 import {
@@ -682,25 +684,9 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       actions: null,
       state: null,
       'meta/status': 'waiting',
-      'meta/playingPlayerIds': null,
       'meta/historyId': null,
-      [`players/${room.meta.hostId}/pos/em`]: null,
+      ...buildReturnToWaitingPlayersPatch(room, nowTs),
     };
-    for (const p of players) {
-      if (p.id !== room.meta.hostId && !p.isBot) {
-        const spot = randomFloorSpot();
-        updates[`players/${p.id}/ready`] = false;
-        updates[`players/${p.id}/pos`] = {
-          x: spot.x,
-          y: spot.y,
-          c: null,
-          pr: null,
-          em: null,
-          ef: null,
-          t: nowTs,
-        };
-      }
-    }
     await adapter.patchRoom(room.meta.code, updates);
   };
 

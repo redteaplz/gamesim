@@ -418,7 +418,10 @@ export class LocalRoomAdapter implements RoomAdapter {
       rawExisting && typeof rawExisting.id === 'string' && rawExisting.id
         ? rawExisting
         : undefined;
-    if (!existing && room.meta.status === 'playing') {
+    const isPartialReadyPlaying =
+      Array.isArray(room.meta.playingPlayerIds) &&
+      room.meta.playingPlayerIds.length > 0;
+    if (!existing && room.meta.status === 'playing' && !isPartialReadyPlaying) {
       throw new Error(`房間「${upper}」遊戲正在進行中，請等待本局結束後再加入`);
     }
     const limit = room.meta.maxPlayers || 8;
