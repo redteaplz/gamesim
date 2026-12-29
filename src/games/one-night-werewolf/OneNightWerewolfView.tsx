@@ -195,10 +195,12 @@ type WerewolfActionInput =
         ),
       };
       const nextSecret: WerewolfHostSecret = {
-        initialRoles: { ...curSecret.initialRoles },
-        centerCards: [...curSecret.centerCards] as [WerewolfRoleId, WerewolfRoleId, WerewolfRoleId],
-        actions: { ...curSecret.actions },
-        votes: { ...curSecret.votes },
+        initialRoles: { ...(curSecret.initialRoles || {}) },
+        centerCards: (Array.isArray(curSecret.centerCards)
+          ? [...curSecret.centerCards]
+          : ['villager', 'villager', 'villager']) as [WerewolfRoleId, WerewolfRoleId, WerewolfRoleId],
+        actions: { ...(curSecret.actions || {}) },
+        votes: { ...(curSecret.votes || {}) },
       };
 
       const actionEntries = Object.entries(pendingActionsRef.current);

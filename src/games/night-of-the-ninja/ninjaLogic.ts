@@ -1284,7 +1284,7 @@ export function chooseBotAction(
   }
 
   if (state.phase === 'react_window' && state.pendingKill?.targetId === botId) {
-    const react = state.pendingKill.availableReacts[0];
+    const react = (state.pendingKill.availableReacts || [])[0];
     return {
       uid: botId,
       type: 'react_choice',

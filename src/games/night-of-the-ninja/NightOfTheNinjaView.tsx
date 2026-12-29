@@ -330,19 +330,22 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
 
   // Host: Bot AI auto-action driver
   const botRound = gameState?.round ?? 0;
-  const botKey = `${botRound}_${gamePhase}_${nightPhase ?? ''}_${activeQueueIdx}_${gameState?.pendingKill?.targetId ?? ''}`;
+  const activeQueueStep = gameState?.playQueue?.[activeQueueIdx]?.step ?? '';
+  const botKey = `${botRound}_${gamePhase}_${nightPhase ?? ''}_${activeQueueIdx}_${activeQueueStep}_${gameState?.pendingKill?.targetId ?? ''}`;
   useEffect(() => {
     if (!isHost || !gamePhase || gamePhase === 'finished' || gamePhase === 'round_reveal') {
       return;
     }
     if (botTickKeyRef.current === botKey) return;
     botTickKeyRef.current = botKey;
+    let fired = false;
 
     const timer = window.setTimeout(() => {
+      fired = true;
       const st = latestStateRef.current;
       const hs = hostSecretRef.current;
       if (!st || !hs || st.phase === 'finished') return;
-      const bots = st.playerOrder.filter((id) => st.players[id]?.isBot);
+      const bots = (st.playerOrder || []).filter((id) => st.players[id]?.isBot);
       for (const botId of bots) {
         const act = chooseBotAction(st, hs, hostPrivatesRef.current, botId);
         if (act && adapter.submitPrivateAction) {
@@ -355,7 +358,12 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
       }
     }, 1100 + Math.random() * 800);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (!fired && botTickKeyRef.current === botKey) {
+        botTickKeyRef.current = '';
+      }
+    };
   }, [isHost, botKey, gamePhase, adapter, roomCode]);
 
   const sendAction = useCallback(

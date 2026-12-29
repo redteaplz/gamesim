@@ -193,8 +193,11 @@ export function resolveNightPhase(
   privateResults: Record<string, { nightResult: string; seenRole?: WerewolfRoleId | null }>;
   nightEvents: WerewolfNightEvent[];
 } {
-  const roles: Record<string, WerewolfRoleId> = { ...hostSecret.initialRoles };
-  const center: [WerewolfRoleId, WerewolfRoleId, WerewolfRoleId] = [...hostSecret.centerCards];
+  const actions = hostSecret.actions || {};
+  const roles: Record<string, WerewolfRoleId> = { ...(hostSecret.initialRoles || {}) };
+  const center: [WerewolfRoleId, WerewolfRoleId, WerewolfRoleId] = Array.isArray(hostSecret.centerCards)
+    ? ([...hostSecret.centerCards] as [WerewolfRoleId, WerewolfRoleId, WerewolfRoleId])
+    : ['villager', 'villager', 'villager'];
   const privateResults: Record<string, { nightResult: string; seenRole?: WerewolfRoleId | null }> = {};
   const nightEvents: WerewolfNightEvent[] = [];
 
@@ -207,7 +210,7 @@ export function resolveNightPhase(
   // 1. Lone Wolf center peek
   const wolves = findInitial('werewolf');
   for (const wid of wolves) {
-    const act = hostSecret.actions[wid];
+    const act = actions[wid];
     if (wolves.length === 1 && act?.kind === 'wolf_peek_center') {
       const idx = Math.max(0, Math.min(2, act.centerIdx ?? 0));
       const peeked = center[idx];
@@ -250,7 +253,7 @@ export function resolveNightPhase(
 
   // 4. Seer
   for (const sid of findInitial('seer')) {
-    const act = hostSecret.actions[sid];
+    const act = actions[sid];
     if (act?.kind === 'seer_player' && act.targetPlayerId && roles[act.targetPlayerId]) {
       const seen = roles[act.targetPlayerId];
       privateResults[sid] = {
@@ -283,7 +286,7 @@ export function resolveNightPhase(
 
   // 5. Robber
   for (const rid of findInitial('robber')) {
-    const act = hostSecret.actions[rid];
+    const act = actions[rid];
     if (act?.kind === 'robber_swap' && act.targetPlayerId && act.targetPlayerId !== rid && roles[act.targetPlayerId]) {
       const targetId = act.targetPlayerId;
       const stolen = roles[targetId];
@@ -305,7 +308,7 @@ export function resolveNightPhase(
 
   // 6. Troublemaker
   for (const tid of findInitial('troublemaker')) {
-    const act = hostSecret.actions[tid];
+    const act = actions[tid];
     if (
       act?.kind === 'troublemaker_swap' &&
       act.targetPlayerId &&
@@ -336,7 +339,7 @@ export function resolveNightPhase(
 
   // 7. Drunk
   for (const did of findInitial('drunk')) {
-    const act = hostSecret.actions[did];
+    const act = actions[did];
     if (act?.kind === 'drunk_swap') {
       const idx = Math.max(0, Math.min(2, act.centerIdx ?? 0));
       const tmp = roles[did];
