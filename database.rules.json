@@ -88,7 +88,7 @@
           ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() && !newData.exists()",
           "$uid": {
             ".read": "auth != null && (auth.uid === $uid || auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val())",
-            ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && root.child('rooms/' + $roomCode + '/meta/status').val() === 'playing'",
+            ".write": "auth != null && !data.exists() && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && root.child('rooms/' + $roomCode + '/meta/status').val() === 'playing' && (auth.uid === $uid || (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() && root.child('rooms/' + $roomCode + '/players/' + $uid + '/isBot').val() === true))",
             ".validate": "newData.hasChildren(['optionIndex', 'answeredAt']) && newData.child('optionIndex').isNumber() && newData.child('optionIndex').val() >= 0 && newData.child('optionIndex').val() <= 3 && newData.child('answeredAt').val() === now"
           }
         }
@@ -104,7 +104,7 @@
       "$roomCode": {
         ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()",
         "$uid": {
-          ".read": "auth != null && (auth.uid === $uid || auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val())",
+          ".read": "auth != null && (auth.uid === $uid || auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || ($uid !== '__host__' && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && root.child('rooms/' + $roomCode + '/meta/playingPlayerMap').exists() && !root.child('rooms/' + $roomCode + '/meta/playingPlayerMap/' + auth.uid).exists()))",
           ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()"
         }
       }

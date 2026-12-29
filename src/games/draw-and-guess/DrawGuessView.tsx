@@ -44,6 +44,7 @@ interface DrawGuessViewProps {
   adapter: RoomAdapter;
   onBackToLobby: () => Promise<void>;
   onLeave: () => Promise<void>;
+  readOnly?: boolean;
 }
 
 const BOT_FUNNY_GUESSES = ['大象？', '是不是貓咪', '好像餅乾', '太陽！', '彩虹？', '蘑菇嗎', '超難猜XD', '快畫出來啦'];
@@ -60,8 +61,9 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
   adapter,
   onBackToLobby,
   onLeave,
+  readOnly = false,
 }) => {
-  const isHost = room.meta.hostId === currentUserId;
+  const isHost = !readOnly && room.meta.hostId === currentUserId;
   const settings: DrawGuessSettings = useMemo(
     () => ({
       ...createDefaultDrawGuessSettings(),
@@ -658,7 +660,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
 
   // --- Drawer Handlers ---
   const handleChooseWord = async (choice: DrawWordChoice) => {
-    if (!isDrawer || !state || state.phase !== 'choosing') return;
+    if (readOnly || !isDrawer || !state || state.phase !== 'choosing') return;
     sfx.submit();
     if (isHost) {
       await beginDrawingPhase(choice);
@@ -679,7 +681,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
   };
 
   const handleEmitStroke = (stroke: DrawStroke) => {
-    if (!isDrawer || !state || state.phase !== 'drawing') return;
+    if (readOnly || !isDrawer || !state || state.phase !== 'drawing') return;
     if (adapter.pushDrawStroke) {
       void adapter.pushDrawStroke(
         room.meta.code,
@@ -689,7 +691,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
   };
 
   const handleUndo = () => {
-    if (!isDrawer || strokes.length === 0) return;
+    if (readOnly || !isDrawer || strokes.length === 0) return;
     sfx.click();
     const last = strokes[strokes.length - 1];
     const targetGroup = last.groupId || last.id;
@@ -712,7 +714,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
   };
 
   const handleClear = () => {
-    if (!isDrawer) return;
+    if (readOnly || !isDrawer) return;
     sfx.click();
     if (adapter.clearDrawStrokes) {
       void adapter.clearDrawStrokes(room.meta.code);
@@ -722,6 +724,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
   // --- Guesser Submit ---
   const handleSubmitGuess = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     const text = guessInput.trim();
     if (!text || submittingGuess || !state || state.phase !== 'drawing') return;
     if (isDrawer || mySolved) return;
@@ -991,7 +994,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
           {/* Center: Canvas + Choosing / Reveal Overlays */}
           <div className="order-1 relative lg:order-2">
             <DrawCanvas
-              canDraw={isDrawer && state.phase === 'drawing'}
+              canDraw={!readOnly && isDrawer && state.phase === 'drawing'}
               strokes={strokes}
               drawVersion={state.drawVersion || 0}
               currentUserId={currentUserId}

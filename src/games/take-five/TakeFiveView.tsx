@@ -103,9 +103,9 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
     };
   }, [adapter]);
 
-  // Subscribe to MY private hand (never when readOnly spectator)
+  // Subscribe to the active perspective player's private hand (read-only when spectating)
   useEffect(() => {
-    if (readOnly || !adapter.subscribePrivateState) return;
+    if (!adapter.subscribePrivateState) return;
     return adapter.subscribePrivateState(roomCode, currentUserId, (val) => {
       if (val) {
         const next = val as unknown as TakeFivePrivateState;
@@ -115,7 +115,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
         });
       }
     });
-  }, [readOnly, adapter, roomCode, currentUserId]);
+  }, [adapter, roomCode, currentUserId]);
 
   // Host: subscribe to __host__ secret ledger and privateActions
   useEffect(() => {
@@ -141,14 +141,17 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
   }, [isHost, adapter, roomCode]);
 
   const sendAction = useCallback(
-    (payload: TakeFiveActionInput) => {
-      if (readOnly || !adapter.submitPrivateAction) return;
-      void adapter
-        .submitPrivateAction(roomCode, generateId('tf'), {
+    async (payload: TakeFiveActionInput): Promise<boolean> => {
+      if (readOnly || !adapter.submitPrivateAction) return false;
+      try {
+        await adapter.submitPrivateAction(roomCode, generateId('tf'), {
           uid: currentUserId,
           ...payload,
-        })
-        .catch(() => {});
+        });
+        return true;
+      } catch {
+        return false;
+      }
     },
     [readOnly, adapter, roomCode, currentUserId]
   );
@@ -168,21 +171,50 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
       const rawActions = { ...pendingActionsRef.current };
       const processedMsgIds: string[] = [];
 
+      // Normalize arrays/maps that Firebase RTDB strips when empty (returns undefined)
+      const safeRows = Array.isArray(curState.rows)
+        ? curState.rows.map((r) => (Array.isArray(r) ? [...r] : []))
+        : [[], [], [], []];
+      const safePreRows = Array.isArray(curState.preResolveRows)
+        ? curState.preResolveRows.map((r) => (Array.isArray(r) ? [...r] : []))
+        : safeRows.map((r) => [...r]);
+      const safeRevealed = Array.isArray(curState.revealedPlays)
+        ? curState.revealedPlays.map((p) => ({ ...p }))
+        : [];
+      const safeSteps = Array.isArray(curState.resolveSteps)
+        ? curState.resolveSteps.map((s) => ({
+            ...s,
+            eatenCards: Array.isArray(s.eatenCards) ? [...s.eatenCards] : [],
+          }))
+        : [];
+      const safePlayers = Object.fromEntries(
+        Object.entries(curState.players || {}).map(([k, v]) => [k, { ...v }])
+      );
+      const safeOrder = Array.isArray(curState.playerOrder)
+        ? [...curState.playerOrder]
+        : Object.keys(safePlayers);
+      const safeWinners = Array.isArray(curState.winnerIds)
+        ? [...curState.winnerIds]
+        : [];
+
       const nextSecret: TakeFiveHostSecret = {
         hands: Object.fromEntries(
-          Object.entries(curSecret.hands || {}).map(([k, v]) => [k, [...(v || [])]])
+          Object.entries(curSecret.hands || {}).map(([k, v]) => [
+            k,
+            Array.isArray(v) ? v.map(Number) : [],
+          ])
         ),
         selected: { ...(curSecret.selected || {}) },
       };
       const nextState: TakeFiveGameState = {
         ...curState,
-        rows: curState.rows.map((r) => [...r]),
-        preResolveRows: curState.preResolveRows.map((r) => [...r]),
-        players: Object.fromEntries(
-          Object.entries(curState.players).map(([k, v]) => [k, { ...v }])
-        ),
-        revealedPlays: curState.revealedPlays.map((p) => ({ ...p })),
-        resolveSteps: [...curState.resolveSteps],
+        rows: safeRows,
+        preResolveRows: safePreRows,
+        players: safePlayers,
+        playerOrder: safeOrder,
+        revealedPlays: safeRevealed,
+        resolveSteps: safeSteps,
+        winnerIds: safeWinners,
       };
 
       let stateChanged = false;
@@ -192,7 +224,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
       const beginResolveOrPause = (forcedFirstRowIndex?: number | null) => {
         const plays = nextState.playerOrder
           .filter((uid) => typeof nextSecret.selected[uid] === 'number')
-          .map((uid) => ({ uid, card: nextSecret.selected[uid] }));
+          .map((uid) => ({ uid, card: Number(nextSecret.selected[uid]) }));
         if (plays.length === 0) return;
 
         const animPrefix = generateId('tfa');
@@ -450,25 +482,25 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
 
   // --- Sequential Card-by-Card Animation Calculation ---
   const animState = useMemo(() => {
-    if (!state || state.phase !== 'resolve' || state.resolveSteps.length === 0) {
+    const safeRows = Array.isArray(state?.rows) ? state.rows : [[], [], [], []];
+    const safeSteps = Array.isArray(state?.resolveSteps) ? state.resolveSteps : [];
+    const safePreRows =
+      Array.isArray(state?.preResolveRows) && state.preResolveRows.length === 4
+        ? state.preResolveRows
+        : safeRows;
+    if (!state || state.phase !== 'resolve' || safeSteps.length === 0) {
       return {
         visibleCount: 0,
         activeStep: null as TakeFiveResolveStep | null,
-        displayRows: state?.rows ?? [[], [], [], []],
+        displayRows: safeRows,
       };
     }
     const elapsed = Math.max(0, (clockNow || state.phaseStartedAt) - state.phaseStartedAt);
     const rawIdx = Math.floor(elapsed / TAKE_FIVE_STEP_MS);
-    const visibleCount = Math.min(state.resolveSteps.length, rawIdx + 1);
+    const visibleCount = Math.min(safeSteps.length, rawIdx + 1);
     const activeStep =
-      rawIdx >= 0 && rawIdx < state.resolveSteps.length
-        ? state.resolveSteps[rawIdx]
-        : null;
-    const displayRows = buildAnimatedRowsSnapshot(
-      state.preResolveRows.length === 4 ? state.preResolveRows : state.rows,
-      state.resolveSteps,
-      visibleCount
-    );
+      rawIdx >= 0 && rawIdx < safeSteps.length ? safeSteps[rawIdx] : null;
+    const displayRows = buildAnimatedRowsSnapshot(safePreRows, safeSteps, visibleCount);
     return { visibleCount, activeStep, displayRows };
   }, [state, clockNow]);
 
@@ -506,7 +538,16 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
     );
   }
 
-  const me = state.players[currentUserId];
+  const statePlayers = state.players || {};
+  const stateOrder = Array.isArray(state.playerOrder)
+    ? state.playerOrder
+    : Object.keys(statePlayers);
+  const stateRevealed = Array.isArray(state.revealedPlays) ? state.revealedPlays : [];
+  const stateSteps = Array.isArray(state.resolveSteps) ? state.resolveSteps : [];
+  const stateWinnerIds = Array.isArray(state.winnerIds) ? state.winnerIds : [];
+  const stateRows = Array.isArray(state.rows) ? state.rows : [[], [], [], []];
+
+  const me = statePlayers[currentUserId];
   const roundKey = `${state.handNumber}:${state.round}`;
   const myLockedCard =
     privateState.selectedCard ??
@@ -517,14 +558,14 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
   const isChooser =
     !readOnly && state.phase === 'choose_row' && state.pendingChooserUid === currentUserId;
   const chooserPlayer = state.pendingChooserUid
-    ? state.players[state.pendingChooserUid]
+    ? statePlayers[state.pendingChooserUid]
     : null;
   const remainingSec = Math.max(
     0,
     Math.ceil((state.phaseDeadlineAt - (clockNow || state.phaseStartedAt)) / 1000)
   );
-  const submittedCount = state.playerOrder.filter(
-    (uid) => state.players[uid]?.submitted
+  const submittedCount = stateOrder.filter(
+    (uid) => statePlayers[uid]?.submitted
   ).length;
 
   const activePickedCard =
@@ -533,7 +574,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
   // Risk preview for the currently highlighted hand card during select phase
   const previewTargetIdx =
     state.phase === 'select' && activePickedCard !== null
-      ? findTargetRowIndex(state.rows, activePickedCard)
+      ? findTargetRowIndex(stateRows, activePickedCard)
       : null;
 
   const handleConfirmPlay = (cardToPlay: number) => {
@@ -542,13 +583,19 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
     sfx.submit();
     setLocalLockedCard({ roundKey, card: cardToPlay });
     setPickedCard(null);
-    sendAction({ type: 'play', card: cardToPlay });
+    void sendAction({ type: 'play', card: cardToPlay }).then((ok) => {
+      if (!ok) {
+        setLocalLockedCard((prev) =>
+          prev && prev.roundKey === roundKey && prev.card === cardToPlay ? null : prev
+        );
+      }
+    });
   };
 
   const handlePickRow = (rowIndex: number) => {
     if (!isChooser) return;
     sfx.click();
-    sendAction({ type: 'choose_row', rowIndex });
+    void sendAction({ type: 'choose_row', rowIndex });
   };
 
   const handleReturnToWaiting = async () => {
@@ -567,12 +614,12 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
     });
   };
 
-  const rankedPlayers = [...state.playerOrder]
-    .map((uid) => state.players[uid])
+  const rankedPlayers = [...stateOrder]
+    .map((uid) => statePlayers[uid])
     .filter(Boolean)
     .sort((a, b) => a.penalty - b.penalty || a.name.localeCompare(b.name, 'zh-Hant'));
 
-  const displayRows = state.phase === 'resolve' ? animState.displayRows : state.rows;
+  const displayRows = state.phase === 'resolve' ? animState.displayRows : stateRows;
   const activeStep = animState.activeStep;
 
   return (
@@ -687,7 +734,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
       {/* Sequential Reveal Strip during resolve & choose_row */}
       <AnimatePresence>
         {(state.phase === 'resolve' || state.phase === 'choose_row') &&
-          state.revealedPlays.length > 0 && (
+          stateRevealed.length > 0 && (
             <motion.div
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
@@ -700,7 +747,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
                     ? isChooser
                       ? `🚨 輪到你！你的牌 ${state.pendingChooserCard} 比所有列都小，請點選下方要吃掉的一列！`
                       : `⏳ 等待 ${chooserPlayer?.name || '玩家'} 選擇要吃掉哪一列（牌面 ${state.pendingChooserCard}）`
-                    : `🎬 依序落牌結算中（${animState.visibleCount}/${state.resolveSteps.length}）`}
+                    : `🎬 依序落牌結算中（${animState.visibleCount}/${stateSteps.length}）`}
                 </span>
                 {activeStep && (
                   <span
@@ -721,7 +768,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
               </div>
 
               <div className="flex items-end gap-2 overflow-x-auto overflow-y-hidden px-1 pt-2.5 pb-1.5">
-                {state.revealedPlays.map((rp, idx) => {
+                {stateRevealed.map((rp, idx) => {
                   const p = state.players[rp.uid];
                   const isActive =
                     state.phase === 'choose_row'
@@ -954,7 +1001,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
 
           <div className="mt-4 space-y-2">
             {rankedPlayers.map((p, idx) => {
-              const isWinner = state.winnerIds.includes(p.id);
+              const isWinner = stateWinnerIds.includes(p.id);
               const bonus = idx === 0 ? 100 : idx === 1 ? 80 : idx === 2 ? 50 : 0;
               return (
                 <div
@@ -1012,15 +1059,25 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
         </div>
       )}
 
-      {/* Player Hand Section (hidden during readOnly spectator or finished) */}
-      {!readOnly && state.phase !== 'finished' && (
+      {/* Player Hand Section (shows watched player's hand read-only when spectating) */}
+      {state.phase !== 'finished' && (
         <div className="rounded-3xl border border-stone-200 bg-white/95 p-3 shadow-md">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-black text-stone-800">
-              {state.phase === 'select' ? (
+              {readOnly ? (
+                <span className="inline-flex items-center gap-1.5 text-sky-800">
+                  <Eye className="h-3.5 w-3.5" />
+                  正在觀看「{me?.name || '玩家'}」的手牌（剩 {privateState.hand.length} 張）
+                  {myLockedCard !== null && (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                      本回合蓋牌：{myLockedCard}
+                    </span>
+                  )}
+                </span>
+              ) : state.phase === 'select' ? (
                 mySubmitted ? (
                   <span className="inline-flex items-center gap-1 text-emerald-700">
-                    <Check className="h-3.5 w-3.5" /> 已蓋牌鎖定（{myLockedCard}），等待其他玩家（{submittedCount}/{state.playerOrder.length}）
+                    <Check className="h-3.5 w-3.5" /> 已蓋牌鎖定（{myLockedCard}），等待其他玩家（{submittedCount}/{stateOrder.length}）
                   </span>
                 ) : (
                   <span>
@@ -1031,7 +1088,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
                     {activePickedCard !== null &&
                       previewTargetIdx !== null &&
                       previewTargetIdx >= 0 &&
-                      state.rows[previewTargetIdx]?.length >= TAKE_FIVE_MAX_ROW_CARDS && (
+                      stateRows[previewTargetIdx]?.length >= TAKE_FIVE_MAX_ROW_CARDS && (
                         <span className="ml-1.5 text-rose-600">💥 暫估會爆第 {previewTargetIdx + 1} 列！</span>
                       )}
                   </span>
@@ -1043,7 +1100,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
               )}
             </div>
 
-            {state.phase === 'select' && !mySubmitted && activePickedCard !== null && (
+            {!readOnly && state.phase === 'select' && !mySubmitted && activePickedCard !== null && (
               <button
                 type="button"
                 onClick={() => handleConfirmPlay(activePickedCard)}
@@ -1057,18 +1114,18 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
 
           <div className="flex flex-wrap justify-center gap-1.5 pt-2 sm:gap-2">
             {privateState.hand.map((card) => {
-              const isSelected = activePickedCard === card;
+              const isSelected = !readOnly && activePickedCard === card;
               const isLocked = mySubmitted && myLockedCard === card;
-              const disabled = state.phase !== 'select' || mySubmitted;
+              const disabled = readOnly || state.phase !== 'select' || mySubmitted;
               const riskTarget =
-                state.phase === 'select' && !mySubmitted
-                  ? findTargetRowIndex(state.rows, card)
+                !readOnly && state.phase === 'select' && !mySubmitted
+                  ? findTargetRowIndex(stateRows, card)
                   : null;
               const isRisky =
                 riskTarget === -1 ||
                 (riskTarget !== null &&
                   riskTarget >= 0 &&
-                  state.rows[riskTarget]?.length >= TAKE_FIVE_MAX_ROW_CARDS);
+                  stateRows[riskTarget]?.length >= TAKE_FIVE_MAX_ROW_CARDS);
 
               return (
                 <BullCard
@@ -1076,7 +1133,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
                   card={card}
                   selected={isSelected || isLocked}
                   danger={!disabled && isRisky && !isSelected}
-                  disabled={disabled && !isLocked}
+                  disabled={!readOnly && disabled && !isLocked}
                   onClick={
                     disabled
                       ? undefined
@@ -1093,18 +1150,11 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
               );
             })}
           </div>
-          {!mySubmitted && state.phase === 'select' && (
+          {!readOnly && !mySubmitted && state.phase === 'select' && (
             <p className="mt-2 text-center text-[10px] font-bold text-stone-400">
               小提示：再點一次已選中的牌也可直接鎖定出牌；紅框代表依目前牌面可能會爆列或被迫收排。
             </p>
           )}
-        </div>
-      )}
-
-      {/* Spectator Footer Hint */}
-      {readOnly && state.phase !== 'finished' && (
-        <div className="rounded-2xl border border-sky-200 bg-sky-50 px-3 py-2 text-center text-xs font-bold text-sky-800">
-          觀戰模式：可即時觀看牌桌 4 列與逐張落牌動畫（玩家暗手牌已隱藏）。
         </div>
       )}
 

@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { applyUiScheme, loadUiScheme } from './platform/uiScheme';
+
+applyUiScheme(loadUiScheme());
 
 const AdminView = lazy(() =>
   import('./components/AdminView.tsx').then((m) => ({ default: m.AdminView }))

@@ -116,6 +116,7 @@ import {
   FORTUNE_PET_DELAY_MS,
   NEWYEAR_HOTPOT_INGREDIENTS,
   pickRandomBlessing,
+  pickRandomCaution,
   pickRandomFortune,
 } from './newYearDecorData';
 import type {
@@ -666,17 +667,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     return () => window.clearTimeout(t);
   }, [wardrobeLock?.playerId, wardrobeLock?.lockedAt, adapter]);
 
-  // Keep wardrobe lock alive while local user has the modal open (only if we still own the lock)
-  useEffect(() => {
-    if (!wardrobeOpen) return;
-    const id = window.setInterval(() => {
-      void adapter
-        .acquireWardrobeLock(room.meta.code, currentUserId)
-        .catch(() => {});
-    }, 20_000);
-    return () => window.clearInterval(id);
-  }, [wardrobeOpen, adapter, room.meta.code, currentUserId]);
-
   const showWardrobeNotice = (msg: string) => {
     setWardrobeNotice(msg);
     if (wardrobeNoticeTimerRef.current) {
@@ -687,28 +677,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }, 2600);
   };
 
-  // If lock is lost or transferred (e.g. race condition), auto-close local wardrobe modal
-  useEffect(() => {
-    if (
-      wardrobeOpen &&
-      wardrobeLock?.playerId &&
-      wardrobeLock.playerId !== currentUserId
-    ) {
-      setWardrobeOpen(false);
-      const ownerName = room.players?.[wardrobeLock.playerId]?.name || '其他玩家';
-      showWardrobeNotice(`🔒 ${ownerName} 正在使用衣櫥，請稍候再點選`);
-    }
-  }, [wardrobeOpen, wardrobeLock?.playerId, currentUserId, room.players]);
-
-  // Release lock cleanly on unmount if we held it
   useEffect(() => {
     return () => {
       if (wardrobeNoticeTimerRef.current) {
         window.clearTimeout(wardrobeNoticeTimerRef.current);
       }
-      void adapter.releaseWardrobeLock(room.meta.code, currentUserId).catch(() => {});
     };
-  }, [adapter, room.meta.code, currentUserId]);
+  }, []);
 
   const inviteUrl = useMemo(
     () => buildInviteUrl(room.meta.code),
@@ -808,13 +783,16 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     [modalBankIds, extraBanks]
   );
   const modalDifficultyLabel = formatSelectedDifficulties(modalDifficulties);
-  const modalMaxQuestionCount = Math.max(
-    1,
-    countAvailableQuestions(
-      modalBankIds,
-      modalSecretEnabled ? secretCount : 0,
-      extraBanks,
-      modalDifficulties
+  const modalMaxQuestionCount = Math.min(
+    50,
+    Math.max(
+      1,
+      countAvailableQuestions(
+        modalBankIds,
+        modalSecretEnabled ? secretCount : 0,
+        extraBanks,
+        modalDifficulties
+      )
     )
   );
 
@@ -1026,20 +1004,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     cancelPendingPropOpen();
     wardrobeAcquiringRef.current = true;
     try {
-      const res = await adapter.acquireWardrobeLock(
-        room.meta.code,
-        currentUserId
-      );
-      if (!res.acquired) {
-        sfx.wrong();
-        const ownerName =
-          (res.ownerId && room.players?.[res.ownerId]?.name) || '其他玩家';
-        showWardrobeNotice(
-          `🔒 ${ownerName} 正在使用衣櫥，一次限 1 人點選喔！`
-        );
-        return;
-      }
-
       const curX = me?.pos?.x ?? prop.standX;
       const curY = me?.pos?.y ?? prop.standY;
       const isSeated = !isNewYear && typeof me?.pos?.c === 'number' && me.pos.c >= 0;
@@ -1600,6 +1564,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           nextDifficulties
         );
         const nextQuestionCount = Math.min(
+          50,
           Math.max(1, baseQuiz.questionCount || 10),
           Math.max(1, effectiveMax)
         );
@@ -1724,6 +1689,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       bankName: formatSelectedBankNames(nextIds, extraBanks),
       totalAvailable: maxAvail,
       questionCount: Math.min(
+        50,
         curSettings.questionCount || 10,
         Math.max(1, maxAvail)
       ),
@@ -1748,6 +1714,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       bankName: formatSelectedBankNames(allIds, extraBanks),
       totalAvailable: maxAvail,
       questionCount: Math.min(
+        50,
         curSettings.questionCount || 10,
         Math.max(1, maxAvail)
       ),
@@ -1777,6 +1744,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       difficulties: nextDiffs,
       totalAvailable: maxAvail,
       questionCount: Math.min(
+        50,
         curSettings.questionCount || 10,
         Math.max(1, maxAvail)
       ),
@@ -1799,6 +1767,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     );
     handleUpdateQuizSettings({
       questionCount: Math.min(
+        50,
         curSettings.questionCount || 10,
         Math.max(1, maxAvail)
       ),
@@ -2053,6 +2022,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const playingIdsPatch: string[] | null = isNewYear
       ? participants.map((p) => p.id)
       : null;
+    const playingMapPatch: Record<string, boolean> | null = playingIdsPatch
+      ? Object.fromEntries(playingIdsPatch.map((id) => [id, true]))
+      : null;
 
     if (wardrobeOpen) {
       setWardrobeOpen(false);
@@ -2116,6 +2088,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
         'meta/playingPlayerIds': playingIdsPatch,
+      'meta/playingPlayerMap': playingMapPatch,
         'meta/wardrobeLock': null,
         'meta/kickEvent': null,
         actions: null,
@@ -2173,6 +2146,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         const updates: Record<string, unknown> = {
           'meta/status': 'playing',
           'meta/playingPlayerIds': playingIdsPatch,
+      'meta/playingPlayerMap': playingMapPatch,
           'meta/wardrobeLock': null,
           'meta/kickEvent': null,
           actions: null,
@@ -2271,6 +2245,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
         'meta/playingPlayerIds': playingIdsPatch,
+      'meta/playingPlayerMap': playingMapPatch,
         'meta/wardrobeLock': null,
         'meta/kickEvent': null,
         'meta/settings/trackIds': shuffledIds,
@@ -2344,7 +2319,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const useSecret = Boolean(
       !includePcsh && hasSecretBankAccess && secretBankEnabled && secretBankQuestions
     );
-    const requestedCount = Math.max(1, quizSettings.questionCount || 10);
+    const requestedCount = Math.min(50, Math.max(1, quizSettings.questionCount || 10));
     await ensureQuestionBanksLoaded(selectedBankIds);
     const orderedIds = buildMultiBankQuestionIds(
       selectedBankIds,
@@ -2401,6 +2376,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const updates: Record<string, unknown> = {
       'meta/status': 'playing',
       'meta/playingPlayerIds': playingIdsPatch,
+      'meta/playingPlayerMap': playingMapPatch,
       'meta/wardrobeLock': null,
       'meta/kickEvent': null,
       'meta/settings/bankId': safeBankId,
@@ -2608,31 +2584,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       }
       nyFortuneCdUntilRef.current = now + FORTUNE_COOLDOWN_MS;
       const fortune = pickRandomFortune();
-      if (fortune.buffKind === 'death') {
-        sfx.amongUsDeath();
-        handleUpdatePlazaPlayer({
-          soupBuff: {
-            effects: [],
-            until: now + 5_000,
-            dead: true,
-            t: now,
-          },
-          pos: {
-            x: 80,
-            y: 76,
-            c: null,
-            pr: 'jukebox',
-            em: fortune.emote,
-            ef: fortune.id,
-            r: me?.pos?.r ?? 'plaza',
-            carry: me?.pos?.carry ?? null,
-            hp: me?.pos?.hp ?? null,
-            t: now,
-          },
-        });
-        showWardrobeNotice('💀 抽到大凶！當場陣亡，5 秒後復活！');
-        return;
-      }
       sfx.click();
       if (fortune.buffKind === 'good') {
         handleUpdatePlazaPlayer({
@@ -2655,7 +2606,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             t: now,
           },
         });
-        showWardrobeNotice(`✨ 抽到大吉！${fortune.buffLabel}（60 秒，小福神即將降臨！）`);
+        showWardrobeNotice('✨ 抽到大吉！福神護體 60 秒，釣到稀有魚類機率增加！');
       } else if (fortune.buffKind === 'bad') {
         handleUpdatePlazaPlayer({
           nyBuff: {
@@ -2677,7 +2628,25 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             t: now,
           },
         });
-        showWardrobeNotice('😈 抽到小凶！小惡魔附身，水逆 Debuff 60 秒！');
+        showWardrobeNotice('😈 抽到大凶！小惡魔附身 60 秒，釣魚不佳但採收會有意外收穫！');
+      } else if (fortune.id === 'fortune_bad') {
+        const caution = pickRandomCaution();
+        handleUpdatePlazaPlayer({
+          nyBuff: null,
+          pos: {
+            x: 80,
+            y: 76,
+            c: null,
+            pr: 'jukebox',
+            em: `🎐 小凶！${caution}`,
+            ef: fortune.id,
+            r: me?.pos?.r ?? 'plaza',
+            carry: me?.pos?.carry ?? null,
+            hp: me?.pos?.hp ?? null,
+            t: now,
+          },
+        });
+        showWardrobeNotice(`🎐 抽到小凶！${caution}`);
       } else {
         const blessing = pickRandomBlessing();
         handleUpdatePlazaPlayer({
@@ -2855,7 +2824,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     };
   });
 
-  const canAddBot = isHost && adapter.mode === 'local';
+  const canAddBot =
+    isHost && (adapter.mode === 'local' || Boolean(room.meta.testRoom));
   useEffect(() => {
     if (!externalStage || !onStageStateChange) return;
     onStageStateChange(
@@ -3877,7 +3847,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
                     <div>
                       <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                        <span>總題數</span>
+                        <span>總題數（上限 {modalMaxQuestionCount} 題）</span>
                         <span className="rounded-lg bg-rose-100 px-2 py-0.5 font-black text-rose-700 tabular-nums">
                           {Math.min(
                             modalQuizSettings.questionCount,

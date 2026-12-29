@@ -8,7 +8,7 @@ export interface AnimeOutfitDef {
   accentHex: string;
 }
 
-export const OUTFIT_DUPLICATE_REFUND_PTS = 5;
+export const OUTFIT_DUPLICATE_REFUND_PTS = 20;
 
 export const ANIME_OUTFITS: AnimeOutfitDef[] = [
   {

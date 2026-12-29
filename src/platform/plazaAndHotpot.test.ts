@@ -121,4 +121,17 @@ describe('plazaRewards & hotpotData', () => {
     expect(pickIngredientBySource('garden', null, []).tier).toBe('mine');
     expect(pickIngredientBySource('garden', null, ['gold_cabbage', 'matsutake']).tier).toBe('mine');
   });
+
+  it('uses equal 25% probabilities for 大吉/小吉/小凶/大凶 with lucky god and imp buffs', async () => {
+    const { NEWYEAR_FORTUNES } = await import('../components/newYearDecorData');
+    expect(NEWYEAR_FORTUNES).toHaveLength(4);
+    expect(NEWYEAR_FORTUNES.map((f) => [f.name, f.weight, f.buffKind])).toEqual([
+      ['大吉', 0.25, 'good'],
+      ['小吉', 0.25, null],
+      ['小凶', 0.25, null],
+      ['大凶', 0.25, 'bad'],
+    ]);
+    const total = NEWYEAR_FORTUNES.reduce((sum, f) => sum + f.weight, 0);
+    expect(total).toBeCloseTo(1, 5);
+  });
 });

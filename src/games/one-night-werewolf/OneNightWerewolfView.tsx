@@ -99,13 +99,13 @@ export const OneNightWerewolfView: React.FC<OneNightWerewolfViewProps> = ({
     return () => window.clearInterval(id);
   }, [adapter]);
 
-  // Subscribe to MY private role & night intel (never when readOnly spectator!)
+  // Subscribe to the active perspective player's private role & night intel (read-only when spectating)
   useEffect(() => {
-    if (readOnly || !adapter.subscribePrivateState) return;
+    if (!adapter.subscribePrivateState) return;
     return adapter.subscribePrivateState(roomCode, currentUserId, (val) => {
       if (val) setPrivateState(val as unknown as WerewolfPrivateState);
     });
-  }, [readOnly, adapter, roomCode, currentUserId]);
+  }, [adapter, roomCode, currentUserId]);
 
   // Reset per-phase UI flags on restart
   useEffect(() => {
@@ -412,9 +412,9 @@ type WerewolfActionInput =
     );
   }
 
-  const myRoleId = !readOnly ? privateState?.initialRole : undefined;
+  const myRoleId = privateState?.initialRole;
   const myRoleMeta = myRoleId ? WEREWOLF_ROLES[myRoleId] : null;
-  const myPublic = !readOnly ? gameState.players[currentUserId] : undefined;
+  const myPublic = gameState.players[currentUserId];
   const nightReadyCount = gameState.playerOrder.filter((id) => gameState.players[id]?.nightReady).length;
   const votedCount = gameState.playerOrder.filter((id) => gameState.players[id]?.voted).length;
   const totalPlayers = gameState.playerOrder.length;
@@ -599,8 +599,8 @@ type WerewolfActionInput =
         })}
       </div>
 
-      {/* Private Secret Role Card (Hidden from spectators!) */}
-      {!readOnly && myRoleMeta && phase !== 'finished' && (
+      {/* Private Secret Role Card (shown for watched player perspective in spectator mode) */}
+      {myRoleMeta && phase !== 'finished' && (
         <div
           className={`rounded-2xl border p-3 ${myRoleMeta.accentBg} ${myRoleMeta.accentBorder}`}
         >
@@ -608,7 +608,9 @@ type WerewolfActionInput =
             <div className="flex items-center gap-2">
               <span className="text-2xl">{revealSecret ? myRoleMeta.emoji : '🂠'}</span>
               <div>
-                <div className="text-[10px] font-bold text-white/70">你的初始秘密身分</div>
+                <div className="text-[10px] font-bold text-white/70">
+                  {readOnly ? `「${myPublic?.name || '玩家'}」的初始秘密身分` : '你的初始秘密身分'}
+                </div>
                 <div className={`text-base font-black ${myRoleMeta.accentText}`}>
                   {revealSecret ? `${myRoleMeta.name}（${myRoleMeta.teamLabel}）` : '已隱藏'}
                 </div>

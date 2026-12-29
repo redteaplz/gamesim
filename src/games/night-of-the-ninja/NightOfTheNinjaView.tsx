@@ -30,6 +30,8 @@ import { HouseCardView, NinjaCardView } from './NinjaCard';
 import {
   applyNinjaAction,
   chooseBotAction,
+  normalizeNinjaHostSecret,
+  normalizeNinjaState,
   tickNinjaSimulation,
 } from './ninjaLogic';
 import type {
@@ -45,6 +47,7 @@ interface NightOfTheNinjaViewProps {
   currentUserId: string;
   adapter: RoomAdapter;
   onBackToLobby: () => void;
+  readOnly?: boolean;
 }
 
 function speechToneClass(tone: NinjaSpeechBubble['tone']): string {
@@ -65,8 +68,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
   currentUserId,
   adapter,
   onBackToLobby,
+  readOnly = false,
 }) => {
-  const isHost = room.meta.hostId === currentUserId;
+  const isHost = !readOnly && room.meta.hostId === currentUserId;
   const roomCode = room.meta.code;
   const gameState = room.state as unknown as NinjaGameState | undefined;
   const gamePhase = gameState?.phase;
@@ -209,8 +213,12 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
       if (!rawState || !rawSecret || rawState.phase === 'finished') return;
 
       const now = adapter.getServerNow();
-      const stateCopy = JSON.parse(JSON.stringify(rawState)) as NinjaGameState;
-      const secretCopy = JSON.parse(JSON.stringify(rawSecret)) as NinjaHostSecret;
+      const stateCopy = normalizeNinjaState(
+        JSON.parse(JSON.stringify(rawState)) as NinjaGameState
+      );
+      const secretCopy = normalizeNinjaHostSecret(
+        JSON.parse(JSON.stringify(rawSecret)) as NinjaHostSecret
+      );
       const privCopy = JSON.parse(
         JSON.stringify(hostPrivatesRef.current)
       ) as Record<string, NinjaPrivateState>;
@@ -345,7 +353,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
 
   const sendAction = useCallback(
     (payload: Omit<NinjaActionPayload, 'uid'>) => {
-      if (!adapter.submitPrivateAction) return;
+      if (readOnly || !adapter.submitPrivateAction) return;
       void adapter
         .submitPrivateAction(roomCode, generateId('na'), {
           uid: currentUserId,
@@ -353,7 +361,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
         })
         .catch(() => {});
     },
-    [adapter, roomCode, currentUserId]
+    [readOnly, adapter, roomCode, currentUserId]
   );
 
   const orderedOpponents = useMemo(() => {
@@ -389,7 +397,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
 
   const activeQueueItem =
     gameState.phase === 'phase_resolve'
-      ? gameState.playQueue[gameState.activeQueueIdx] || null
+      ? (gameState.playQueue || [])[gameState.activeQueueIdx] || null
       : null;
   const isMyResolveTurn = Boolean(
     activeQueueItem && activeQueueItem.playerId === currentUserId
@@ -411,7 +419,8 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
 
   // ---------- Finished Podium ----------
   if (gameState.phase === 'finished') {
-    const ranked = gameState.playerOrder
+    const safeWinnerIds = Array.isArray(gameState.winnerIds) ? gameState.winnerIds : [];
+    const ranked = (gameState.playerOrder || [])
       .map((id) => gameState.players[id])
       .filter(Boolean)
       .sort((a, b) => (b.finalScore ?? 0) - (a.finalScore ?? 0));
@@ -426,7 +435,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
             🏆 忍者之夜落幕！
           </h2>
           <p className="mt-1 text-xs font-bold text-stone-500 sm:text-sm">
-            {gameState.winnerIds
+            {safeWinnerIds
               .map((id) => gameState.players[id]?.name)
               .filter(Boolean)
               .join('、')}{' '}
@@ -436,7 +445,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
 
         <div className="grid gap-2.5 sm:grid-cols-2">
           {ranked.map((p) => {
-            const isWin = gameState.winnerIds.includes(p.id);
+            const isWin = safeWinnerIds.includes(p.id);
             return (
               <div
                 key={p.id}
@@ -696,9 +705,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                 </button>
 
                 {/* Played cards badges */}
-                {opp.playedCards.length > 0 && (
+                {(opp.playedCards || []).length > 0 && (
                   <div className="mt-1 flex gap-1">
-                    {opp.playedCards.map((c) => (
+                    {(opp.playedCards || []).map((c) => (
                       <span
                         key={c.id}
                         className="rounded-md bg-black/55 px-1.5 py-0.5 text-[9px] font-black text-amber-200"

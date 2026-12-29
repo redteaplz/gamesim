@@ -8,16 +8,29 @@ export const FORTUNE_COOLDOWN_MS = 60_000;
 export const GACHAPON_COST_PTS = 10;
 
 export const LUCKY_BLESSINGS = [
-  '歐氣爆棚！',
-  '桃花滿滿！',
-  '財源廣進！',
-  '心想事成！',
-  '貴人相助！',
-  '平安喜樂！',
+  '平安順心，凡事吉兆！',
+  '微笑迎好運，小確幸常伴～',
+  '今天適合與朋友開懷大笑！',
+  '心想事成，好運慢慢靠近中！',
+  '貴人就在身邊，放心出發吧！',
+  '吃飽睡好，煩惱通通退散！',
+];
+
+export const MINOR_CAUTION_TIPS = [
+  '出門記得檢查鑰匙與錢包喔！',
+  '講話前先深呼吸，避免踩到小雷～',
+  '今天手滑機率略高，飲料要拿穩！',
+  '別太熬夜，早點休息運氣更好！',
+  '下決定前多想三秒，穩紮穩打最安心！',
+  '注意保暖別著涼，喝杯熱茶轉轉運！',
 ];
 
 export function pickRandomBlessing(): string {
   return LUCKY_BLESSINGS[Math.floor(Math.random() * LUCKY_BLESSINGS.length)];
+}
+
+export function pickRandomCaution(): string {
+  return MINOR_CAUTION_TIPS[Math.floor(Math.random() * MINOR_CAUTION_TIPS.length)];
 }
 
 export interface FortuneOutcomeDef {
@@ -36,20 +49,20 @@ export const NEWYEAR_FORTUNES: FortuneOutcomeDef[] = [
   {
     id: 'fortune_daji',
     name: '大吉',
-    weight: 0.2,
-    emote: '🧧 大吉！小福神降臨，幸運 Buff 60 秒✨',
-    bubbleHint: '幸運 Buff 60 秒：小福神護體，好運滿滿！',
+    weight: 0.25,
+    emote: '🧧 大吉！福神降臨 60 秒，釣到稀有魚類機率增加✨',
+    bubbleHint: '福神護體 60 秒：釣到稀有魚類機率增加！',
     badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
     buffKind: 'good',
-    buffLabel: '大吉・幸運',
+    buffLabel: '大吉・福神',
     buffDurationMs: 60_000,
   },
   {
     id: 'fortune_lucky',
     name: '小吉',
-    weight: 0.3,
-    emote: '🧧 小吉！歐氣爆棚！',
-    bubbleHint: '今日祝福籤，心情愉悅好運來～',
+    weight: 0.25,
+    emote: '🧧 小吉！平安順心，凡事吉兆！',
+    bubbleHint: '今日小確幸祝福籤，願你心情愉悅～',
     badgeClass: 'bg-violet-100 text-violet-800 border-violet-200',
     buffKind: null,
     buffLabel: '',
@@ -58,24 +71,24 @@ export const NEWYEAR_FORTUNES: FortuneOutcomeDef[] = [
   {
     id: 'fortune_bad',
     name: '小凶',
-    weight: 0.2,
-    emote: '😈 小凶！小惡魔附身，水逆 Debuff 60 秒！',
-    bubbleHint: '水逆 Debuff 60 秒：小惡魔附身中！',
-    badgeClass: 'bg-stone-200 text-stone-800 border-stone-400',
-    buffKind: 'bad',
-    buffLabel: '小凶・水逆',
-    buffDurationMs: 60_000,
+    weight: 0.25,
+    emote: '🎐 小凶！出門記得檢查隨身物品～',
+    bubbleHint: '小小提醒籤，放慢腳步就平安順遂！',
+    badgeClass: 'bg-sky-100 text-sky-900 border-sky-300',
+    buffKind: null,
+    buffLabel: '',
+    buffDurationMs: 0,
   },
   {
     id: 'fortune_great_bad',
     name: '大凶',
-    weight: 0.3,
-    emote: '💀 大凶！天雷劈頂當場陣亡…5 秒後復活！',
-    bubbleHint: '抽到大凶直接死亡，5 秒後復活！',
+    weight: 0.25,
+    emote: '😈 大凶！小惡魔附身 60 秒：釣魚不佳，但採收有驚喜！',
+    bubbleHint: '小惡魔附身 60 秒：釣魚釣不到好東西，但採收會有意想不到的收穫！',
     badgeClass: 'bg-rose-200 text-rose-900 border-rose-400',
-    buffKind: 'death',
-    buffLabel: '',
-    buffDurationMs: 5_000,
+    buffKind: 'bad',
+    buffLabel: '大凶・小惡魔',
+    buffDurationMs: 60_000,
   },
 ];
 

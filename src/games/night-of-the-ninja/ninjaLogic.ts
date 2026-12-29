@@ -60,6 +60,36 @@ function setToast(
   priv.toast = { id: makeId('nt', now), text, at: now };
 }
 
+/**
+ * Restores empty arrays/objects stripped by Firebase Realtime Database (`undefined`)
+ * so host logic and render code never crash on `.map()`, `.length`, or spread.
+ */
+export function normalizeNinjaState(state: NinjaGameState): NinjaGameState {
+  state.playerOrder = Array.isArray(state.playerOrder)
+    ? state.playerOrder
+    : Object.keys(state.players || {});
+  state.playQueue = Array.isArray(state.playQueue) ? state.playQueue : [];
+  state.winnerIds = Array.isArray(state.winnerIds) ? state.winnerIds : [];
+  state.logs = Array.isArray(state.logs) ? state.logs : [];
+  state.players = state.players || {};
+  for (const p of Object.values(state.players)) {
+    if (!p) continue;
+    p.playedCards = Array.isArray(p.playedCards) ? p.playedCards : [];
+  }
+  return state;
+}
+
+export function normalizeNinjaHostSecret(secret: NinjaHostSecret): NinjaHostSecret {
+  secret.houses = secret.houses || {};
+  secret.hands = secret.hands || {};
+  secret.draftPacks = secret.draftPacks || {};
+  secret.draftKept = secret.draftKept || {};
+  secret.draftPicks = secret.draftPicks || {};
+  secret.callChoices = secret.callChoices || {};
+  secret.discards = Array.isArray(secret.discards) ? secret.discards : [];
+  return secret;
+}
+
 function sumTokens(tokens: number[] | undefined): number {
   if (!tokens) return 0;
   return tokens.reduce((acc, v) => acc + v, 0);
@@ -622,6 +652,8 @@ export function applyNinjaAction(
   now: number
 ): boolean {
   if (state.phase === 'finished') return false;
+  normalizeNinjaState(state);
+  normalizeNinjaHostSecret(hostSecret);
   const actor = state.players[action.uid];
   if (!actor) return false;
 
@@ -1087,6 +1119,8 @@ export function tickNinjaSimulation(
   now: number
 ): boolean {
   if (state.phase === 'finished') return false;
+  normalizeNinjaState(state);
+  normalizeNinjaHostSecret(hostSecret);
 
   if (state.phase === 'round_reveal') {
     if (state.autoNextRound && state.phaseEndsAt > 0 && now >= state.phaseEndsAt) {

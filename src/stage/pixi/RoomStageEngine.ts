@@ -95,6 +95,8 @@ export class RoomStageEngine {
   private readonly cat = new LobbyCatEntity();
   private readonly dog = new LobbyDogEntity();
   private readonly petBrawlG = new Graphics();
+  private readonly frisbeeG = new Graphics();
+  private readonly poppedBalloonKeys = new Set<string>();
   private petsFighting = false;
   private lastMeetupFxAt = 0;
   private readonly kickFx = new KickFxLayer();
@@ -210,6 +212,8 @@ export class RoomStageEngine {
     this.playersLayer.addChild(this.dog.container);
     this.petBrawlG.eventMode = 'none';
     this.playersLayer.addChild(this.petBrawlG);
+    this.frisbeeG.eventMode = 'none';
+    this.playersLayer.addChild(this.frisbeeG);
     app.stage.addChild(this.kickFx.container);
     app.stage.addChild(this.particles.container);
     this.lanternLayer.label = 'sky-lanterns';
@@ -764,7 +768,7 @@ export class RoomStageEngine {
 
   public triggerDogPlay(kind: 'frisbee' | 'ball', reaction?: string): void {
     if (!this.ready || this.destroyed || this.petsFighting) return;
-    const res = this.dog.interactPlay(kind, reaction);
+    const res = this.dog.interactPlay(kind, reaction, Boolean(this.snapshot?.openPlaza));
     sfx.powerup();
     const cx = (res.xPct / 100) * this.width;
     const cy = (res.yPct / 100) * this.height - 26;
@@ -1259,15 +1263,18 @@ export class RoomStageEngine {
             }
           : null;
 
-      // Follow nearest online non-dead player carrying cat_food / dog_food, chase active bubble_machine,
+      // Follow nearest online non-dead player carrying cat_food / sea_bream (cat) or dog_food / fresh_beef (dog),
+      // chase active bubble_machine, chase & pop active balloons (cat),
       // or bristle on alert when a cat-transformed player approaches the plaza cat!
       let catFollowTarget: { xPct: number; yPct: number } | null = null;
       let catAlertTarget: { xPct: number; yPct: number } | null = null;
+      let catBalloonTarget: { key: string; xPct: number; yPct: number } | null = null;
       let dogFollowTarget: { xPct: number; yPct: number } | null = null;
       let bubbleSource: { xPct: number; yPct: number } | null = null;
       if (!meetup.isFighting) {
         let bestCatDist = Infinity;
         let bestAlertDist = 19;
+        let bestBalloonDist = Infinity;
         let bestDogDist = Infinity;
         for (const p of snap.players) {
           if (p.isOffline || p.isDead) continue;
@@ -1282,13 +1289,28 @@ export class RoomStageEngine {
               catAlertTarget = { xPct: px, yPct: py };
             }
           }
-          if (p.carryItemId === 'cat_food') {
+          if (
+            p.heldToy === 'balloon' &&
+            typeof p.heldToyAt === 'number' &&
+            nowMs >= p.heldToyAt &&
+            nowMs - p.heldToyAt < 10_000
+          ) {
+            const bKey = `${p.id}:${p.heldToyAt}`;
+            if (!this.poppedBalloonKeys.has(bKey)) {
+              const dBal = Math.hypot(px - this.cat.xPct, py - this.cat.yPct);
+              if (dBal < bestBalloonDist) {
+                bestBalloonDist = dBal;
+                catBalloonTarget = { key: bKey, xPct: px, yPct: py };
+              }
+            }
+          }
+          if (p.carryItemId === 'cat_food' || p.carryItemId === 'sea_bream') {
             const d = Math.hypot(px - this.cat.xPct, py - this.cat.yPct);
             if (d < bestCatDist) {
               bestCatDist = d;
               catFollowTarget = { xPct: px, yPct: py };
             }
-          } else if (p.carryItemId === 'dog_food') {
+          } else if (p.carryItemId === 'dog_food' || p.carryItemId === 'fresh_beef') {
             const d = Math.hypot(px - this.dog.xPct, py - this.dog.yPct);
             if (d < bestDogDist) {
               bestDogDist = d;
@@ -1308,6 +1330,32 @@ export class RoomStageEngine {
             yPct: Math.max(22, Math.min(88, (nearestBubble.y / h) * 100)),
           };
         }
+        // If cat caught up to the balloon holder, leap up and pop it!
+        if (catBalloonTarget && bestBalloonDist < 5.6) {
+          this.poppedBalloonKeys.add(catBalloonTarget.key);
+          this.cat.triggerBalloonPop(catBalloonTarget.xPct);
+          sfx.catMeow();
+          const popX = (catBalloonTarget.xPct / 100) * w;
+          const popY = (catBalloonTarget.yPct / 100) * h - 42;
+          for (let i = 0; i < 18; i++) {
+            const ang = (Math.PI * 2 * i) / 18 + (Math.random() - 0.5) * 0.25;
+            const spd = 48 + Math.random() * 88;
+            this.particles.emit({
+              kind: i % 3 === 0 ? 'sparkle' : 'confetti',
+              x: popX,
+              y: popY,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd - 18,
+              gravity: 130,
+              size: 4.0 + Math.random() * 2.4,
+              endSize: 0.4,
+              maxLife: 0.65 + Math.random() * 0.3,
+              color: i % 4 === 0 ? 0xf43f5e : i % 4 === 1 ? 0xfb7185 : i % 4 === 2 ? 0xfef08a : 0xffffff,
+              alpha: 0.98,
+            });
+          }
+          catBalloonTarget = null;
+        }
       }
 
       this.cat.update(
@@ -1321,7 +1369,8 @@ export class RoomStageEngine {
         snap.catFatLevel ?? 0,
         catOverride,
         catFollowTarget,
-        catAlertTarget
+        catAlertTarget,
+        catBalloonTarget
       );
       this.cat.container.zIndex = Math.round(this.cat.yPct * 10);
       this.dog.update(
@@ -1337,6 +1386,29 @@ export class RoomStageEngine {
         bubbleSource
       );
       this.dog.container.zIndex = Math.round(this.dog.yPct * 10);
+
+      // Render flying/landed frisbee across the room while the dog chases it
+      const frisbeeState = this.dog.getFrisbeeRenderState();
+      this.frisbeeG.clear();
+      if (frisbeeState) {
+        const fx = (frisbeeState.xPct / 100) * w;
+        const fy = (frisbeeState.yPct / 100) * h;
+        const fs = Math.min(1.12, Math.max(0.84, w / 860));
+        const shadowScale = Math.max(0.55, 1 - frisbeeState.heightPx / (110 * fs));
+        this.frisbeeG
+          .ellipse(fx, fy + 2 * fs, 10.5 * fs * shadowScale, 3.2 * fs * shadowScale)
+          .fill({ color: 0x0f172a, alpha: 0.28 * shadowScale });
+        const discY = fy - frisbeeState.heightPx - (frisbeeState.onGround ? 1.2 * fs : 0);
+        const tiltW = frisbeeState.onGround ? 10.5 : 10.5 + Math.sin(frisbeeState.spin) * 1.4;
+        this.frisbeeG
+          .ellipse(fx, discY, tiltW * fs, 3.5 * fs)
+          .fill(0xf43f5e)
+          .stroke({ color: 0x9f1239, width: 1.4 * fs });
+        this.frisbeeG
+          .ellipse(fx, discY - 0.8 * fs, 5.8 * fs, 1.45 * fs)
+          .fill(0xfef08a);
+        this.frisbeeG.zIndex = Math.round(frisbeeState.yPct * 10) + 4;
+      }
 
       if (meetup.brawlIntensity > 0.02) {
         const bx = (meetup.meetX / 100) * w;
@@ -1976,14 +2048,24 @@ export class RoomStageEngine {
             ? Math.max(0, Math.min(1, (nowMs - p.cheersStartAt) / Math.max(1, p.cheersUntil - p.cheersStartAt)))
             : -1,
         isMe: p.isMe,
-        heldToy: p.heldToy ?? null,
+        heldToy:
+          p.heldToy === 'balloon' &&
+          typeof p.heldToyAt === 'number' &&
+          this.poppedBalloonKeys.has(`${p.id}:${p.heldToyAt}`)
+            ? null
+            : (p.heldToy ?? null),
         heldToyProgress:
-          p.heldToy && typeof p.heldToyAt === 'number' && nowMs >= p.heldToyAt && nowMs - p.heldToyAt < 10_000
+          p.heldToy &&
+          typeof p.heldToyAt === 'number' &&
+          !(p.heldToy === 'balloon' && this.poppedBalloonKeys.has(`${p.id}:${p.heldToyAt}`)) &&
+          nowMs >= p.heldToyAt &&
+          nowMs - p.heldToyAt < 10_000
             ? (nowMs - p.heldToyAt) / 10_000
             : -1,
         heldToyFloatOff:
           p.heldToy === 'balloon' &&
           typeof p.heldToyAt === 'number' &&
+          !this.poppedBalloonKeys.has(`${p.id}:${p.heldToyAt}`) &&
           nowMs - p.heldToyAt >= 10_000 &&
           nowMs - p.heldToyAt < 12_400
             ? (nowMs - p.heldToyAt - 10_000) / 2_400

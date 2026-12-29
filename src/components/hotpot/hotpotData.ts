@@ -260,11 +260,11 @@ export function pickIngredientBySource(
     const hasLobster = collected.has('ise_lobster');
     const hasMagikarp = collected.has('magikarp');
     if (buffKind === 'bad') {
-      // 小凶 debuff: fishing catches nothing (handled in handleFishClick)
+      // 大凶 debuff: fishing catches nothing good (handled in handleFishClick)
       return pickFromNonDreamPool('fish');
     }
     if (buffKind === 'good') {
-      // Fixed probability bands: Magikarp 28%, Lobster 22%, Pufferfish FIXED 12%, Non-dream pool 38%
+      // 大吉 buff fixed bands: Magikarp 28%, Lobster 22%, Pufferfish FIXED 12%, Non-dream pool 38%
       // Already-collected dream rolls fall back to non-dream pool (NEVER mine!)
       if (r < 0.28) {
         return !hasMagikarp ? getIngredientById('magikarp')! : pickFromNonDreamPool('fish');
@@ -297,7 +297,7 @@ export function pickIngredientBySource(
   const hasMatsutake = collected.has('matsutake');
 
   if (buffKind === 'bad') {
-    // 小凶 debuff fixed bands: Matsutake 35%, Mine FIXED 30%, Non-dream pool 35%
+    // 大凶 debuff fixed bands: Matsutake 35%, Mine FIXED 30%, Non-dream pool 35%
     if (r < 0.35) {
       return !hasMatsutake ? getIngredientById('matsutake')! : pickFromNonDreamPool('garden');
     }

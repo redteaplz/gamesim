@@ -140,4 +140,28 @@ describe('timeBombLogic', () => {
     expect(state.winnerTeam).toBe('bomber');
     expect(state.winReason).toBe('timeout');
   });
+
+  it('handles Firebase RTDB stripped empty history array on first cut', () => {
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialTimeBombGame(
+      players,
+      createDefaultTimeBombSettings(),
+      1000
+    );
+    state.phase = 'playing';
+    state.history = undefined as unknown as typeof state.history;
+    const cutter = state.activeCutterId;
+    const target = state.playerOrder.find((id) => id !== cutter)!;
+    hostSecret.hiddenHands[target][0] = 'safe';
+
+    const ok = applyTimeBombAction(
+      state,
+      hostSecret,
+      privateStates,
+      { uid: cutter, type: 'cut', targetId: target, slotIndex: 0 },
+      2000
+    );
+    expect(ok).toBe(true);
+    expect(state.history).toHaveLength(1);
+  });
 });

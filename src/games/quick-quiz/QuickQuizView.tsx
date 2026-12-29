@@ -66,6 +66,7 @@ interface QuickQuizViewProps {
   secretBankEnabled?: boolean;
   hostQuestionOrder?: string[];
   onHostQuestionOrderChange?: (ids: string[]) => void;
+  readOnly?: boolean;
 }
 
 const OPTION_STYLES = [
@@ -109,8 +110,9 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   secretBankEnabled = false,
   hostQuestionOrder,
   onHostQuestionOrderChange,
+  readOnly = false,
 }) => {
-  const isHost = room.meta.hostId === currentUserId;
+  const isHost = !readOnly && room.meta.hostId === currentUserId;
   const isStrictHost = Boolean(room.meta.strictHost);
   const gameState = room.state as unknown as QuizGameState | null;
   const settings = room.meta.settings as unknown as QuizSettings;
@@ -426,6 +428,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
 
   const handleSelectOption = async (optionIndex: number) => {
     if (
+      readOnly ||
       !gameState ||
       gameState.phase !== 'question' ||
       hasLockedAnswer ||
@@ -588,7 +591,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     const bankId =
       selectedBankIds.length === 1 ? selectedBankIds[0] : MIXED_BANK_ID;
     const bankName = formatSelectedBankNames(selectedBankIds, extraBanks);
-    const requestedCount = settings.questionCount || 10;
+    const requestedCount = Math.min(50, Math.max(1, settings.questionCount || 10));
     await ensureQuestionBanksLoaded(selectedBankIds);
     const orderedIds = buildMultiBankQuestionIds(
       selectedBankIds,

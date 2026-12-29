@@ -3,9 +3,12 @@ import type { User } from 'firebase/auth';
 import {
   ArrowLeft,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Copy,
   Download,
+  FlaskConical,
   Loader2,
   Lock,
   LogOut,
@@ -18,12 +21,19 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  DEFAULT_PLAYLIST_ID,
+  loadPresetPlaylist,
+  PRESET_PLAYLISTS,
+} from '../games/music-quiz/itunesApi';
+import type { MusicQuizSettings } from '../games/music-quiz/types';
+import {
   buildMultiBankQuestionIds,
   DEFAULT_BANK_ID,
   ensureQuestionBanksLoaded,
   formatSelectedBankNames,
 } from '../games/quick-quiz/questionBanks';
 import type { QuizQuestion, QuizSettings } from '../games/quick-quiz/types';
+import { AdminTestRoomCard } from './AdminTestRoomCard';
 import { AdminThemePanel } from './AdminThemePanel';
 import { CrewmateBadge } from './CrewmateAvatar';
 import { RoomStageShell } from './RoomStageShell';
@@ -31,10 +41,12 @@ import { SecretBankPanel } from './SecretBankPanel';
 import {
   createAdminRoomAdapter,
   deleteAdminGameHistory,
-  fetchAdminGameHistory,
+  fetchAdminActiveRooms,
+  fetchAdminGameHistoryPage,
   fetchAdminMaintenance,
   fetchAdminTheme,
   fetchSecretBank,
+  HISTORY_PAGE_SIZE,
   isAdminFirebaseConfigured,
   saveAdminMaintenance,
   saveAdminTheme,
@@ -42,18 +54,28 @@ import {
   signInAdminWithGoogle,
   signOutAdmin,
   subscribeAdminAuth,
+  type HistoryPageCursor,
   type SecretBankData,
 } from '../platform/adminService';
 import {
   deleteLocalGameHistory,
   loadLocalGameHistory,
 } from '../platform/adapters/localAdapter';
+import {
+  createDefaultDrawGuessSettings,
+  createDefaultNinjaSettings,
+  createDefaultTakeFiveSettings,
+  createDefaultTimeBombSettings,
+  createDefaultWerewolfSettings,
+} from '../platform/defaultGameSettings';
 import { getGameMeta } from '../platform/gameRegistry';
 import {
   DEFAULT_MAINTENANCE_MESSAGE,
   subscribeMaintenanceMode,
   type MaintenanceConfig,
 } from '../platform/maintenance';
+import { getRoomAdapter } from '../platform/roomService';
+import { pickSeatForPlayer, randomFloorSpot } from '../platform/roomGeometry';
 import {
   DEFAULT_THEME_ID,
   NEWYEAR_ROOM_CODE,
@@ -62,12 +84,30 @@ import {
 } from '../platform/theme';
 import type {
   GameHistoryEntry,
+  PlayerState,
   RoomAdapter,
   RoomData,
   RoomStatus,
 } from '../platform/types';
-import { formatScore } from '../platform/utils';
+import {
+  formatScore,
+  generateId,
+  pickRandomUnusedColor,
+} from '../platform/utils';
 import { APP_VERSION } from '../platform/version';
+
+const TEST_BOT_NAMES = [
+  '阿哲',
+  '小美',
+  '大明',
+  '琳琳',
+  '阿凱',
+  '小宇',
+  '安安',
+  '小花',
+  '阿豪',
+  '晴晴',
+];
 
 function formatDateTime(ts?: number | null): string {
   if (!ts || !Number.isFinite(ts)) return '—';
@@ -146,7 +186,13 @@ export const AdminView: React.FC = () => {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const [fetchError, setFetchError] = useState('');
-  const [entries, setEntries] = useState<GameHistoryEntry[]>([]);
+  const [activeRooms, setActiveRooms] = useState<GameHistoryEntry[]>([]);
+  const [pagesCache, setPagesCache] = useState<Record<number, GameHistoryEntry[]>>({});
+  const [pageCursors, setPageCursors] = useState<Record<number, HistoryPageCursor | null>>({});
+  const [currentPage, setCurrentPage] = useState(1);
+  const [hasMorePages, setHasMorePages] = useState(false);
+  const [localTotalPages, setLocalTotalPages] = useState(1);
+  const [openingTestRoom, setOpeningTestRoom] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'history' | 'secret' | 'theme'>('history');
   const [appTheme, setAppTheme] = useState<AppThemeId>(DEFAULT_THEME_ID);
@@ -183,29 +229,107 @@ export const AdminView: React.FC = () => {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const entries = useMemo(() => pagesCache[currentPage] || [], [pagesCache, currentPage]);
+
+  const loadLocalPaginated = useCallback((targetPage: number) => {
+    const all = loadLocalGameHistory();
+    const actives = all
+      .filter((e) => e.status === 'playing' || e.status === 'waiting')
+      .sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'playing' ? -1 : 1;
+        return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+      });
+    const totalPages = Math.max(1, Math.ceil(all.length / HISTORY_PAGE_SIZE));
+    const safePage = Math.max(1, Math.min(targetPage, totalPages));
+    const cache: Record<number, GameHistoryEntry[]> = {};
+    for (let p = 1; p <= totalPages; p++) {
+      cache[p] = all.slice((p - 1) * HISTORY_PAGE_SIZE, p * HISTORY_PAGE_SIZE);
+    }
+    setActiveRooms(actives);
+    setPagesCache(cache);
+    setLocalTotalPages(totalPages);
+    setCurrentPage(safePage);
+    setHasMorePages(safePage < totalPages);
+    setAccessDenied(false);
+    setFetchError('');
+  }, []);
+
   const loadHistory = useCallback(async () => {
     if (!firebaseConfigured) {
-      setEntries(loadLocalGameHistory());
-      setAccessDenied(false);
-      setFetchError('');
+      loadLocalPaginated(1);
       return;
     }
     setHistoryLoading(true);
     setFetchError('');
     setAccessDenied(false);
-    const res = await fetchAdminGameHistory();
+    const [activeRes, pageRes] = await Promise.all([
+      fetchAdminActiveRooms(),
+      fetchAdminGameHistoryPage({ pageSize: HISTORY_PAGE_SIZE, cursor: null }),
+    ]);
     setHistoryLoading(false);
-    if (res.ok) {
-      setEntries(res.entries);
-    } else if (res.reason === 'denied') {
-      setEntries([]);
-      setAccessDenied(true);
-      setFetchError(res.message);
-    } else {
-      setEntries([]);
-      setFetchError(res.message);
+    if (!pageRes.ok) {
+      setActiveRooms([]);
+      setPagesCache({});
+      setPageCursors({});
+      setCurrentPage(1);
+      setHasMorePages(false);
+      if (pageRes.reason === 'denied') setAccessDenied(true);
+      setFetchError(pageRes.message);
+      return;
     }
-  }, [firebaseConfigured]);
+    if (!activeRes.ok) {
+      if (activeRes.reason === 'denied') {
+        setAccessDenied(true);
+        setFetchError(activeRes.message);
+      }
+      setActiveRooms([]);
+    } else {
+      setActiveRooms(activeRes.entries);
+    }
+    setPagesCache({ 1: pageRes.entries });
+    setPageCursors({ 2: pageRes.nextCursor });
+    setCurrentPage(1);
+    setHasMorePages(pageRes.hasMore);
+  }, [firebaseConfigured, loadLocalPaginated]);
+
+  const handleChangePage = useCallback(
+    async (targetPage: number) => {
+      if (targetPage < 1 || targetPage === currentPage) return;
+      if (!firebaseConfigured) {
+        if (targetPage <= localTotalPages) {
+          setCurrentPage(targetPage);
+          setHasMorePages(targetPage < localTotalPages);
+          setExpandedId(null);
+        }
+        return;
+      }
+      if (pagesCache[targetPage]) {
+        setCurrentPage(targetPage);
+        setExpandedId(null);
+        return;
+      }
+      const cursor = pageCursors[targetPage];
+      if (!cursor) return;
+      setHistoryLoading(true);
+      setFetchError('');
+      const res = await fetchAdminGameHistoryPage({
+        pageSize: HISTORY_PAGE_SIZE,
+        cursor,
+      });
+      setHistoryLoading(false);
+      if (!res.ok) {
+        if (res.reason === 'denied') setAccessDenied(true);
+        setFetchError(res.message);
+        return;
+      }
+      setPagesCache((prev) => ({ ...prev, [targetPage]: res.entries }));
+      setPageCursors((prev) => ({ ...prev, [targetPage + 1]: res.nextCursor }));
+      setHasMorePages(res.hasMore);
+      setCurrentPage(targetPage);
+      setExpandedId(null);
+    },
+    [currentPage, firebaseConfigured, localTotalPages, pagesCache, pageCursors]
+  );
 
   const loadSecretBankData = useCallback(async () => {
     if (!firebaseConfigured) return;
@@ -226,7 +350,7 @@ export const AdminView: React.FC = () => {
 
   useEffect(() => {
     if (!firebaseConfigured) {
-      setEntries(loadLocalGameHistory());
+      loadLocalPaginated(1);
       return;
     }
     return subscribeAdminAuth((nextUser) => {
@@ -235,7 +359,11 @@ export const AdminView: React.FC = () => {
       if (nextUser) {
         void loadHistory();
       } else {
-        setEntries([]);
+        setActiveRooms([]);
+        setPagesCache({});
+        setPageCursors({});
+        setCurrentPage(1);
+        setHasMorePages(false);
         setSecretLoaded(false);
         setHostedRoom(null);
         setHostedAdapter(null);
@@ -245,7 +373,7 @@ export const AdminView: React.FC = () => {
         setSecretError('');
       }
     });
-  }, [firebaseConfigured, loadHistory]);
+  }, [firebaseConfigured, loadHistory, loadLocalPaginated]);
 
   useEffect(() => {
     if (activeTab === 'secret' && firebaseConfigured && user && !accessDenied && !secretLoaded && !secretLoading) {
@@ -398,6 +526,145 @@ export const AdminView: React.FC = () => {
     }
   };
 
+  const handleOpenTestRoom = async (opts: {
+    gameId: string;
+    hostName: string;
+    maxPlayers: number;
+    botCount: number;
+  }) => {
+    const targetAdapter = firebaseConfigured ? createAdminRoomAdapter() : getRoomAdapter();
+    if (!targetAdapter) {
+      setSecretError('無法建立測試房間連線');
+      return;
+    }
+    if (firebaseConfigured && !user) {
+      setSecretError('尚未完成管理員 Google 驗證');
+      return;
+    }
+    setOpeningTestRoom(true);
+    setSecretError('');
+    try {
+      const profile = await targetAdapter.ensureUser({ name: opts.hostName });
+      let initialSettings: Record<string, unknown>;
+      if (opts.gameId === 'music-quiz') {
+        const preset =
+          PRESET_PLAYLISTS.find((p) => p.id === DEFAULT_PLAYLIST_ID) ||
+          PRESET_PLAYLISTS[0];
+        const tracks = await loadPresetPlaylist(preset.id).catch(() => []);
+        const musicSettings: MusicQuizSettings = {
+          mode: 'playlist',
+          playlistId: preset.id,
+          playlistName: preset.name,
+          roundCount: Math.min(10, Math.max(1, tracks.length || 10)),
+          totalAvailable: tracks.length,
+          timeLimitSec: 30,
+          trackIds: tracks.map((t) => t.id),
+          playlistVersion: Date.now(),
+          targetScore: 3000,
+          pickTimeLimitSec: 45,
+          autoRevealWhenAllSolved: true,
+          autoNextRound: true,
+        };
+        initialSettings = musicSettings as unknown as Record<string, unknown>;
+      } else if (opts.gameId === 'time-bomb') {
+        initialSettings = createDefaultTimeBombSettings() as unknown as Record<string, unknown>;
+      } else if (opts.gameId === 'night-of-the-ninja') {
+        initialSettings = createDefaultNinjaSettings() as unknown as Record<string, unknown>;
+      } else if (opts.gameId === 'draw-and-guess') {
+        initialSettings = createDefaultDrawGuessSettings() as unknown as Record<string, unknown>;
+      } else if (opts.gameId === 'one-night-werewolf') {
+        initialSettings = createDefaultWerewolfSettings() as unknown as Record<string, unknown>;
+      } else if (opts.gameId === 'take-five') {
+        initialSettings = createDefaultTakeFiveSettings() as unknown as Record<string, unknown>;
+      } else {
+        const publicBankIds = [DEFAULT_BANK_ID];
+        await ensureQuestionBanksLoaded(publicBankIds);
+        const publicQuestionIds = buildMultiBankQuestionIds(publicBankIds, null);
+        const totalAvailable = publicQuestionIds.length;
+        const quizSettings: QuizSettings = {
+          bankId: DEFAULT_BANK_ID,
+          bankIds: publicBankIds,
+          bankName: formatSelectedBankNames(publicBankIds),
+          questionCount: Math.min(10, Math.max(1, totalAvailable)),
+          totalAvailable,
+          timeLimitSec: 30,
+          questionIds: publicQuestionIds,
+          autoRevealWhenAllAnswered: true,
+          autoNextRound: true,
+        };
+        initialSettings = quizSettings as unknown as Record<string, unknown>;
+      }
+
+      const created = await targetAdapter.createRoom(
+        opts.gameId,
+        profile,
+        initialSettings,
+        opts.maxPlayers,
+        {
+          strictHost: true,
+          testRoom: true,
+        }
+      );
+
+      // Spawn requested test bots already seated & marked ready so testing starts immediately
+      if (opts.botCount > 0 && targetAdapter.addBotPlayer) {
+        const existingPlayers: PlayerState[] = Object.values(created.players || {});
+        const usedColors = existingPlayers.map((p) => p.color || '');
+        const usedNames = new Set(existingPlayers.map((p) => p.name));
+        for (let i = 0; i < opts.botCount; i++) {
+          const botId = generateId('bot');
+          const pickName =
+            TEST_BOT_NAMES.find((n) => !usedNames.has(n)) || `測試機器人 ${i + 1}`;
+          usedNames.add(pickName);
+          const color = pickRandomUnusedColor(usedColors);
+          usedColors.push(color);
+          const spawn = randomFloorSpot(appTheme === 'newyear');
+          const now = targetAdapter.getServerNow();
+          const botDraft: PlayerState = {
+            id: botId,
+            name: pickName,
+            color,
+            hat: null,
+            isBot: true,
+            score: 0,
+            online: true,
+            ready: true,
+            joinedAt: now,
+            pos: { x: spawn.x, y: spawn.y, c: null, pr: null, em: null, t: now },
+            correctCount: 0,
+            streak: 0,
+            maxStreak: 0,
+            totalResponseMs: 0,
+          };
+          const seat = pickSeatForPlayer(
+            botId,
+            [...existingPlayers, botDraft],
+            opts.maxPlayers
+          );
+          botDraft.pos = {
+            x: seat.x,
+            y: Math.round((seat.y - 1.5) * 10) / 10,
+            c: seat.id,
+            pr: null,
+            em: null,
+            t: now,
+          };
+          existingPlayers.push(botDraft);
+          await targetAdapter.addBotPlayer(created.meta.code, botDraft);
+        }
+      }
+
+      setSecretBankEnabled(false);
+      setHostedUserId(profile.id);
+      setHostedAdapter(targetAdapter);
+      setHostedRoom(created);
+    } catch (err) {
+      setSecretError(err instanceof Error ? err.message : '建立測試房間失敗');
+    } finally {
+      setOpeningTestRoom(false);
+    }
+  };
+
   const handleLeaveHostedRoom = async () => {
     if (hostedAdapter && hostedRoom && hostedUserId) {
       try {
@@ -411,6 +678,8 @@ export const AdminView: React.FC = () => {
     setHostedUserId('');
     if (firebaseConfigured && user && !accessDenied) {
       void loadHistory();
+    } else if (!firebaseConfigured) {
+      loadLocalPaginated(1);
     }
   };
 
@@ -457,7 +726,11 @@ export const AdminView: React.FC = () => {
         setHostedUserId('');
       }
       await signOutAdmin();
-      setEntries([]);
+      setActiveRooms([]);
+      setPagesCache({});
+      setPageCursors({});
+      setCurrentPage(1);
+      setHasMorePages(false);
       setAccessDenied(false);
       setFetchError('');
       setExpandedId(null);
@@ -478,7 +751,14 @@ export const AdminView: React.FC = () => {
       } else {
         deleteLocalGameHistory(entry.id);
       }
-      setEntries((prev) => prev.filter((e) => e.id !== entry.id));
+      setActiveRooms((prev) => prev.filter((e) => e.id !== entry.id));
+      setPagesCache((prev) => {
+        const next: Record<number, GameHistoryEntry[]> = {};
+        for (const [k, list] of Object.entries(prev)) {
+          next[Number(k)] = list.filter((e) => e.id !== entry.id);
+        }
+        return next;
+      });
       if (expandedId === entry.id) setExpandedId(null);
     } catch (err) {
       setFetchError(err instanceof Error ? err.message : '刪除失敗');
@@ -694,13 +974,28 @@ export const AdminView: React.FC = () => {
           </div>
         )}
 
-        {/* Active Admin-Hosted Secret Room */}
+        {/* Active Admin-Hosted Secret or Test Room */}
         {hostedRoom && hostedAdapter && hostedUserId ? (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-extrabold text-amber-900 shadow-sm">
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2 text-xs font-extrabold shadow-sm ${
+                hostedRoom.meta.testRoom
+                  ? 'border-indigo-300 bg-indigo-50 text-indigo-950'
+                  : 'border-amber-300 bg-amber-50 text-amber-900'
+              }`}
+            >
               <span className="inline-flex items-center gap-1.5">
-                <Lock className="h-3.5 w-3.5" />
-                秘密題庫房主持中（房號 {hostedRoom.meta.code}）・離開或斷線將立即關閉房間並讓全員離線
+                {hostedRoom.meta.testRoom ? (
+                  <>
+                    <FlaskConical className="h-3.5 w-3.5 text-indigo-600" />
+                    測試房間主持中（房號 {hostedRoom.meta.code}）・可點「投放模擬玩家」追加機器人，機器人會自動準備與遊玩
+                  </>
+                ) : (
+                  <>
+                    <Lock className="h-3.5 w-3.5" />
+                    秘密題庫房主持中（房號 {hostedRoom.meta.code}）・離開或斷線將立即關閉房間並讓全員離線
+                  </>
+                )}
               </span>
               <button
                 type="button"
@@ -741,7 +1036,7 @@ export const AdminView: React.FC = () => {
                       : 'text-stone-600 hover:bg-stone-100'
                   }`}
                 >
-                  遊戲歷史紀錄（{entries.length}）
+                  遊戲紀錄（進行中 {activeRooms.length}・第 {currentPage} 頁）
                 </button>
                 <button
                   type="button"
@@ -753,7 +1048,7 @@ export const AdminView: React.FC = () => {
                   }`}
                 >
                   <Lock className="h-3.5 w-3.5" />
-                  秘密題庫管理與開房
+                  秘密題庫管理與開房／測試房
                 </button>
                 <button
                   type="button"
@@ -786,47 +1081,136 @@ export const AdminView: React.FC = () => {
                   }
                 />
               ) : activeTab === 'secret' ? (
-                firebaseConfigured ? (
-                  <SecretBankPanel
-                    key={secretBank.updatedAt}
-                    bank={secretBank}
-                    loading={secretLoading}
-                    saving={secretSaving}
-                    openingRoom={openingRoom}
-                    defaultHostName={user?.displayName || '房主'}
-                    error={secretError}
-                    onSave={handleSaveSecretBank}
-                    onOpenRoom={handleOpenSecretRoom}
+                <div className="space-y-4">
+                  <AdminTestRoomCard
+                    opening={openingTestRoom}
+                    defaultHostName={user?.displayName || '測試房主'}
+                    onOpenTestRoom={handleOpenTestRoom}
                   />
-                ) : (
-                  <div className="rounded-3xl border border-dashed border-amber-300 bg-amber-50 p-8 text-center text-xs font-bold text-amber-900">
-                    秘密題庫需要連接 Firebase 並通過 Google 管理員帳號驗證後才能使用與儲存，本機測試模式不儲存秘密題目。
-                  </div>
-                )
+                  {firebaseConfigured ? (
+                    <SecretBankPanel
+                      key={secretBank.updatedAt}
+                      bank={secretBank}
+                      loading={secretLoading}
+                      saving={secretSaving}
+                      openingRoom={openingRoom}
+                      defaultHostName={user?.displayName || '房主'}
+                      error={secretError}
+                      onSave={handleSaveSecretBank}
+                      onOpenRoom={handleOpenSecretRoom}
+                    />
+                  ) : (
+                    <div className="rounded-3xl border border-dashed border-amber-300 bg-amber-50 p-8 text-center text-xs font-bold text-amber-900">
+                      秘密題庫需要連接 Firebase 並通過 Google 管理員帳號驗證後才能使用與儲存；上方「測試房間」可於本機模式直接使用。
+                    </div>
+                  )}
+                </div>
               ) : (
                 <>
-                  {/* Summary Cards */}
+                  {/* Pinned Active Rooms Section */}
+                  <div className="rounded-3xl border border-amber-300 bg-gradient-to-br from-amber-50/90 via-white to-orange-50/70 p-4 shadow-sm">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="relative flex h-2.5 w-2.5">
+                          {activeRooms.some((r) => r.status === 'playing') && (
+                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-500 opacity-75" />
+                          )}
+                          <span
+                            className={`relative inline-flex h-2.5 w-2.5 rounded-full ${
+                              activeRooms.some((r) => r.status === 'playing')
+                                ? 'bg-amber-500'
+                                : activeRooms.length > 0
+                                  ? 'bg-emerald-500'
+                                  : 'bg-stone-300'
+                            }`}
+                          />
+                        </span>
+                        <h2 className="text-sm font-black text-stone-900">
+                          目前進行中／等待中房間（置頂）
+                        </h2>
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-900 tabular-nums">
+                          {activeRooms.length} 間
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-semibold text-stone-500">
+                        依 status 索引即時查詢，節省 Firebase 流量
+                      </span>
+                    </div>
+
+                    {activeRooms.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-amber-200 bg-white/70 px-4 py-4 text-center text-xs font-bold text-stone-400">
+                        目前沒有進行中或等待中的房間
+                      </div>
+                    ) : (
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {activeRooms.map((roomEntry) => {
+                          const meta = getGameMeta(roomEntry.gameId);
+                          const badge = getStatusBadge(roomEntry.status);
+                          const pCount =
+                            Object.keys(roomEntry.players || {}).length ||
+                            roomEntry.playerCount ||
+                            0;
+                          return (
+                            <div
+                              key={`active-${roomEntry.id}`}
+                              className="flex items-center justify-between gap-2 rounded-2xl border border-amber-200/90 bg-white px-3.5 py-2.5 shadow-xs"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="rounded-lg bg-stone-900 px-2 py-0.5 font-mono text-[11px] font-black text-white">
+                                    {roomEntry.roomCode}
+                                  </span>
+                                  <span className="text-xs font-black text-stone-900">
+                                    {meta.icon} {meta.title}
+                                  </span>
+                                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${badge.className}`}>
+                                    {badge.label}
+                                  </span>
+                                </div>
+                                <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] font-semibold text-stone-500 tabular-nums">
+                                  <span>房主：{roomEntry.hostName}</span>
+                                  <span>👥 {pCount}/{roomEntry.maxPlayers}</span>
+                                  <span>{formatDateTime(roomEntry.updatedAt || roomEntry.createdAt)}</span>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={deletingId === roomEntry.id}
+                                onClick={() => void handleDelete(roomEntry)}
+                                className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-500 transition hover:bg-rose-50 disabled:opacity-40"
+                                title="清除此筆狀態紀錄"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Summary Cards (current page scope to avoid reading whole DB) */}
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-sm">
-                      <div className="text-[11px] font-bold text-stone-500">總開房紀錄</div>
-                      <div className="mt-1 text-2xl font-black text-stone-900 tabular-nums">
-                        {stats.total}
+                      <div className="text-[11px] font-bold text-stone-500">進行中／等待中</div>
+                      <div className="mt-1 text-2xl font-black text-amber-600 tabular-nums">
+                        {activeRooms.length}
                       </div>
                     </div>
                     <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-sm">
-                      <div className="text-[11px] font-bold text-stone-500">已結算場次</div>
-                      <div className="mt-1 text-2xl font-black text-emerald-700 tabular-nums">
-                        {stats.finished}
+                      <div className="text-[11px] font-bold text-stone-500">目前頁次（每頁 {HISTORY_PAGE_SIZE} 筆）</div>
+                      <div className="mt-1 text-2xl font-black text-stone-900 tabular-nums">
+                        第 {currentPage} 頁
                       </div>
                     </div>
               <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-sm">
-                <div className="text-[11px] font-bold text-stone-500">累積玩家人次</div>
+                <div className="text-[11px] font-bold text-stone-500">本頁玩家人次（{stats.total} 筆）</div>
                 <div className="mt-1 text-2xl font-black text-indigo-700 tabular-nums">
                   {stats.totalPlayers}
                 </div>
               </div>
               <div className="rounded-2xl border border-stone-200 bg-white p-3.5 shadow-sm">
-                <div className="text-[11px] font-bold text-stone-500">遊戲分布</div>
+                <div className="text-[11px] font-bold text-stone-500">本頁遊戲分布</div>
                 <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-extrabold">
                   <span className="rounded-lg bg-rose-50 px-2 py-0.5 text-rose-700">
                     ⚡ {stats.quickCount}
@@ -1137,6 +1521,79 @@ export const AdminView: React.FC = () => {
                 })}
               </div>
             )}
+
+            {/* Pagination Bar (pulls 20 rows per page from Firebase) */}
+            {(() => {
+              const loadedNums = Object.keys(pagesCache)
+                .map(Number)
+                .filter((n) => Number.isFinite(n) && n >= 1);
+              const maxLoaded = loadedNums.length > 0 ? Math.max(...loadedNums) : 1;
+              const nextCursorExists = Boolean(pageCursors[maxLoaded + 1]);
+              const maxPageBtn = firebaseConfigured
+                ? nextCursorExists
+                  ? maxLoaded + 1
+                  : maxLoaded
+                : localTotalPages;
+              const canGoNext = firebaseConfigured
+                ? Boolean(pagesCache[currentPage + 1] || pageCursors[currentPage + 1])
+                : currentPage < localTotalPages;
+              const pageNums: number[] = [];
+              for (let p = 1; p <= maxPageBtn; p++) pageNums.push(p);
+
+              if (pageNums.length <= 1 && !hasMorePages && entries.length === 0) return null;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200 bg-white px-4 py-2.5 shadow-sm">
+                  <div className="text-[11px] font-bold text-stone-500">
+                    每頁最多撈取 <span className="font-black text-stone-800">{HISTORY_PAGE_SIZE}</span> 筆・目前第{' '}
+                    <span className="font-black text-stone-900">{currentPage}</span> 頁
+                    {!firebaseConfigured && `／共 ${localTotalPages} 頁`}
+                    <span className="ml-2 text-stone-400">（搜尋／篩選作用於本頁資料）</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={historyLoading || currentPage <= 1}
+                      onClick={() => void handleChangePage(currentPage - 1)}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      上一頁
+                    </button>
+                    {pageNums.map((p) => {
+                      const isCurrent = p === currentPage;
+                      const isUncachedNext = firebaseConfigured && !pagesCache[p];
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          disabled={historyLoading || isCurrent}
+                          onClick={() => void handleChangePage(p)}
+                          className={`min-w-[32px] cursor-pointer rounded-xl px-2.5 py-1.5 text-xs font-black tabular-nums transition ${
+                            isCurrent
+                              ? 'bg-stone-900 text-white shadow-xs'
+                              : isUncachedNext
+                                ? 'border border-dashed border-stone-300 bg-stone-50 text-stone-600 hover:border-stone-400 hover:bg-stone-100'
+                                : 'border border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
+                          } disabled:cursor-default`}
+                          title={isUncachedNext ? `載入第 ${p} 頁（向資料庫撈取 20 筆）` : `第 ${p} 頁`}
+                        >
+                          {p}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      disabled={historyLoading || !canGoNext}
+                      onClick={() => void handleChangePage(currentPage + 1)}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-stone-700 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      下一頁
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
                 </>
               )}
             </>

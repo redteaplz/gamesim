@@ -40,6 +40,7 @@ interface TimeBombViewProps {
   currentUserId: string;
   adapter: RoomAdapter;
   onBackToLobby: () => void;
+  readOnly?: boolean;
 }
 
 function claimToneClass(tone: TimeBombClaimBubble['tone']): string {
@@ -60,8 +61,9 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
   currentUserId,
   adapter,
   onBackToLobby,
+  readOnly = false,
 }) => {
-  const isHost = room.meta.hostId === currentUserId;
+  const isHost = !readOnly && room.meta.hostId === currentUserId;
   const roomCode = room.meta.code;
   const gameState = room.state as unknown as TimeBombGameState | undefined;
   const gamePhase = gameState?.phase;
@@ -291,7 +293,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
 
   const sendAction = useCallback(
     (payload: Omit<TimeBombActionPayload, 'uid'>) => {
-      if (!adapter.submitPrivateAction) return;
+      if (readOnly || !adapter.submitPrivateAction) return;
       void adapter
         .submitPrivateAction(roomCode, generateId('tb'), {
           uid: currentUserId,
@@ -299,7 +301,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
         })
         .catch(() => {});
     },
-    [adapter, roomCode, currentUserId]
+    [readOnly, adapter, roomCode, currentUserId]
   );
 
   // Host: Bot AI for bluffing claims at start of each round
@@ -678,7 +680,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
 
                 {/* Opponent Wire Cards */}
                 <div className="mt-1.5 flex items-center justify-center gap-1">
-                  {opp.slots.map((slot, sIdx) => (
+                  {(opp.slots || []).map((slot, sIdx) => (
                     <TimeBombCardSlot
                       key={`${opp.id}-${gameState.round}-${sIdx}`}
                       index={sIdx}
@@ -730,9 +732,9 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
           </div>
 
           {/* Mini cut log */}
-          {gameState.history.length > 0 && (
+          {(gameState.history || []).length > 0 && (
             <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
-              {gameState.history.slice(-3).map((item) => (
+              {(gameState.history || []).slice(-3).map((item) => (
                 <span
                   key={item.id}
                   className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -890,7 +892,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
             )}
           </div>
           <div className="flex items-center justify-center gap-1.5">
-            {me?.slots.map((slot, sIdx) => (
+            {(me?.slots || []).map((slot, sIdx) => (
               <TimeBombCardSlot
                 key={`me-${gameState.round}-${sIdx}`}
                 index={sIdx}
