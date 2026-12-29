@@ -15,6 +15,7 @@ import { sfx } from '../platform/utils';
 import {
   GARDEN_PLOT_COUNT,
   getGardenBedRect,
+  getGardenCampfirePos,
   getGardenPlotRects,
   getGardenPondMetrics,
   getGardenTrashPos,
@@ -607,6 +608,24 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
   const collectedSet = useMemo(() => new Set(collectedDreamIds), [collectedDreamIds]);
   const dreamCount = collectedSet.size;
   const isGoldenPot = dreamCount >= DREAM_INGREDIENT_COUNT;
+  const prevDreamCountRef = useRef<number>(dreamCount);
+  const [dragonBurstKey, setDragonBurstKey] = useState(0);
+
+  // Trigger the dramatic Cooking Master Boy dragon & light burst ONCE when hitting 8/8!
+  useEffect(() => {
+    const prev = prevDreamCountRef.current;
+    prevDreamCountRef.current = dreamCount;
+    if (prev < DREAM_INGREDIENT_COUNT && dreamCount >= DREAM_INGREDIENT_COUNT) {
+      setDragonBurstKey((k) => k + 1);
+      const timer = window.setTimeout(() => {
+        setDragonBurstKey(0);
+      }, 5400);
+      return () => window.clearTimeout(timer);
+    }
+    if (dreamCount < DREAM_INGREDIENT_COUNT && dragonBurstKey !== 0) {
+      setDragonBurstKey(0);
+    }
+  }, [dreamCount, dragonBurstKey]);
 
   // Trigger drop-in splash animation whenever ANY new ingredient (common, dream, or mine) arrives
   useEffect(() => {
@@ -709,21 +728,24 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
             }`}
           />
 
-          {/* Cooking Master Boy (中華一番) Golden Light Burst & Soaring Golden Dragon when 8/8 complete! */}
-          {isGoldenPot && (
+          {/* Cooking Master Boy (中華一番) One-Shot Golden Light Burst & Soaring Golden Dragon when hitting 8/8! */}
+          {dragonBurstKey > 0 && (
             <>
               {/* Blinding rotating golden sunburst rays radiating from the pot */}
               <motion.div
+                key={`rays-${dragonBurstKey}`}
                 aria-hidden="true"
-                animate={{ rotate: 360, scale: [0.95, 1.08, 0.95] }}
-                transition={{
-                  rotate: { repeat: Infinity, duration: 14, ease: 'linear' },
-                  scale: { repeat: Infinity, duration: 2.2, ease: 'easeInOut' },
+                initial={{ opacity: 0, scale: 0.4, rotate: 0 }}
+                animate={{
+                  opacity: [0, 0.96, 0.88, 0],
+                  scale: [0.4, 1.15, 1.08, 1.22],
+                  rotate: 160,
                 }}
-                className="pointer-events-none absolute left-1/2 top-[34%] h-[260px] w-[260px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-90 sm:h-[340px] sm:w-[340px]"
+                transition={{ duration: 5.0, times: [0, 0.14, 0.72, 1], ease: 'easeOut' }}
+                className="pointer-events-none absolute left-1/2 top-[34%] h-[260px] w-[260px] -translate-x-1/2 -translate-y-1/2 rounded-full sm:h-[340px] sm:w-[340px]"
                 style={{
                   background:
-                    'repeating-conic-gradient(from 0deg, rgba(254,240,138,0.88) 0deg 8deg, rgba(250,204,21,0.06) 8deg 22.5deg)',
+                    'repeating-conic-gradient(from 0deg, rgba(254,240,138,0.92) 0deg 8deg, rgba(250,204,21,0.06) 8deg 22.5deg)',
                   maskImage: 'radial-gradient(circle, rgba(0,0,0,1) 12%, rgba(0,0,0,0.68) 46%, rgba(0,0,0,0) 72%)',
                   WebkitMaskImage:
                     'radial-gradient(circle, rgba(0,0,0,1) 12%, rgba(0,0,0,0.68) 46%, rgba(0,0,0,0) 72%)',
@@ -731,26 +753,29 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
               />
               {/* Intense white-gold core flash rising from soup */}
               <motion.div
+                key={`pillar-${dragonBurstKey}`}
                 aria-hidden="true"
-                animate={{ opacity: [0.55, 0.95, 0.55], scaleX: [0.9, 1.12, 0.9] }}
-                transition={{ repeat: Infinity, duration: 1.8, ease: 'easeInOut' }}
+                initial={{ opacity: 0, scaleX: 0.5 }}
+                animate={{ opacity: [0, 1, 0.75, 0], scaleX: [0.5, 1.2, 1.0, 0.7] }}
+                transition={{ duration: 4.6, times: [0, 0.15, 0.68, 1], ease: 'easeOut' }}
                 className="pointer-events-none absolute bottom-[52%] left-1/2 h-36 w-20 -translate-x-1/2 rounded-full bg-gradient-to-t from-yellow-300/95 via-amber-100/75 to-transparent blur-md sm:h-48 sm:w-28"
               />
               {/* Soaring Golden Eastern Dragon (金龍昇天) erupting from the pot! */}
               <motion.svg
+                key={`dragon-${dragonBurstKey}`}
                 aria-hidden="true"
                 viewBox="0 0 220 200"
+                initial={{ y: 20, x: -4, opacity: 0, scale: 0.62 }}
                 animate={{
-                  y: [16, -24, -18, 12],
-                  x: [-4, 6, -6, -4],
+                  y: [20, -24, -30, -48],
+                  x: [-4, 8, -6, 2],
                   opacity: [0, 1, 1, 0],
-                  scale: [0.68, 1.04, 1.08, 0.85],
+                  scale: [0.62, 1.06, 1.1, 0.92],
                 }}
                 transition={{
-                  repeat: Infinity,
-                  duration: 4.8,
-                  times: [0, 0.25, 0.78, 1],
-                  ease: 'easeInOut',
+                  duration: 5.0,
+                  times: [0, 0.22, 0.74, 1],
+                  ease: 'easeOut',
                 }}
                 className="pointer-events-none absolute -top-24 left-1/2 z-20 h-40 w-44 -translate-x-1/2 overflow-visible drop-shadow-[0_0_16px_rgba(250,204,21,0.95)] sm:-top-32 sm:h-52 sm:w-56"
               >
@@ -1445,6 +1470,7 @@ interface NewYearGardenOverlayProps {
     kind: 'plant' | 'water' | 'harvest',
     cropId?: string | null
   ) => void;
+  onCampfireDance?: (pos: { x: number; y: number }) => void;
 }
 
 export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
@@ -1468,6 +1494,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   onGardenStateChange,
   onGardenBurst,
   onGardenPlotAnim,
+  onCampfireDance,
 }) => {
   const overlayRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 800, h: 520 });
@@ -2143,6 +2170,69 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       >
         {carriedIngredient ? '🗑️ 丟棄' : '🗑️ 垃圾桶'}
       </span>
+
+      {/* 4. Interactive Campfire Hitbox (walk to circle spot & dance!) */}
+      {(() => {
+        const firePos = getGardenCampfirePos(stageSize.w, stageSize.h);
+        const fireCenterXPct = (firePos.cx / stageSize.w) * 100;
+        const fireCenterYPct = (firePos.cy / stageSize.h) * 100;
+        const handleCampfireClick = () => {
+          if (interactionLocked) {
+            onLockedInteract?.();
+            return;
+          }
+          // Pick a cozy ring spot around the campfire so multiple players form a circle without stepping in flames
+          let hash = 0;
+          for (let i = 0; i < currentUserId.length; i++) {
+            hash = (hash * 31 + currentUserId.charCodeAt(i)) | 0;
+          }
+          const ang =
+            ((Math.abs(hash) % 8) / 8) * Math.PI * 2 +
+            (Math.random() - 0.5) * 0.45;
+          const rxPct = firePos.isCompact ? 15 : 10.5;
+          const ryPct = firePos.isCompact ? 9 : 8;
+          const danceX = Math.max(8, Math.min(92, fireCenterXPct + Math.cos(ang) * rxPct));
+          const danceY = Math.max(25, Math.min(82, fireCenterYPct + Math.sin(ang) * ryPct));
+          runAfterWalk(
+            danceX,
+            danceY,
+            () => {
+              sfx.click();
+              onCampfireDance?.({ x: danceX, y: danceY });
+              showNotice('💃 在營火旁開心跳舞中！點其他地方即可停止');
+            },
+            '🚶 走去營火旁準備跳舞...'
+          );
+        };
+        return (
+          <>
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleCampfireClick();
+              }}
+              style={{
+                left: `${firePos.cx}px`,
+                top: `${firePos.cy - (firePos.isCompact ? 2 : 4)}px`,
+              }}
+              className="pointer-events-auto absolute h-14 w-20 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full transition-shadow hover:ring-2 hover:ring-amber-300/75 sm:h-16 sm:w-24"
+              aria-label="點擊營火在旁邊跳舞"
+              title="點擊營火在旁邊跳舞"
+            />
+            <span
+              style={{
+                left: `${firePos.cx}px`,
+                top: `${firePos.cy + (firePos.isCompact ? 22 : 28)}px`,
+              }}
+              className="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded-full bg-stone-950/65 px-2 py-0.5 text-[9px] font-black text-amber-200 shadow-xs backdrop-blur-[2px] sm:text-[10px]"
+            >
+              🔥 營火・跳舞
+            </span>
+          </>
+        );
+      })()}
 
     </div>
   );

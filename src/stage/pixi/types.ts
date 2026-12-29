@@ -73,6 +73,8 @@ export interface PixiPlayerSnapshot {
   /** Active 10s handheld plaza toy */
   heldToy?: 'bubble_machine' | 'sparkler' | 'balloon' | null;
   heldToyAt?: number | null;
+  /** True while this player is actively inside a running game (renders VR headset for plaza spectators) */
+  isInGame?: boolean;
 }
 
 export interface PixiKickSnapshot {

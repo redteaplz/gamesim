@@ -643,6 +643,27 @@ export class ParticleSystem {
     }
   }
 
+  public findNearestActiveBubble(
+    x: number,
+    y: number,
+    maxDist: number
+  ): { x: number; y: number } | null {
+    let bestDist = maxDist;
+    let best: { x: number; y: number } | null = null;
+    for (let i = 0; i < this.pool.length; i++) {
+      const p = this.pool[i];
+      if (!p.active || p.kind !== 'bubble' || p.onGround) continue;
+      // Ignore bubbles that are already fading out at the very end of life
+      if (p.life / p.maxLife > 0.88) continue;
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { x: p.x, y: p.y };
+      }
+    }
+    return best;
+  }
+
   public destroy(): void {
     this.container.destroy({ children: true });
   }

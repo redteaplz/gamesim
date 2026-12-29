@@ -1269,7 +1269,6 @@ export class RoomStageEngine {
         let bestCatDist = Infinity;
         let bestAlertDist = 19;
         let bestDogDist = Infinity;
-        let bestBubbleDist = Infinity;
         for (const p of snap.players) {
           if (p.isOffline || p.isDead) continue;
           const live = this.playerStates.get(p.id);
@@ -1296,18 +1295,18 @@ export class RoomStageEngine {
               dogFollowTarget = { xPct: px, yPct: py };
             }
           }
-          if (
-            p.heldToy === 'bubble_machine' &&
-            typeof p.heldToyAt === 'number' &&
-            nowMs >= p.heldToyAt &&
-            nowMs - p.heldToyAt < 10_000
-          ) {
-            const d = Math.hypot(px - this.dog.xPct, py - this.dog.yPct);
-            if (d < bestBubbleDist) {
-              bestBubbleDist = d;
-              bubbleSource = { xPct: px, yPct: py };
-            }
-          }
+        }
+        // Track actual floating soap bubble particle so the dog chases real bubbles instead of leaping in empty air!
+        const nearestBubble = this.particles.findNearestActiveBubble(
+          (this.dog.xPct / 100) * w,
+          (this.dog.yPct / 100) * h,
+          Math.max(180, w * 0.44)
+        );
+        if (nearestBubble) {
+          bubbleSource = {
+            xPct: Math.max(8, Math.min(92, (nearestBubble.x / w) * 100)),
+            yPct: Math.max(22, Math.min(88, (nearestBubble.y / h) * 100)),
+          };
         }
       }
 
@@ -1989,6 +1988,7 @@ export class RoomStageEngine {
           nowMs - p.heldToyAt < 12_400
             ? (nowMs - p.heldToyAt - 10_000) / 2_400
             : -1,
+        isInGame: Boolean(p.isInGame),
       });
 
       // Emit active 10-second handheld toy particles (bubbles & golden sparkler sparks)

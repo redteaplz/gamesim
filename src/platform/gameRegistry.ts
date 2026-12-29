@@ -68,6 +68,20 @@ export const GAME_REGISTRY: GameModuleMeta[] = [
     status: 'available',
     accent: 'from-sky-500 to-emerald-500',
   },
+  {
+    id: 'one-night-werewolf',
+    title: '一夜終極狼人',
+    subtitle: '單夜換牌・嘴砲推理・同時投票',
+    description:
+      '只有一個夜晚！預言家、強盜、搗蛋鬼、酒鬼、失眠者與狼人交鋒，身分牌可能已被偷偷調換，天亮討論後一票定勝負！（BETA）',
+    icon: '🐺',
+    minPlayers: 3,
+    maxPlayers: 10,
+    durationLabel: '約 5–8 分鐘',
+    status: 'available',
+    beta: true,
+    accent: 'from-indigo-900 to-purple-700',
+  },
 ];
 
 export function getGameMeta(gameId: string): GameModuleMeta {

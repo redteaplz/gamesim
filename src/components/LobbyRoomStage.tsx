@@ -159,6 +159,8 @@ interface LobbyRoomStageProps {
   onNextAction?: () => void;
   /** Active visual theme ('default' | 'christmas' | 'newyear') */
   theme?: AppThemeId;
+  /** Player IDs currently inside an active game (shows VR headset on them for spectators) */
+  playingPlayerIds?: string[] | null;
   // New Year open-plaza props
   isCurrentReady?: boolean;
   onToggleReady?: () => void;
@@ -287,6 +289,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   nextWaitingText = null,
   onNextAction,
   theme = 'default',
+  playingPlayerIds = null,
   isCurrentReady = false,
   onToggleReady,
   nyCountdownTargetAt = null,
@@ -305,6 +308,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const isWaiting = stageMode === 'waiting';
   const isPlayingStage = !isWaiting;
   const openPlaza = isNewYear && isWaiting;
+  const playingIdSet = useMemo(
+    () => (playingPlayerIds && playingPlayerIds.length > 0 ? new Set(playingPlayerIds) : null),
+    [playingPlayerIds]
+  );
 
   const [nyRemainMs, setNyRemainMs] = useState<number>(() =>
     Math.max(0, (nyCountdownTargetAt ?? NEWYEAR_2027_TAIWAN_MS) - Date.now())
@@ -2985,6 +2992,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         !isDead &&
         (activeGiftEffect === 'gift_candy' ||
           activeGiftEffect === 'fortune_love' ||
+          player.pos?.em === '💃 營火熱舞！' ||
           (isInteracting &&
             activeProp === 'jukebox' &&
             !isXmas &&
@@ -3118,6 +3126,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         hasAnswered,
         outfitId: player.nyOutfit ?? null,
         carryItemId: player.pos?.carry ?? null,
+        isInGame: Boolean(playingIdSet?.has(player.id)),
         heldToy: player.toy ?? null,
         heldToyAt: player.toyAt ?? null,
         soupEffects: activeSoupEffects,
@@ -3241,6 +3250,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     gardenState,
     roomCode,
     catFatLevel,
+    playingIdSet,
   ]);
 
   const nyCountdown = formatCountdownParts(nyRemainMs);
@@ -3933,6 +3943,25 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             onGardenPlotAnim={(plotIdx, kind, cropId) =>
               engineRef.current?.triggerGardenPlotAnim(plotIdx, kind, cropId)
             }
+            onCampfireDance={(pos) => {
+              if (!isWaiting || hostStarting || isCurrentDead || !onMovePose) return;
+              cancelPendingPose();
+              const liveMe = latestMeRef.current;
+              engineRef.current?.emitGardenBurst(pos.x, pos.y, 'plant');
+              lastMoveSentAtRef.current = Date.now();
+              onMovePose({
+                x: pos.x,
+                y: pos.y,
+                c: null,
+                pr: null,
+                em: '💃 營火熱舞！',
+                ef: null,
+                r: 'garden',
+                carry: liveMe?.pos?.carry ?? null,
+                hp: liveMe?.pos?.hp ?? null,
+                t: getNowRef.current(),
+              });
+            }}
           />
         )}
 

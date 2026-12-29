@@ -312,23 +312,24 @@ export class LobbyDogEntity {
       }
       if (this.happyTimer > 0) this.happyTimer -= dtSec;
     } else if (bubbleSource && this.playTimer <= 0 && !override) {
-      // Rush over to the bubble stream and leap joyfully to pop bubbles!
-      const side = this.xPct <= bubbleSource.xPct ? -6.5 : 6.5;
-      const desiredX = Math.max(10, Math.min(90, bubbleSource.xPct + side));
-      const desiredY = Math.max(24, Math.min(88, bubbleSource.yPct + 1.0));
+      // Chase the ACTUAL drifting soap bubble coordinate and only leap when close underneath/beside it!
+      const desiredX = Math.max(10, Math.min(90, bubbleSource.xPct));
+      const desiredY = Math.max(24, Math.min(88, bubbleSource.yPct + 8.0));
       const bdx = desiredX - this.xPct;
       const bdy = desiredY - this.yPct;
       const bdist = Math.hypot(bdx, bdy);
       this.offSchedulePos = true;
-      if (bdist > 4.2) {
-        const step = Math.min(bdist, 18.0 * dtSec);
+      if (Math.abs(bdx) > 0.2) this.facing = bdx >= 0 ? 1 : -1;
+      if (bdist > 5.8) {
+        const step = Math.min(bdist, 21.0 * dtSec);
         this.xPct += (bdx / bdist) * step;
         this.yPct += (bdy / bdist) * step;
-        if (Math.abs(bdx) > 0.15) this.facing = bdx >= 0 ? 1 : -1;
-        this.walkPhase = (nowMs / 1000) * 14.5;
+        this.walkPhase = (nowMs / 1000) * 15.5;
         this.mode = 'walk';
       } else {
-        this.facing = bubbleSource.xPct >= this.xPct ? 1 : -1;
+        // Nudge slightly underneath the drifting bubble while leaping to pop it!
+        this.xPct += bdx * Math.min(1, dtSec * 4.2);
+        this.yPct += bdy * Math.min(1, dtSec * 4.2);
         this.mode = 'bubble';
       }
       if (this.happyTimer > 0) this.happyTimer -= dtSec;
