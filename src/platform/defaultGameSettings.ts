@@ -1,7 +1,18 @@
 import type { DrawGuessSettings } from '../games/draw-and-guess/types';
 import type { NinjaSettings } from '../games/night-of-the-ninja/types';
 import type { WerewolfSettings } from '../games/one-night-werewolf/types';
+import type { TakeFiveSettings } from '../games/take-five/types';
 import type { TimeBombSettings } from '../games/time-bomb/types';
+
+export const DEFAULT_TAKE_FIVE_SETTINGS: TakeFiveSettings = {
+  mode: 'single',
+  turnTimeSec: 30,
+  targetPenalty: 66,
+};
+
+export function createDefaultTakeFiveSettings(): TakeFiveSettings {
+  return { ...DEFAULT_TAKE_FIVE_SETTINGS };
+}
 
 export const DEFAULT_TIME_BOMB_SETTINGS: TimeBombSettings = {
   turnTimeSec: 45,

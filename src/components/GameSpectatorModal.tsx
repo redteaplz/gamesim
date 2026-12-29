@@ -10,6 +10,11 @@ const LazyOneNightWerewolfView = lazy(() =>
     default: m.OneNightWerewolfView,
   }))
 );
+const LazyTakeFiveView = lazy(() =>
+  import('../games/take-five/TakeFiveView').then((m) => ({
+    default: m.TakeFiveView,
+  }))
+);
 const LazyDrawCanvas = lazy(() =>
   import('../games/draw-and-guess/DrawCanvas').then((m) => ({
     default: m.DrawCanvas,
@@ -97,6 +102,26 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
         <div className="rounded-2xl border border-stone-200 bg-stone-50 p-6 text-center text-sm font-bold text-stone-600">
           目前沒有正在進行的對局。
         </div>
+      );
+    }
+
+    if (gameId === 'take-five') {
+      return (
+        <Suspense
+          fallback={
+            <div className="rounded-2xl border border-amber-300/40 bg-emerald-950 p-6 text-center text-xs font-bold text-amber-100">
+              正在載入牛頭王牌桌...
+            </div>
+          }
+        >
+          <LazyTakeFiveView
+            room={room}
+            currentUserId={currentUserId}
+            adapter={adapter}
+            onBackToLobby={onClose}
+            readOnly
+          />
+        </Suspense>
       );
     }
 

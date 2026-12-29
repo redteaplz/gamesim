@@ -19,6 +19,7 @@ import type { QuizQuestion, QuizSettings } from './games/quick-quiz/types';
 import {
   createDefaultDrawGuessSettings,
   createDefaultNinjaSettings,
+  createDefaultTakeFiveSettings,
   createDefaultTimeBombSettings,
 } from './platform/defaultGameSettings';
 import {
@@ -396,6 +397,26 @@ export function App({ adminBypass = false }: { adminBypass?: boolean }) {
           user,
           defaultSettings as unknown as Record<string, unknown>,
           Math.min(30, Math.max(2, maxPlayers)),
+          theme === 'newyear'
+            ? { strictHost: true, fixedCode: NEWYEAR_ROOM_CODE }
+            : { strictHost: true }
+        );
+        setRoom(created);
+        setRoomCode(created.meta.code);
+        setCustomQuestions(null);
+        setMusicTracks(null);
+        setInviteCode('');
+        syncRoomCodeToUrl(created.meta.code);
+        return;
+      }
+
+      if (selectedGameId === 'take-five') {
+        const defaultSettings = createDefaultTakeFiveSettings();
+        const created = await adapter.createRoom(
+          selectedGameId,
+          user,
+          defaultSettings as unknown as Record<string, unknown>,
+          Math.min(10, Math.max(2, maxPlayers)),
           theme === 'newyear'
             ? { strictHost: true, fixedCode: NEWYEAR_ROOM_CODE }
             : { strictHost: true }

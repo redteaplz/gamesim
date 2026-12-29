@@ -24,6 +24,11 @@ export const LazyOneNightWerewolfView = lazy(() =>
     default: m.OneNightWerewolfView,
   }))
 );
+export const LazyTakeFiveView = lazy(() =>
+  import('../games/take-five/TakeFiveView').then((m) => ({
+    default: m.TakeFiveView,
+  }))
+);
 
 // Lazy-loaded settings panels for board/draw games
 export const LazyDrawGuessSettingsPanel = lazy(() =>
@@ -44,5 +49,10 @@ export const LazyNinjaSettingsPanel = lazy(() =>
 export const LazyWerewolfSettingsPanel = lazy(() =>
   import('../games/one-night-werewolf/WerewolfSettingsPanel').then((m) => ({
     default: m.WerewolfSettingsPanel,
+  }))
+);
+export const LazyTakeFiveSettingsPanel = lazy(() =>
+  import('../games/take-five/TakeFiveSettingsPanel').then((m) => ({
+    default: m.TakeFiveSettingsPanel,
   }))
 );
