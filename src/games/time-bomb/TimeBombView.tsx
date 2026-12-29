@@ -27,6 +27,7 @@ import {
   applyTimeBombAction,
   buildBotClaim,
   getValidCutTargets,
+  normalizeTimeBombState,
   tickTimeBomb,
   TIME_BOMB_CLAIM_PRESETS,
   TIME_BOMB_HOST_KEY,
@@ -197,7 +198,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
       ) as Record<string, TimeBombPrivateState>;
       const prevPrivSnapshot = hostPrivatesRef.current;
 
-      let dirty = false;
+      let dirty = normalizeTimeBombState(stateCopy, secretCopy);
       const processedIds: string[] = [];
 
       // 1. Process incoming actions ordered by timestamp

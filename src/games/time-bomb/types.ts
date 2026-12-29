@@ -28,6 +28,8 @@ export interface TimeBombClaimBubble {
 }
 
 export interface TimeBombSlotPublic {
+  /** Non-null slot index so Firebase RTDB preserves face-down slot objects */
+  idx?: number;
   /** Always null while face-down; revealed card kind once cut! */
   revealed: TimeBombCardKind | null;
   cutBy: string | null;
