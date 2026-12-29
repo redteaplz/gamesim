@@ -21,6 +21,10 @@ import { generateId, sfx } from '../../platform/utils';
 import { computeOpponentArcSeats } from '../card-core/tableLayout';
 import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
 import {
+  isPlayerOfflinePastGrace,
+  pruneProcessedIds,
+} from '../card-core/progressionSafety';
+import {
   NIGHT_PHASES,
   NINJA_CARD_DEFS,
   NINJA_HOST_KEY,
@@ -103,6 +107,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
   const lastToastIdRef = useRef<string | null>(null);
   const botTickKeyRef = useRef<string>('');
   const lastLogIdRef = useRef<string | null>(null);
+  const offlineSinceRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     roomPlayersRef.current = room.players;
@@ -256,11 +261,36 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
         }
       }
 
+      // Auto-act players who stay offline past grace so the table never stalls
+      const isActionablePhase =
+        stateCopy.phase === 'draft_1' ||
+        stateCopy.phase === 'draft_2' ||
+        stateCopy.phase === 'phase_call' ||
+        stateCopy.phase === 'react_window' ||
+        stateCopy.phase === 'phase_resolve';
+      for (const uid of stateCopy.playerOrder || []) {
+        const pub = stateCopy.players[uid];
+        if (!pub || pub.isBot) continue;
+        const isOffline = roomPlayersRef.current?.[uid]?.online === false;
+        const pastGrace = isPlayerOfflinePastGrace(
+          offlineSinceRef.current,
+          uid,
+          isOffline,
+          now
+        );
+        if (pastGrace && isActionablePhase) {
+          const autoAct = chooseBotAction(stateCopy, secretCopy, privCopy, uid);
+          if (autoAct && applyNinjaAction(stateCopy, secretCopy, privCopy, autoAct, now)) {
+            dirty = true;
+          }
+        }
+      }
+
       if (tickNinjaSimulation(stateCopy, secretCopy, privCopy, now)) {
         dirty = true;
       }
 
-      if (processedIdsRef.current.size > 240) processedIdsRef.current.clear();
+      pruneProcessedIds(processedIdsRef.current, 240, 120);
 
       if (!dirty && processedIds.length === 0) return;
 
@@ -374,7 +404,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
           uid: currentUserId,
           ...payload,
         })
-        .catch(() => {});
+        .catch(() => {
+          setToastMsg('⚠️ 操作送出失敗，請確認網路連線後再試一次');
+        });
     },
     [readOnly, adapter, roomCode, currentUserId]
   );

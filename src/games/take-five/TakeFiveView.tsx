@@ -13,6 +13,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
+import { isPlayerOfflinePastGrace } from '../card-core/progressionSafety';
 import { buildGameFeedClearPatch, buildReturnToWaitingPlayersPatch } from '../../platform/plazaRewards';
 import type { RoomAdapter, RoomData } from '../../platform/types';
 import { generateId, getSuitColor, sfx } from '../../platform/utils';
@@ -87,6 +88,12 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
   const hostBusyRef = useRef(false);
   const lastSoundStepIdRef = useRef<string | null>(null);
   const lastPhaseSoundRef = useRef<string | null>(null);
+  const roomPlayersRef = useRef(room.players);
+  const offlineSinceRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    roomPlayersRef.current = room.players;
+  }, [room.players]);
 
   useEffect(() => {
     latestStateRef.current = state;
@@ -327,6 +334,17 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
         }
       }
 
+      // Update offline timers for non-bot players every tick
+      const offlinePastGrace = new Set<string>();
+      for (const uid of nextState.playerOrder) {
+        const p = nextState.players[uid];
+        if (!p || p.isBot) continue;
+        const isOffline = roomPlayersRef.current?.[uid]?.online === false;
+        if (isPlayerOfflinePastGrace(offlineSinceRef.current, uid, isOffline, now)) {
+          offlinePastGrace.add(uid);
+        }
+      }
+
       // Phase-specific timers & bots
       if (nextState.phase === 'select') {
         // Bots pick after 1.1s so the table feels lively
@@ -344,20 +362,20 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
           }
         }
 
-        // Timeout auto-play lowest card
-        if (now >= nextState.phaseDeadlineAt) {
-          for (const uid of nextState.playerOrder) {
-            const p = nextState.players[uid];
-            if (!p || p.submitted) continue;
-            const hand = nextSecret.hands[uid] || [];
-            if (hand.length === 0) continue;
-            const autoCard = hand[0];
-            nextSecret.selected[uid] = autoCard;
-            p.submitted = true;
-            privUpdates[uid] = { hand: [...hand], selectedCard: autoCard };
-            stateChanged = true;
-            secretChanged = true;
-          }
+        // Timeout or 5s offline grace: auto-play lowest card
+        const timedOut = now >= nextState.phaseDeadlineAt;
+        for (const uid of nextState.playerOrder) {
+          const p = nextState.players[uid];
+          if (!p || p.submitted) continue;
+          if (!timedOut && !offlinePastGrace.has(uid)) continue;
+          const hand = nextSecret.hands[uid] || [];
+          if (hand.length === 0) continue;
+          const autoCard = hand[0];
+          nextSecret.selected[uid] = autoCard;
+          p.submitted = true;
+          privUpdates[uid] = { hand: [...hand], selectedCard: autoCard };
+          stateChanged = true;
+          secretChanged = true;
         }
 
         const everyoneReady = nextState.playerOrder.every(
@@ -370,8 +388,9 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
         const chooserUid = nextState.pendingChooserUid;
         const chooser = chooserUid ? nextState.players[chooserUid] : null;
         const isBotChooser = Boolean(chooser?.isBot);
+        const isOfflineChooser = Boolean(chooserUid && offlinePastGrace.has(chooserUid));
         const timedOut = now >= nextState.phaseDeadlineAt;
-        if ((isBotChooser && now - nextState.phaseStartedAt >= 1100) || timedOut) {
+        if ((isBotChooser && now - nextState.phaseStartedAt >= 1100) || isOfflineChooser || timedOut) {
           const autoIdx = findLowestBullheadRowIndex(nextState.rows);
           beginResolveOrPause(autoIdx);
         }

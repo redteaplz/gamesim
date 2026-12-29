@@ -16,6 +16,10 @@ import {
 import { buildTop3PlazaPtsPatch } from '../../platform/plazaRewards';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import { getSuitColor, sfx } from '../../platform/utils';
+import {
+  isPlayerOfflinePastGrace,
+  pruneProcessedIds,
+} from '../card-core/progressionSafety';
 import { DrawCanvas } from './DrawCanvas';
 import {
   buildBotDoodleStrokes,
@@ -112,6 +116,8 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
   const advancingRef = useRef(false);
   const botTimerRef = useRef<number | null>(null);
   const lastPlayedSolvedCountRef = useRef<number>(0);
+  const offlineSinceRef = useRef<Map<string, number>>(new Map());
+  const chooseEmptySinceRef = useRef<number | null>(null);
 
   useEffect(() => {
     stateRef.current = state;
@@ -521,6 +527,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
         if (toClear.length > 0 && adapter.clearPrivateActions) {
           await adapter.clearPrivateActions(room.meta.code, toClear).catch(() => {});
         }
+        pruneProcessedIds(processedActionsRef.current, 200, 100);
       };
 
       void run();
@@ -530,14 +537,51 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
   // --- Host: Timers & progressive hints ---
   useEffect(() => {
     if (!isHost || !state) return;
+    const now = adapter.getServerNow();
+    const drawer = playersRef.current.find((p) => p.id === state.drawerId);
+    const drawerOfflinePastGrace = Boolean(
+      drawer &&
+        !drawer.isBot &&
+        isPlayerOfflinePastGrace(
+          offlineSinceRef.current,
+          drawer.id,
+          drawer.online === false,
+          now
+        )
+    );
 
-    if (state.phase === 'choosing' && remainingSec <= 0) {
-      const choice = hostSecret?.choices?.[0];
-      if (choice) void beginDrawingPhase(choice);
+    if (state.phase === 'choosing') {
+      if (drawerOfflinePastGrace) {
+        chooseEmptySinceRef.current = null;
+        const choice = hostSecret?.choices?.[0];
+        if (choice) void beginDrawingPhase(choice);
+        else void enterRevealPhase('drawer_left');
+        return;
+      }
+      if (remainingSec <= 0) {
+        const choice = hostSecret?.choices?.[0];
+        if (choice) {
+          chooseEmptySinceRef.current = null;
+          void beginDrawingPhase(choice);
+        } else if (chooseEmptySinceRef.current === null) {
+          chooseEmptySinceRef.current = now;
+        } else if (now - chooseEmptySinceRef.current >= 4_000) {
+          chooseEmptySinceRef.current = null;
+          void enterRevealPhase('timeout');
+        }
+        return;
+      }
+      chooseEmptySinceRef.current = null;
       return;
     }
 
+    chooseEmptySinceRef.current = null;
+
     if (state.phase === 'drawing') {
+      if (drawerOfflinePastGrace) {
+        void enterRevealPhase('drawer_left');
+        return;
+      }
       if (remainingSec <= 0) {
         void enterRevealPhase('timeout');
         return;
@@ -571,7 +615,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
     if (state.phase === 'reveal' && settings.autoNextRound && remainingSec <= 0) {
       void advanceToNextRound();
     }
-  }, [isHost, state?.phase, state?.roundIndex, remainingSec, elapsedMs, settings.hintEnabled, settings.autoNextRound, hostSecret?.secretWord, hostSecret?.choices]);
+  }, [isHost, state?.phase, state?.roundIndex, state?.drawerId, drawerPlayer?.online, remainingSec, elapsedMs, settings.hintEnabled, settings.autoNextRound, hostSecret?.secretWord, hostSecret?.choices]);
 
   // --- Host: Simulated Bot behavior (choose word & doodle) ---
   useEffect(() => {
@@ -632,17 +676,19 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
         ? word!
         : BOT_FUNNY_GUESSES[Math.floor(Math.random() * BOT_FUNNY_GUESSES.length)];
       if (adapter.submitPrivateAction) {
-        void adapter.submitPrivateAction(
-          room.meta.code,
-          `bot_${bot.id}_${Date.now()}`,
-          {
-            uid: bot.id,
-            type: 'guess',
-            text: guessText,
-            roundIndex: cur.roundIndex,
-            at: adapter.getServerTimestamp(),
-          }
-        );
+        void adapter
+          .submitPrivateAction(
+            room.meta.code,
+            `bot_${bot.id}_${Date.now()}`,
+            {
+              uid: bot.id,
+              type: 'guess',
+              text: guessText,
+              roundIndex: cur.roundIndex,
+              at: adapter.getServerTimestamp(),
+            }
+          )
+          .catch(() => {});
       }
     }, 6000);
     return () => window.clearInterval(id);

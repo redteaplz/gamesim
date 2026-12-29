@@ -17,6 +17,10 @@ import { buildReturnToWaitingPlayersPatch } from '../../platform/plazaRewards';
 import type { RoomAdapter, RoomData } from '../../platform/types';
 import { generateId, sfx } from '../../platform/utils';
 import { computeOpponentArcSeats } from '../card-core/tableLayout';
+import {
+  isPlayerOfflinePastGrace,
+  pruneProcessedIds,
+} from '../card-core/progressionSafety';
 import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
 import { RolePill, TimeBombCardSlot, WireCardFace } from './TimeBombCard';
 import {
@@ -72,6 +76,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
   const [revealSecret, setRevealSecret] = useState(true);
   const [claimPanelOpen, setClaimPanelOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => adapter.getServerNow());
 
   // Host-only refs
@@ -80,12 +85,19 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
   const hostPrivatesRef = useRef<Record<string, TimeBombPrivateState>>({});
   const pendingActionsRef = useRef<Record<string, Record<string, unknown>>>({});
   const processedIdsRef = useRef<Set<string>>(new Set());
+  const offlineSinceRef = useRef<Map<string, number>>(new Map());
   const hostBusyRef = useRef(false);
   const roomPlayersRef = useRef(room.players);
   const finishedHistoryRef = useRef(false);
   const lastSoundKeyRef = useRef<string>('');
   const botClaimedIdsRef = useRef<Set<string>>(new Set());
   const botCutKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!actionError) return;
+    const t = window.setTimeout(() => setActionError(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [actionError]);
 
   useEffect(() => {
     roomPlayersRef.current = room.players;
@@ -216,7 +228,22 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
         dirty = true;
       }
 
-      if (processedIdsRef.current.size > 200) processedIdsRef.current.clear();
+      // 3. Fast-skip offline non-bot cutter after 5s grace so everyone isn't stuck waiting 45s
+      if (stateCopy.phase === 'playing') {
+        const cutterId = stateCopy.activeCutterId;
+        const cutterPub = stateCopy.players[cutterId];
+        const rp = roomPlayersRef.current?.[cutterId];
+        const isOfflineHuman = Boolean(cutterPub && !cutterPub.isBot && rp && rp.online === false);
+        if (isPlayerOfflinePastGrace(offlineSinceRef.current, cutterId, isOfflineHuman, now)) {
+          if (applyTimeBombAction(stateCopy, secretCopy, privCopy, { uid: cutterId, type: 'auto_cut' }, now)) {
+            dirty = true;
+          }
+        }
+      } else {
+        offlineSinceRef.current.clear();
+      }
+
+      pruneProcessedIds(processedIdsRef.current, 200, 100);
 
       if (!dirty && processedIds.length === 0) return;
 
@@ -299,7 +326,9 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
           uid: currentUserId,
           ...payload,
         })
-        .catch(() => {});
+        .catch(() => {
+          setActionError('操作送出失敗，請確認網路連線後再試一次');
+        });
     },
     [readOnly, adapter, roomCode, currentUserId]
   );
@@ -593,6 +622,12 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
           <RuleGuideButton onClick={() => setRulesOpen(true)} />
         </div>
       </div>
+
+      {actionError && (
+        <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-center text-xs font-bold text-rose-700 shadow-xs">
+          ⚠️ {actionError}
+        </div>
+      )}
 
       <RuleGuideModal
         open={rulesOpen}
