@@ -21,6 +21,10 @@ import { generateId, sfx } from '../../platform/utils';
 import { computeOpponentArcSeats } from '../card-core/tableLayout';
 import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
 import {
+  isPlayerOfflinePastGrace,
+  pruneProcessedIds,
+} from '../card-core/progressionSafety';
+import {
   NIGHT_PHASES,
   NINJA_CARD_DEFS,
   NINJA_HOST_KEY,
@@ -31,6 +35,7 @@ import {
   applyNinjaAction,
   chooseBotAction,
   normalizeNinjaHostSecret,
+  normalizeNinjaPrivateState,
   normalizeNinjaState,
   tickNinjaSimulation,
 } from './ninjaLogic';
@@ -102,6 +107,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
   const lastToastIdRef = useRef<string | null>(null);
   const botTickKeyRef = useRef<string>('');
   const lastLogIdRef = useRef<string | null>(null);
+  const offlineSinceRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     roomPlayersRef.current = room.players;
@@ -142,8 +148,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
   useEffect(() => {
     if (!adapter.subscribePrivateState) return;
     return adapter.subscribePrivateState(roomCode, currentUserId, (val) => {
-      const next = val as unknown as NinjaPrivateState | null;
-      if (!next) return;
+      const raw = val as unknown as NinjaPrivateState | null;
+      if (!raw) return;
+      const next = normalizeNinjaPrivateState({ ...raw });
       setPrivateState(next);
       if (next.toast?.id && next.toast.id !== lastToastIdRef.current) {
         lastToastIdRef.current = next.toast.id;
@@ -175,14 +182,16 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
     if (adapter.subscribePrivateState) {
       unsubs.push(
         adapter.subscribePrivateState(roomCode, NINJA_HOST_KEY, (val) => {
-          if (val) hostSecretRef.current = val as unknown as NinjaHostSecret;
+          if (val) hostSecretRef.current = normalizeNinjaHostSecret(val as unknown as NinjaHostSecret);
         })
       );
       for (const uid of Object.keys(room.players || {})) {
         unsubs.push(
           adapter.subscribePrivateState(roomCode, uid, (val) => {
             if (val) {
-              hostPrivatesRef.current[uid] = val as unknown as NinjaPrivateState;
+              hostPrivatesRef.current[uid] = normalizeNinjaPrivateState(
+                val as unknown as NinjaPrivateState
+              );
             }
           })
         );
@@ -222,6 +231,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
       const privCopy = JSON.parse(
         JSON.stringify(hostPrivatesRef.current)
       ) as Record<string, NinjaPrivateState>;
+      for (const p of Object.values(privCopy)) {
+        if (p) normalizeNinjaPrivateState(p);
+      }
       const prevPrivSnap = hostPrivatesRef.current;
 
       let dirty = false;
@@ -249,11 +261,36 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
         }
       }
 
+      // Auto-act players who stay offline past grace so the table never stalls
+      const isActionablePhase =
+        stateCopy.phase === 'draft_1' ||
+        stateCopy.phase === 'draft_2' ||
+        stateCopy.phase === 'phase_call' ||
+        stateCopy.phase === 'react_window' ||
+        stateCopy.phase === 'phase_resolve';
+      for (const uid of stateCopy.playerOrder || []) {
+        const pub = stateCopy.players[uid];
+        if (!pub || pub.isBot) continue;
+        const isOffline = roomPlayersRef.current?.[uid]?.online === false;
+        const pastGrace = isPlayerOfflinePastGrace(
+          offlineSinceRef.current,
+          uid,
+          isOffline,
+          now
+        );
+        if (pastGrace && isActionablePhase) {
+          const autoAct = chooseBotAction(stateCopy, secretCopy, privCopy, uid);
+          if (autoAct && applyNinjaAction(stateCopy, secretCopy, privCopy, autoAct, now)) {
+            dirty = true;
+          }
+        }
+      }
+
       if (tickNinjaSimulation(stateCopy, secretCopy, privCopy, now)) {
         dirty = true;
       }
 
-      if (processedIdsRef.current.size > 240) processedIdsRef.current.clear();
+      pruneProcessedIds(processedIdsRef.current, 240, 120);
 
       if (!dirty && processedIds.length === 0) return;
 
@@ -323,19 +360,22 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
 
   // Host: Bot AI auto-action driver
   const botRound = gameState?.round ?? 0;
-  const botKey = `${botRound}_${gamePhase}_${nightPhase ?? ''}_${activeQueueIdx}_${gameState?.pendingKill?.targetId ?? ''}`;
+  const activeQueueStep = gameState?.playQueue?.[activeQueueIdx]?.step ?? '';
+  const botKey = `${botRound}_${gamePhase}_${nightPhase ?? ''}_${activeQueueIdx}_${activeQueueStep}_${gameState?.pendingKill?.targetId ?? ''}`;
   useEffect(() => {
     if (!isHost || !gamePhase || gamePhase === 'finished' || gamePhase === 'round_reveal') {
       return;
     }
     if (botTickKeyRef.current === botKey) return;
     botTickKeyRef.current = botKey;
+    let fired = false;
 
     const timer = window.setTimeout(() => {
+      fired = true;
       const st = latestStateRef.current;
       const hs = hostSecretRef.current;
       if (!st || !hs || st.phase === 'finished') return;
-      const bots = st.playerOrder.filter((id) => st.players[id]?.isBot);
+      const bots = (st.playerOrder || []).filter((id) => st.players[id]?.isBot);
       for (const botId of bots) {
         const act = chooseBotAction(st, hs, hostPrivatesRef.current, botId);
         if (act && adapter.submitPrivateAction) {
@@ -348,7 +388,12 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
       }
     }, 1100 + Math.random() * 800);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (!fired && botTickKeyRef.current === botKey) {
+        botTickKeyRef.current = '';
+      }
+    };
   }, [isHost, botKey, gamePhase, adapter, roomCode]);
 
   const sendAction = useCallback(
@@ -359,7 +404,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
           uid: currentUserId,
           ...payload,
         })
-        .catch(() => {});
+        .catch(() => {
+          setToastMsg('⚠️ 操作送出失敗，請確認網路連線後再試一次');
+        });
     },
     [readOnly, adapter, roomCode, currentUserId]
   );
@@ -494,6 +541,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
               onClick={() =>
                 void adapter.patchRoom(roomCode, {
                   'meta/status': 'waiting',
+                  'meta/historyId': null,
                   ...buildReturnToWaitingPlayersPatch(room, adapter.getServerNow()),
                 })
               }
@@ -930,7 +978,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                             type="button"
                             disabled={
                               !activePrompt.peekedTokenCount ||
-                              (privateState?.honorTokens.length ?? 0) === 0
+                              (privateState?.honorTokens?.length ?? 0) === 0
                             }
                             onClick={() =>
                               sendAction({ type: 'resolve_decision', confirm: true })
@@ -1125,7 +1173,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                   榮譽總分：{privateState.totalScore} / {gameState.targetScore}
                 </div>
                 <div className="mt-1 flex flex-wrap gap-1">
-                  {privateState.honorTokens.map((v, i) => (
+                  {(privateState.honorTokens || []).map((v, i) => (
                     <span
                       key={i}
                       className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-900"
@@ -1133,7 +1181,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                       {v}
                     </span>
                   ))}
-                  {privateState.honorTokens.length === 0 && (
+                  {(privateState.honorTokens || []).length === 0 && (
                     <span className="text-[10px] text-stone-400">尚無標記</span>
                   )}
                 </div>
@@ -1149,7 +1197,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
         {/* My Kept Ninja Hand */}
         <div className="flex flex-col items-center justify-center rounded-2xl border border-indigo-200 bg-white/95 px-3 py-2.5 shadow-xs">
           <div className="mb-1.5 text-[11px] font-black text-stone-700">
-            我的忍者手牌（{privateState?.hand.length ?? 0} 張）
+            我的忍者手牌（{privateState?.hand?.length ?? 0} 張）
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">
             {(privateState?.hand || []).map((c) => (

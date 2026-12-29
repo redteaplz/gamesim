@@ -650,11 +650,17 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       }
       if (!picked) {
         setPickError('預設曲庫歌曲本局皆已播過，請手動搜尋其他歌曲');
+        if (isHost && pickerPlayer?.isBot) {
+          window.setTimeout(() => void handleSkipPickerRef.current(), 1200);
+        }
         return;
       }
       await launchTrackForGuessing(picked);
     } catch {
       setPickError('隨機挑歌失敗，請手動搜尋');
+      if (isHost && pickerPlayer?.isBot) {
+        window.setTimeout(() => void handleSkipPickerRef.current(), 1200);
+      }
     } finally {
       setPickSearching(false);
     }

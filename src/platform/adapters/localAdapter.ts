@@ -59,6 +59,30 @@ export function deleteLocalGameHistory(historyId: string): void {
   }
 }
 
+export function closeLocalGameHistoryEntries(historyIds: string[]): void {
+  if (historyIds.length === 0) return;
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, GameHistoryEntry>;
+    if (!parsed || typeof parsed !== 'object') return;
+    const now = Date.now();
+    for (const id of historyIds) {
+      if (parsed[id]) {
+        parsed[id] = {
+          ...parsed[id],
+          status: 'finished',
+          endedAt: now,
+          updatedAt: now,
+        };
+      }
+    }
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(parsed));
+  } catch {
+    // ignore
+  }
+}
+
 function applyPathPatch(root: Record<string, unknown>, path: string, value: unknown) {
   const parts = path.split('/').filter(Boolean);
   if (parts.length === 0) return;
@@ -492,6 +516,14 @@ export class LocalRoomAdapter implements RoomAdapter {
     }
     const remaining = Object.values(room.players).filter((p) => !p.isBot);
     if (remaining.length === 0) {
+      if (room.meta.historyId && room.meta.status !== 'finished') {
+        const now = this.getServerNow();
+        void this.updateHistory(room.meta.historyId, {
+          status: 'finished',
+          endedAt: now,
+          updatedAt: now,
+        });
+      }
       this.writeRoom(upper, null);
       return;
     }

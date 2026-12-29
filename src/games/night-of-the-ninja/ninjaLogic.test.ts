@@ -93,7 +93,7 @@ describe('ninjaLogic', () => {
     ).toBe(false);
   });
 
-  it('handles Firebase RTDB stripped empty arrays/objects without crashing', () => {
+  it('handles Firebase RTDB stripped empty arrays/objects without crashing', async () => {
     const players = makePlayers(4);
     const { state, hostSecret, privateStates } = createInitialNinjaGame(
       players,
@@ -120,5 +120,25 @@ describe('ninjaLogic', () => {
     expect(state.playQueue).toEqual([]);
     expect(state.players[p1.id].playedCards).toEqual([]);
     expect(hostSecret.discards).toEqual([]);
+
+    const { normalizeNinjaHostSecret, normalizeNinjaPrivateState } = await import('./ninjaLogic');
+    hostSecret.tokenBag = undefined as unknown as typeof hostSecret.tokenBag;
+    hostSecret.tokensByPlayer = undefined as unknown as typeof hostSecret.tokensByPlayer;
+    normalizeNinjaHostSecret(hostSecret);
+    expect(hostSecret.tokenBag).toEqual([]);
+    expect(hostSecret.tokensByPlayer).toEqual({});
+
+    const rawPriv = {
+      ...privateStates[p1.id],
+      draftPack: undefined,
+      hand: undefined,
+      honorTokens: undefined,
+      intelNotes: undefined,
+    } as unknown as typeof privateStates[string];
+    const normPriv = normalizeNinjaPrivateState(rawPriv);
+    expect(normPriv.draftPack).toEqual([]);
+    expect(normPriv.hand).toEqual([]);
+    expect(normPriv.honorTokens).toEqual([]);
+    expect(normPriv.intelNotes).toEqual([]);
   });
 });

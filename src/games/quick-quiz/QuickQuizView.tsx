@@ -412,12 +412,9 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
         const optIdx = isSmart
           ? fullQuestion.correctIndex
           : Math.floor(Math.random() * 4);
-        void adapter.submitQuizAnswer(
-          room.meta.code,
-          roundBucket,
-          bot.id,
-          optIdx
-        );
+        void adapter
+          .submitQuizAnswer(room.meta.code, roundBucket, bot.id, optIdx)
+          .catch(() => {});
       }, delay);
     });
 

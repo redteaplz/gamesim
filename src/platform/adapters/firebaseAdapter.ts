@@ -381,9 +381,33 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     });
   }
 
-  async deleteRoom(code: string): Promise<void> {
+  async deleteRoom(
+    code: string,
+    knownMeta?: { historyId?: string | null; status?: string | null }
+  ): Promise<void> {
     const upper = code.trim().toUpperCase();
     this.clearPresence();
+    // Close unfinished history entry BEFORE deleting rooms/$code so RTDB rule checks pass
+    try {
+      let historyId = knownMeta?.historyId;
+      let status = knownMeta?.status;
+      if (knownMeta === undefined) {
+        const metaSnap = await get(ref(this.db, this.roomPath(upper, 'meta')));
+        const meta = metaSnap.val() as { historyId?: string | null; status?: string | null } | null;
+        historyId = meta?.historyId;
+        status = meta?.status;
+      }
+      if (historyId && status !== 'finished') {
+        const now = this.getServerNow();
+        await this.updateHistory(historyId, {
+          status: 'finished',
+          endedAt: now,
+          updatedAt: now,
+        }).catch(() => {});
+      }
+    } catch {
+      // Never block room deletion on history cleanup
+    }
     // Delete child collections BEFORE rooms/$code so meta/hostId still exists for RTDB rule auth checks
     await Promise.all([
       remove(ref(this.db, this.submissionsPath(upper))).catch(() => {}),
@@ -410,9 +434,13 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     const otherRealPlayers = Object.values(room.players || {}).filter(
       (p) => Boolean(p && p.id && !p.isBot && p.id !== playerId)
     );
+    const roomMeta = {
+      historyId: room.meta?.historyId ?? null,
+      status: room.meta?.status ?? null,
+    };
     // Strict-host (secret bank) rooms close immediately for everyone when host leaves
     if (room.meta?.strictHost && room.meta?.hostId === playerId) {
-      await this.deleteRoom(upper);
+      await this.deleteRoom(upper, roomMeta);
       return;
     }
     if (otherRealPlayers.length === 0) {
@@ -426,7 +454,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
         ).catch(() => false);
       }
       if (isHostNow) {
-        await this.deleteRoom(upper);
+        await this.deleteRoom(upper, roomMeta);
       } else {
         // Still remove self if unable to delete room (e.g., strictHost room with online host)
         await remove(ref(this.db, this.roomPath(upper, `players/${playerId}`))).catch(() => {});

@@ -19,6 +19,10 @@ import { buildGameFeedClearPatch, buildReturnToWaitingPlayersPatch } from '../..
 import type { RoomAdapter, RoomData } from '../../platform/types';
 import { generateId, sfx } from '../../platform/utils';
 import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
+import {
+  isPlayerOfflinePastGrace,
+  pruneProcessedIds,
+} from '../card-core/progressionSafety';
 import { WEREWOLF_CLAIM_PRESETS, WEREWOLF_ROLES } from './roles';
 import {
   resolveNightPhase,
@@ -72,6 +76,7 @@ export const OneNightWerewolfView: React.FC<OneNightWerewolfViewProps> = ({
   const [selectedCenters, setSelectedCenters] = useState<number[]>([]);
   const [myLocalVote, setMyLocalVote] = useState<string | null>(null);
   const [myLocalNightDone, setMyLocalNightDone] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Host authoritative refs
   const latestStateRef = useRef<WerewolfGameState | null>(null);
@@ -84,6 +89,13 @@ export const OneNightWerewolfView: React.FC<OneNightWerewolfViewProps> = ({
   const finishedHistoryRef = useRef(false);
   const botVotedRef = useRef(false);
   const voteGraceArmedRef = useRef(false);
+  const offlineSinceRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    if (!actionError) return;
+    const t = window.setTimeout(() => setActionError(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [actionError]);
 
   useEffect(() => {
     roomPlayersRef.current = room.players;
@@ -161,14 +173,17 @@ type WerewolfActionInput =
   | { type: 'advance_phase' };
 
   const sendAction = useCallback(
-    (payload: WerewolfActionInput) => {
+    (payload: WerewolfActionInput, onError?: () => void) => {
       if (readOnly || !adapter.submitPrivateAction) return;
       void adapter
         .submitPrivateAction(roomCode, generateId('ww'), {
           uid: currentUserId,
           ...payload,
         })
-        .catch(() => {});
+        .catch(() => {
+          setActionError('操作送出失敗，請確認網路連線後再試一次');
+          onError?.();
+        });
     },
     [readOnly, adapter, roomCode, currentUserId]
   );
@@ -195,10 +210,12 @@ type WerewolfActionInput =
         ),
       };
       const nextSecret: WerewolfHostSecret = {
-        initialRoles: { ...curSecret.initialRoles },
-        centerCards: [...curSecret.centerCards] as [WerewolfRoleId, WerewolfRoleId, WerewolfRoleId],
-        actions: { ...curSecret.actions },
-        votes: { ...curSecret.votes },
+        initialRoles: { ...(curSecret.initialRoles || {}) },
+        centerCards: (Array.isArray(curSecret.centerCards)
+          ? [...curSecret.centerCards]
+          : ['villager', 'villager', 'villager']) as [WerewolfRoleId, WerewolfRoleId, WerewolfRoleId],
+        actions: { ...(curSecret.actions || {}) },
+        votes: { ...(curSecret.votes || {}) },
       };
 
       const actionEntries = Object.entries(pendingActionsRef.current);
@@ -256,6 +273,39 @@ type WerewolfActionInput =
           } else if (nextState.phase === 'voting') {
             nextState.phaseEndsAt = now - 1;
           }
+        }
+      }
+
+      pruneProcessedIds(processedIdsRef.current, 200, 100);
+
+      // Auto-skip / auto-vote players who stay offline continuously past grace
+      for (const uid of nextState.playerOrder || []) {
+        const pub = nextState.players[uid];
+        if (!pub || pub.isBot) continue;
+        const isOffline = roomPlayersRef.current?.[uid]?.online === false;
+        const pastGrace = isPlayerOfflinePastGrace(
+          offlineSinceRef.current,
+          uid,
+          isOffline,
+          now
+        );
+        if (!pastGrace) continue;
+        if (nextState.phase === 'night' && !pub.nightReady) {
+          nextSecret.actions[uid] = { kind: 'none' };
+          pub.nightReady = true;
+          const prevPriv = hostPrivatesRef.current[uid];
+          if (prevPriv) {
+            privUpdates[uid] = { ...prevPriv, actionSubmitted: true };
+          }
+          secretChanged = true;
+          stateChanged = true;
+        } else if (nextState.phase === 'voting' && !pub.voted) {
+          const others = nextState.playerOrder.filter((o) => o !== uid);
+          const target = others[Math.floor(Math.random() * others.length)] ?? uid;
+          nextSecret.votes[uid] = target;
+          pub.voted = true;
+          secretChanged = true;
+          stateChanged = true;
         }
       }
 
@@ -460,7 +510,9 @@ type WerewolfActionInput =
     }
     sfx.submit();
     setMyLocalNightDone(true);
-    sendAction({ type: 'night_action', action });
+    sendAction({ type: 'night_action', action }, () => {
+      setMyLocalNightDone(false);
+    });
   };
 
   const canSubmitNightAction = (() => {
@@ -500,6 +552,7 @@ type WerewolfActionInput =
     }
     await adapter.patchRoom(roomCode, {
       'meta/status': 'waiting',
+      'meta/historyId': null,
       state: null,
       ...buildGameFeedClearPatch(room.feed),
       ...buildReturnToWaitingPlayersPatch(room, adapter.getServerNow()),
@@ -510,8 +563,11 @@ type WerewolfActionInput =
   const handleVote = (targetId: string) => {
     if (readOnly || phase !== 'voting' || targetId === currentUserId) return;
     sfx.click();
+    const prevVote = myLocalVote;
     setMyLocalVote(targetId);
-    sendAction({ type: 'vote', targetId });
+    sendAction({ type: 'vote', targetId }, () => {
+      setMyLocalVote(prevVote);
+    });
   };
 
   const isNightBg = phase === 'night';
@@ -580,6 +636,12 @@ type WerewolfActionInput =
           )}
         </div>
       </div>
+
+      {actionError && (
+        <div className="rounded-xl border border-rose-400/50 bg-rose-950/75 px-3 py-2 text-center text-xs font-bold text-rose-100 shadow-xs">
+          ⚠️ {actionError}
+        </div>
+      )}
 
       {/* Role pool public reference strip */}
       <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-white/10 bg-black/25 px-3 py-2 text-[10px] font-bold">
