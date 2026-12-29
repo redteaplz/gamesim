@@ -1259,12 +1259,15 @@ export class RoomStageEngine {
             }
           : null;
 
-      // Follow nearest online non-dead player carrying cat_food / dog_food, or chase active bubble_machine!
+      // Follow nearest online non-dead player carrying cat_food / dog_food, chase active bubble_machine,
+      // or bristle on alert when a cat-transformed player approaches the plaza cat!
       let catFollowTarget: { xPct: number; yPct: number } | null = null;
+      let catAlertTarget: { xPct: number; yPct: number } | null = null;
       let dogFollowTarget: { xPct: number; yPct: number } | null = null;
       let bubbleSource: { xPct: number; yPct: number } | null = null;
       if (!meetup.isFighting) {
         let bestCatDist = Infinity;
+        let bestAlertDist = 19;
         let bestDogDist = Infinity;
         let bestBubbleDist = Infinity;
         for (const p of snap.players) {
@@ -1272,6 +1275,14 @@ export class RoomStageEngine {
           const live = this.playerStates.get(p.id);
           const px = live ? live.x : p.targetX;
           const py = live ? live.y : p.targetY;
+          const isPlayerCat = Boolean(p.isCatForm || p.soupEffects?.includes('cat_form'));
+          if (isPlayerCat) {
+            const dAlert = Math.hypot(px - this.cat.xPct, py - this.cat.yPct);
+            if (dAlert <= bestAlertDist) {
+              bestAlertDist = dAlert;
+              catAlertTarget = { xPct: px, yPct: py };
+            }
+          }
           if (p.carryItemId === 'cat_food') {
             const d = Math.hypot(px - this.cat.xPct, py - this.cat.yPct);
             if (d < bestCatDist) {
@@ -1310,7 +1321,8 @@ export class RoomStageEngine {
         seed,
         snap.catFatLevel ?? 0,
         catOverride,
-        catFollowTarget
+        catFollowTarget,
+        catAlertTarget
       );
       this.cat.container.zIndex = Math.round(this.cat.yPct * 10);
       this.dog.update(

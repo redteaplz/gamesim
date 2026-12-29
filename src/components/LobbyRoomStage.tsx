@@ -3332,7 +3332,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               : 'border-stone-800/15 bg-[#f7efe6] shadow-stone-900/5'
         } ${
           isPlayingStage
-            ? 'h-[46dvh] min-h-[300px] max-h-[420px] sm:h-[400px] sm:max-h-none'
+            ? isNewYear
+              ? 'h-[60dvh] min-h-[420px] max-h-[640px] sm:h-[400px] sm:max-h-none'
+              : 'h-[54dvh] min-h-[370px] max-h-[560px] sm:h-[400px] sm:max-h-none'
             : isNewYear
               ? 'h-[60dvh] min-h-[420px] max-h-[640px] sm:h-[580px] sm:max-h-none'
               : 'h-[54dvh] min-h-[370px] max-h-[560px] sm:h-[540px] sm:max-h-none'
@@ -4575,18 +4577,23 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               ) : (
                 <button
                   type="button"
-                  disabled={hostStarting}
+                  disabled={hostStarting || !onToggleReady}
                   onClick={() => {
+                    if (!onToggleReady) return;
                     sfx.ready();
-                    onToggleReady?.();
+                    onToggleReady();
                   }}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-black shadow-md transition active:scale-95 ${
-                    isCurrentReady
-                      ? 'bg-emerald-500 text-white hover:bg-emerald-600'
-                      : 'bg-gradient-to-r from-amber-400 to-rose-500 text-stone-950 hover:brightness-110'
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-black shadow-md transition active:scale-95 ${
+                    !onToggleReady
+                      ? 'cursor-not-allowed bg-white/15 text-stone-300'
+                      : isCurrentReady
+                        ? 'cursor-pointer bg-emerald-500 text-white hover:bg-emerald-600'
+                        : 'cursor-pointer bg-gradient-to-r from-amber-400 to-rose-500 text-stone-950 hover:brightness-110'
                   }`}
                 >
-                  {isCurrentReady ? (
+                  {!onToggleReady ? (
+                    <>🎮 遊戲進行中</>
+                  ) : isCurrentReady ? (
                     <>
                       <Check className="h-3.5 w-3.5 stroke-[3]" />
                       已準備（取消）

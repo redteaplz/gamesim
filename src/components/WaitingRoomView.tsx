@@ -283,6 +283,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   );
   const readyNonHostCount = onlineNonHostPlayers.filter((p) => p.ready).length;
   const allOthersReady = onlineNonHostPlayers.every((p) => p.ready);
+  const readyParticipants = useMemo(() => {
+    if (!isNewYear) return players;
+    const host = players.find((p) => p.id === room.meta.hostId);
+    const readyOthers = players.filter(
+      (p) => p.id !== room.meta.hostId && p.online !== false && p.ready
+    );
+    return host ? [host, ...readyOthers] : readyOthers;
+  }, [isNewYear, players, room.meta.hostId]);
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -785,7 +793,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const targetScore = musicSettings?.targetScore || 3000;
   const pickTimeLimitSec = musicSettings?.pickTimeLimitSec || 45;
   const needsMorePlayers =
-    isMusicQuiz && musicMode === 'versus' && activePlayers.length < 2;
+    isMusicQuiz &&
+    musicMode === 'versus' &&
+    (isNewYear ? readyParticipants.length : activePlayers.length) < 2;
   const activeMusicTracks = useMemo(() => musicTracks || [], [musicTracks]);
   const maxMusicCount =
     musicSettings.totalAvailable ||
@@ -1889,10 +1899,11 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   // --- Start Game (supports Quick Quiz, Music Quiz, Time Bomb, Night of the Ninja & Draw & Guess) ---
-  const cardNeedsMorePlayers = (isTimeBomb || isNinja) && players.length < 4;
+  const participantCount = isNewYear ? readyParticipants.length : players.length;
+  const cardNeedsMorePlayers = (isTimeBomb || isNinja) && participantCount < 4;
   const cardTooManyPlayers =
-    (isTimeBomb && players.length > 8) || (isNinja && players.length > 11);
-  const drawNeedsMorePlayers = isDrawGuess && players.length < 2;
+    (isTimeBomb && participantCount > 8) || (isNinja && participantCount > 11);
+  const drawNeedsMorePlayers = isDrawGuess && participantCount < 2;
   const canStartContent = isTimeBomb || isNinja || isDrawGuess
     ? true
     : isMusicQuiz
@@ -1902,7 +1913,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     isMusicQuiz && musicMode === 'playlist' && loadingPlaylistId !== null;
   const canStartGame =
     isHost &&
-    allOthersReady &&
+    (isNewYear || allOthersReady) &&
+    room.meta.status === 'waiting' &&
     !hostStarting &&
     canStartContent &&
     !cardNeedsMorePlayers &&
@@ -1912,18 +1924,32 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     !isPlaylistLoading;
   const startBlockedReason = cardTooManyPlayers
     ? isTimeBomb
-      ? '人數超過上限（拆彈危機最多 8 人）'
-      : '人數超過上限（忍者之夜最多 11 人）'
+      ? isNewYear
+        ? '已準備人數超過上限（拆彈危機最多 8 人）'
+        : '人數超過上限（拆彈危機最多 8 人）'
+      : isNewYear
+        ? '已準備人數超過上限（忍者之夜最多 11 人）'
+        : '人數超過上限（忍者之夜最多 11 人）'
     : cardNeedsMorePlayers
       ? adapter.mode === 'local'
-        ? '至少需 4 人（可投放模擬玩家）'
-        : '至少需 4 人'
+        ? isNewYear
+          ? '已準備至少需 4 人（含房主，可投放模擬玩家）'
+          : '至少需 4 人（可投放模擬玩家）'
+        : isNewYear
+          ? '已準備至少需 4 人（含房主）'
+          : '至少需 4 人'
       : drawNeedsMorePlayers
         ? adapter.mode === 'local'
-          ? '至少需 2 人（可投放模擬玩家）'
-          : '至少需 2 人'
+          ? isNewYear
+            ? '已準備至少需 2 人（含房主，可投放模擬玩家）'
+            : '至少需 2 人（可投放模擬玩家）'
+          : isNewYear
+            ? '已準備至少需 2 人（含房主）'
+            : '至少需 2 人'
         : needsMorePlayers
-          ? `互相出題至少需 2 人`
+          ? isNewYear
+            ? '互相出題已準備至少需 2 人（含房主）'
+            : '互相出題至少需 2 人'
           : isPlaylistLoading
             ? '歌單載入中...'
             : !canStartContent
@@ -1936,6 +1962,11 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     if (!canStartGame) {
       return;
     }
+
+    const participants = isNewYear ? readyParticipants : players;
+    const playingIdsPatch: string[] | null = isNewYear
+      ? participants.map((p) => p.id)
+      : null;
 
     if (wardrobeOpen) {
       setWardrobeOpen(false);
@@ -1952,7 +1983,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     try {
     // Sync host sitting down on a free chair so ALL players see the host sit
-    const hostSeat = pickSeatForPlayer(currentUserId, players, maxPlayers);
+    const hostSeat = pickSeatForPlayer(currentUserId, participants, maxPlayers);
     await adapter.updatePlayer(room.meta.code, currentUserId, {
       pos: {
         x: hostSeat.x,
@@ -1973,7 +2004,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         drawerState,
         hostSecret,
       } = createInitialDrawGuessRound({
-        players,
+        players: participants,
         settings: drawGuessSettings,
         now: startedAt,
         roundIndex: 0,
@@ -1994,6 +2025,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
+        'meta/playingPlayerIds': playingIdsPatch,
         'meta/wardrobeLock': null,
         'meta/kickEvent': null,
         actions: null,
@@ -2003,7 +2035,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           roundStartedAt: adapter.getServerTimestamp() as number,
         },
       };
-      for (const p of players) {
+      for (const p of participants) {
         updates[`players/${p.id}/score`] = 0;
         updates[`players/${p.id}/correctCount`] = 0;
         updates[`players/${p.id}/streak`] = 0;
@@ -2015,7 +2047,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       if (!room.meta.historyId) updates['meta/historyId'] = activeHistoryId;
       await adapter.patchRoom(room.meta.code, updates);
       if (room.meta.historyId && adapter.updateHistory) {
-        const playersMap = buildHistoryPlayersMap(players);
+        const playersMap = buildHistoryPlayersMap(participants);
         void adapter
           .updateHistory(activeHistoryId, {
             status: 'playing',
@@ -2038,7 +2070,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         state: tbState,
         hostSecret,
         privateStates,
-      } = createInitialTimeBombGame(players, timeBombSettings, startedAt);
+      } = createInitialTimeBombGame(participants, timeBombSettings, startedAt);
 
       if (adapter.clearRoomPrivateData) {
         await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
@@ -2055,13 +2087,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
+        'meta/playingPlayerIds': playingIdsPatch,
         'meta/wardrobeLock': null,
         'meta/kickEvent': null,
         actions: null,
         ...buildGameFeedClearPatch(room.feed),
         state: tbState,
       };
-      for (const p of players) {
+      for (const p of participants) {
         updates[`players/${p.id}/score`] = 0;
         updates[`players/${p.id}/correctCount`] = 0;
         updates[`players/${p.id}/streak`] = 0;
@@ -2073,7 +2106,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       if (!room.meta.historyId) updates['meta/historyId'] = activeHistoryId;
       await adapter.patchRoom(room.meta.code, updates);
       if (room.meta.historyId && adapter.updateHistory) {
-        const playersMap = buildHistoryPlayersMap(players);
+        const playersMap = buildHistoryPlayersMap(participants);
         void adapter
           .updateHistory(activeHistoryId, {
             status: 'playing',
@@ -2096,7 +2129,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         state: ninjaState,
         hostSecret,
         privateStates,
-      } = createInitialNinjaGame(players, ninjaSettings, startedAt);
+      } = createInitialNinjaGame(participants, ninjaSettings, startedAt);
 
       if (adapter.clearRoomPrivateData) {
         await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
@@ -2113,13 +2146,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
+        'meta/playingPlayerIds': playingIdsPatch,
         'meta/wardrobeLock': null,
         'meta/kickEvent': null,
         actions: null,
         ...buildGameFeedClearPatch(room.feed),
         state: ninjaState,
       };
-      for (const p of players) {
+      for (const p of participants) {
         updates[`players/${p.id}/score`] = 0;
         updates[`players/${p.id}/correctCount`] = 0;
         updates[`players/${p.id}/streak`] = 0;
@@ -2131,7 +2165,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       if (!room.meta.historyId) updates['meta/historyId'] = activeHistoryId;
       await adapter.patchRoom(room.meta.code, updates);
       if (room.meta.historyId && adapter.updateHistory) {
-        const playersMap = buildHistoryPlayersMap(players);
+        const playersMap = buildHistoryPlayersMap(participants);
         void adapter
           .updateHistory(activeHistoryId, {
             status: 'playing',
@@ -2150,7 +2184,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     if (isMusicQuiz) {
       if (musicMode === 'versus') {
-        const turnOrder = activePlayers.map((p) => p.id);
+        const turnOrder = (isNewYear ? participants : activePlayers).map((p) => p.id);
         const startState: MusicGameState = {
           mode: 'versus',
           phase: 'picking',
@@ -2171,13 +2205,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
         const updates: Record<string, unknown> = {
           'meta/status': 'playing',
+          'meta/playingPlayerIds': playingIdsPatch,
           'meta/wardrobeLock': null,
           'meta/kickEvent': null,
           actions: null,
           ...buildGameFeedClearPatch(room.feed),
           state: startState,
         };
-        for (const p of players) {
+        for (const p of participants) {
           updates[`players/${p.id}/score`] = 0;
           updates[`players/${p.id}/correctCount`] = 0;
           updates[`players/${p.id}/streak`] = 0;
@@ -2190,7 +2225,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         if (!room.meta.historyId) updates['meta/historyId'] = activeHistoryId;
         await adapter.patchRoom(room.meta.code, updates);
         if (room.meta.historyId && adapter.updateHistory) {
-          const playersMap = buildHistoryPlayersMap(players);
+          const playersMap = buildHistoryPlayersMap(participants);
           void adapter
             .updateHistory(activeHistoryId, {
               status: 'playing',
@@ -2205,7 +2240,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             .catch(() => {});
         } else if (adapter.recordHistory) {
           const resetPlayers: Record<string, PlayerState> = {};
-          players.forEach((p) => {
+          participants.forEach((p) => {
             resetPlayers[p.id] = {
               ...p,
               score: 0,
@@ -2268,6 +2303,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
+        'meta/playingPlayerIds': playingIdsPatch,
         'meta/wardrobeLock': null,
         'meta/kickEvent': null,
         'meta/settings/trackIds': shuffledIds,
@@ -2276,7 +2312,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         ...buildGameFeedClearPatch(room.feed),
         state: startState,
       };
-      for (const p of players) {
+      for (const p of participants) {
         updates[`players/${p.id}/score`] = 0;
         updates[`players/${p.id}/correctCount`] = 0;
         updates[`players/${p.id}/streak`] = 0;
@@ -2285,7 +2321,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       }
       await adapter.patchRoom(room.meta.code, updates);
       if (room.meta.historyId && adapter.updateHistory) {
-        const playersMap = buildHistoryPlayersMap(players);
+        const playersMap = buildHistoryPlayersMap(participants);
         void adapter
           .updateHistory(activeHistoryId, {
             status: 'playing',
@@ -2299,10 +2335,25 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           })
           .catch(() => {});
       } else if (adapter.recordHistory) {
+        const resetPlayers: Record<string, PlayerState> = {};
+        participants.forEach((p) => {
+          resetPlayers[p.id] = {
+            ...p,
+            score: 0,
+            correctCount: 0,
+            streak: 0,
+            maxStreak: 0,
+            totalResponseMs: 0,
+          };
+        });
         void adapter
           .recordHistory(
             buildHistoryEntryFromRoom(
-              { ...room, meta: { ...room.meta, historyId: activeHistoryId } },
+              {
+                ...room,
+                meta: { ...room.meta, historyId: activeHistoryId },
+                players: resetPlayers,
+              },
               {
                 id: activeHistoryId,
                 status: 'playing',
@@ -2381,6 +2432,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
     const updates: Record<string, unknown> = {
       'meta/status': 'playing',
+      'meta/playingPlayerIds': playingIdsPatch,
       'meta/wardrobeLock': null,
       'meta/kickEvent': null,
       'meta/settings/bankId': safeBankId,
@@ -2392,7 +2444,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       actions: null,
       state: startState,
     };
-    for (const p of players) {
+    for (const p of participants) {
       updates[`players/${p.id}/score`] = 0;
       updates[`players/${p.id}/correctCount`] = 0;
       updates[`players/${p.id}/streak`] = 0;
@@ -2402,7 +2454,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     await adapter.patchRoom(room.meta.code, updates);
     if (room.meta.historyId && adapter.updateHistory) {
-      const playersMap = buildHistoryPlayersMap(players);
+      const playersMap = buildHistoryPlayersMap(participants);
       void adapter
         .updateHistory(activeHistoryId, {
           status: 'playing',
@@ -2419,7 +2471,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         .catch(() => {});
     } else if (adapter.recordHistory) {
       const resetPlayers: Record<string, PlayerState> = {};
-      players.forEach((p) => {
+      participants.forEach((p) => {
         resetPlayers[p.id] = {
           ...p,
           score: 0,
@@ -2555,7 +2607,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   }, [room.meta.settings]);
 
   const handleToggleReady = () => {
-    if (isHost || hostStarting) return;
+    if (isHost || hostStarting || room.meta.status !== 'waiting') return;
     const nextReady = !Boolean(me?.ready);
     void adapter.updatePlayer(room.meta.code, currentUserId, {
       ready: nextReady,

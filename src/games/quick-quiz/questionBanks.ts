@@ -5,12 +5,14 @@ import {
   getQuestionDifficulty,
 } from './difficulty';
 import { ANIME_QUESTIONS } from './banks/anime';
+import { BASEBALL_QUESTIONS } from './banks/baseball';
 import { ELEMENTARY_QUESTIONS } from './banks/elementary';
 import { GAMING_QUESTIONS } from './banks/gaming';
 import { GENERAL_QUESTIONS } from './banks/general';
 import { HIGH_SCHOOL_QUESTIONS } from './banks/highSchool';
 import { HK_DRAMA_QUESTIONS } from './banks/hkDrama';
 import { JUNIOR_HIGH_QUESTIONS } from './banks/juniorHigh';
+import { NBA_QUESTIONS } from './banks/nba';
 import { TW_DRAMA_QUESTIONS } from './banks/twDrama';
 
 export const DEFAULT_BANK_ID = 'general';
@@ -79,6 +81,20 @@ export const BUILTIN_QUESTION_BANKS: QuestionBank[] = [
     icon: '🎬',
     description: '經典港片、周星馳名作與 TVB 傳奇港劇（200 題）',
     questions: tagBankDifficulty('hk-drama', HK_DRAMA_QUESTIONS),
+  },
+  {
+    id: 'baseball',
+    name: '棒球',
+    icon: '⚾',
+    description: '中職、日職、MLB、國際賽與台日韓啦啦隊應援（200 題）',
+    questions: tagBankDifficulty('baseball', BASEBALL_QUESTIONS),
+  },
+  {
+    id: 'nba',
+    name: 'NBA',
+    icon: '🏀',
+    description: '傳奇球星、現役巨星、球隊文化、規則與紀錄（200 題）',
+    questions: tagBankDifficulty('nba', NBA_QUESTIONS),
   },
 ];
 

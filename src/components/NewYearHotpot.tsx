@@ -709,6 +709,139 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
             }`}
           />
 
+          {/* Cooking Master Boy (中華一番) Golden Light Burst & Soaring Golden Dragon when 8/8 complete! */}
+          {isGoldenPot && (
+            <>
+              {/* Blinding rotating golden sunburst rays radiating from the pot */}
+              <motion.div
+                aria-hidden="true"
+                animate={{ rotate: 360, scale: [0.95, 1.08, 0.95] }}
+                transition={{
+                  rotate: { repeat: Infinity, duration: 14, ease: 'linear' },
+                  scale: { repeat: Infinity, duration: 2.2, ease: 'easeInOut' },
+                }}
+                className="pointer-events-none absolute left-1/2 top-[34%] h-[260px] w-[260px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-90 sm:h-[340px] sm:w-[340px]"
+                style={{
+                  background:
+                    'repeating-conic-gradient(from 0deg, rgba(254,240,138,0.88) 0deg 8deg, rgba(250,204,21,0.06) 8deg 22.5deg)',
+                  maskImage: 'radial-gradient(circle, rgba(0,0,0,1) 12%, rgba(0,0,0,0.68) 46%, rgba(0,0,0,0) 72%)',
+                  WebkitMaskImage:
+                    'radial-gradient(circle, rgba(0,0,0,1) 12%, rgba(0,0,0,0.68) 46%, rgba(0,0,0,0) 72%)',
+                }}
+              />
+              {/* Intense white-gold core flash rising from soup */}
+              <motion.div
+                aria-hidden="true"
+                animate={{ opacity: [0.55, 0.95, 0.55], scaleX: [0.9, 1.12, 0.9] }}
+                transition={{ repeat: Infinity, duration: 1.8, ease: 'easeInOut' }}
+                className="pointer-events-none absolute bottom-[52%] left-1/2 h-36 w-20 -translate-x-1/2 rounded-full bg-gradient-to-t from-yellow-300/95 via-amber-100/75 to-transparent blur-md sm:h-48 sm:w-28"
+              />
+              {/* Soaring Golden Eastern Dragon (金龍昇天) erupting from the pot! */}
+              <motion.svg
+                aria-hidden="true"
+                viewBox="0 0 220 200"
+                animate={{
+                  y: [16, -24, -18, 12],
+                  x: [-4, 6, -6, -4],
+                  opacity: [0, 1, 1, 0],
+                  scale: [0.68, 1.04, 1.08, 0.85],
+                }}
+                transition={{
+                  repeat: Infinity,
+                  duration: 4.8,
+                  times: [0, 0.25, 0.78, 1],
+                  ease: 'easeInOut',
+                }}
+                className="pointer-events-none absolute -top-24 left-1/2 z-20 h-40 w-44 -translate-x-1/2 overflow-visible drop-shadow-[0_0_16px_rgba(250,204,21,0.95)] sm:-top-32 sm:h-52 sm:w-56"
+              >
+                <defs>
+                  <linearGradient id="nyGoldDragonBody" x1="0%" y1="100%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#f59e0b" />
+                    <stop offset="45%" stopColor="#facc15" />
+                    <stop offset="85%" stopColor="#fef08a" />
+                    <stop offset="100%" stopColor="#ffffff" />
+                  </linearGradient>
+                  <linearGradient id="nyGoldDragonMane" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#dc2626" />
+                    <stop offset="100%" stopColor="#f97316" />
+                  </linearGradient>
+                </defs>
+                {/* Swirling auspicious clouds around base */}
+                <path
+                  d="M68 158 C56 156, 54 142, 68 140 C72 130, 92 128, 98 140 C110 138, 114 156, 98 158 Z"
+                  fill="#fef9c3"
+                  opacity="0.72"
+                />
+                <path
+                  d="M126 146 C116 144, 116 132, 128 130 C134 122, 150 122, 154 132 C164 134, 162 146, 150 146 Z"
+                  fill="#fef3c7"
+                  opacity="0.68"
+                />
+                {/* Dragon serpentine body outline & glowing gold fill */}
+                <path
+                  d="M108 176 C84 158, 146 140, 126 112 C106 84, 58 96, 74 64 C84 44, 116 38, 138 50"
+                  fill="none"
+                  stroke="#92400e"
+                  strokeWidth="22"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M108 176 C84 158, 146 140, 126 112 C106 84, 58 96, 74 64 C84 44, 116 38, 138 50"
+                  fill="none"
+                  stroke="url(#nyGoldDragonBody)"
+                  strokeWidth="16"
+                  strokeLinecap="round"
+                />
+                {/* Belly cream highlight ribbon */}
+                <path
+                  d="M108 175 C87 158, 144 140, 126 114 C107 87, 63 97, 77 67 C86 48, 115 43, 136 52"
+                  fill="none"
+                  stroke="#fffbeb"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                  strokeDasharray="6 5"
+                  opacity="0.88"
+                />
+                {/* Flame-red dorsal spine fins */}
+                <path d="M122 126 L136 119 L127 110 Z" fill="url(#nyGoldDragonMane)" stroke="#7c2d12" strokeWidth="1" />
+                <path d="M103 95 L112 82 L117 94 Z" fill="url(#nyGoldDragonMane)" stroke="#7c2d12" strokeWidth="1" />
+                <path d="M74 74 L63 63 L77 62 Z" fill="url(#nyGoldDragonMane)" stroke="#7c2d12" strokeWidth="1" />
+                <path d="M98 46 L94 31 L107 41 Z" fill="url(#nyGoldDragonMane)" stroke="#7c2d12" strokeWidth="1" />
+                {/* Cute fierce Eastern dragon claws */}
+                <path d="M120 112 L134 110 M131 107 L137 110 L132 114" fill="none" stroke="#fef08a" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M78 78 L92 84 M88 81 L94 85 L88 88" fill="none" stroke="#fef08a" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+                {/* Ornate Golden Dragon Head */}
+                <g transform="translate(136, 48)">
+                  {/* Flowing crimson mane behind head */}
+                  <path d="M-8 -10 L-22 -24 L-12 -6 L-24 -8 L-10 4 Z" fill="url(#nyGoldDragonMane)" stroke="#7c2d12" strokeWidth="1.2" strokeLinejoin="round" />
+                  {/* Antlers */}
+                  <path d="M-4 -11 L-12 -28 L-18 -26 M-12 -28 L-9 -34" fill="none" stroke="#fde68a" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M4 -12 L2 -30 L-3 -33 M2 -30 L9 -33" fill="none" stroke="#fde68a" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                  {/* Snout & upper jaw */}
+                  <path d="M-12 -8 C-2 -18, 16 -14, 24 -3 L29 1 L18 5 L6 3 L-6 10 Z" fill="url(#nyGoldDragonBody)" stroke="#78350f" strokeWidth="1.8" strokeLinejoin="round" />
+                  {/* Open roaring lower jaw */}
+                  <path d="M-2 7 L20 12 L16 17 L-5 13 Z" fill="#f59e0b" stroke="#78350f" strokeWidth="1.6" strokeLinejoin="round" />
+                  {/* Roaring crimson mouth & golden fangs */}
+                  <path d="M4 3 L19 6 L16 12 L2 9 Z" fill="#991b1b" />
+                  <path d="M12 4 L14 8 L16 5 Z M15 11 L17 7 L18 11 Z" fill="#ffffff" />
+                  {/* Fierce glowing amber eye */}
+                  <ellipse cx="7" cy="-4" rx="4" ry="2.8" fill="#fef08a" stroke="#78350f" strokeWidth="1.2" />
+                  <circle cx="8" cy="-4" r="1.4" fill="#dc2626" />
+                  {/* Flowing golden dragon whiskers */}
+                  <path d="M22 0 Q38 -12 48 -2" fill="none" stroke="#fef08a" strokeWidth="2.2" strokeLinecap="round" />
+                  <path d="M20 4 Q36 10 46 2" fill="none" stroke="#facc15" strokeWidth="2" strokeLinecap="round" />
+                </g>
+                {/* Glowing Dragon Pearl (龍珠) */}
+                <circle cx="192" cy="40" r="9.5" fill="#fef08a" opacity="0.55" />
+                <circle cx="192" cy="40" r="5.8" fill="#ffffff" stroke="#f59e0b" strokeWidth="1.8" />
+                {/* Ascending gold sparkles */}
+                <path d="M52 108 L55 114 L61 117 L55 120 L52 126 L49 120 L43 117 L49 114 Z" fill="#ffffff" />
+                <path d="M168 92 L170 96 L174 98 L170 100 L168 104 L166 100 L162 98 L166 96 Z" fill="#fef08a" />
+                <path d="M62 28 L64 33 L69 35 L64 37 L62 42 L60 37 L55 35 L60 33 Z" fill="#fef08a" />
+              </motion.svg>
+            </>
+          )}
+
           {/* Curved Rising Steam Plumes (density scales with broth stage) */}
           <div className="pointer-events-none absolute -top-4 inset-x-0 flex justify-center gap-1.5 sm:-top-5 sm:gap-2">
             {Array.from({ length: soupPalette.steamCount }).map((_, idx) => (
@@ -1960,8 +2093,11 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         );
       })}
       <span
-        style={{ left: `${bedRect.cx}px`, top: `${bedRect.y + bedRect.h + 4}px` }}
-        className="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded-full bg-stone-950/65 px-2.5 py-0.5 text-[9.5px] font-black text-amber-200 shadow-xs backdrop-blur-[2px] sm:text-[10px]"
+        style={{
+          left: `${bedRect.cx}px`,
+          top: `${Math.max(4, bedRect.y - (bedRect.isCompact ? 22 : 30))}px`,
+        }}
+        className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-stone-950/70 px-2.5 py-0.5 text-[9.5px] font-black text-amber-200 shadow-xs backdrop-blur-[2px] sm:text-[10px]"
       >
         🌱 跨年共用菜圃（採收揭曉）
       </span>

@@ -60,6 +60,7 @@ export function buildReturnToWaitingPlayersPatch(
   nowTs: number
 ): Record<string, unknown> {
   const patch: Record<string, unknown> = {
+    'meta/playingPlayerIds': null,
     [`players/${room.meta.hostId}/pos/em`]: null,
   };
   for (const p of Object.values(room.players || {})) {

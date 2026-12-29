@@ -123,7 +123,16 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   const status = room.meta.status;
   const isWaiting = status === 'waiting';
   const isPlaying = status === 'playing';
-  const showStage = isWaiting || (isPlaying && !isCardGame);
+  const rawPlayingIds = room.meta.playingPlayerIds;
+  const playingIdSet = useMemo(() => {
+    if (!isPlaying && status !== 'finished') return null;
+    if (!Array.isArray(rawPlayingIds) || rawPlayingIds.length === 0) return null;
+    return new Set(rawPlayingIds);
+  }, [isPlaying, status, rawPlayingIds]);
+  const isSpectatingInWaiting =
+    playingIdSet !== null && !playingIdSet.has(currentUserId);
+  const effectiveIsWaiting = isWaiting || isSpectatingInWaiting;
+  const showStage = effectiveIsWaiting || (isPlaying && !isCardGame);
   const isStrictHost = Boolean(room.meta.strictHost);
 
   const gameMeta = getGameMeta(room.meta.gameId);
@@ -140,6 +149,18 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         }),
     [room.players]
   );
+  const gamePlayers = useMemo(
+    () => (playingIdSet ? players.filter((p) => playingIdSet.has(p.id)) : players),
+    [players, playingIdSet]
+  );
+  const gameRoom = useMemo<RoomData>(() => {
+    if (!playingIdSet) return room;
+    const filtered: Record<string, PlayerState> = {};
+    for (const p of gamePlayers) {
+      filtered[p.id] = p;
+    }
+    return { ...room, players: filtered };
+  }, [room, playingIdSet, gamePlayers]);
 
   // Portal container for game slim top status/countdown bars
   const [topBarEl, setTopBarEl] = useState<HTMLDivElement | null>(null);
@@ -298,8 +319,8 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         ? Object.keys(roundSolves).filter((uid) => uid !== pickerId)
         : [];
       const totalGuessers = isVersus
-        ? Math.max(1, players.length - (pickerId ? 1 : 0))
-        : players.length;
+        ? Math.max(1, gamePlayers.length - (pickerId ? 1 : 0))
+        : gamePlayers.length;
 
       let artworkUrl: string | null = null;
       if (musicState.phase === 'reveal') {
@@ -332,7 +353,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
       const isReveal = stageMode === 'reveal';
       const hasTargetWinner =
         isVersus &&
-        players.some((p) => (p.score || 0) >= (musicState.targetScore || 3000));
+        gamePlayers.some((p) => (p.score || 0) >= (musicState.targetScore || 3000));
       const isEnding =
         hasTargetWinner ||
         (!isVersus && musicState.roundIndex + 1 >= musicState.totalRounds);
@@ -419,7 +440,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
       return {
         stageMode,
         pickerId: null,
-        totalGuessers: players.length,
+        totalGuessers: gamePlayers.length,
         answeredPlayerIds,
         roundResults: quizState.lastRoundResults ?? null,
         remainingSec: liveRemainingSec ?? fallbackRemaining,
@@ -452,7 +473,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
     return {
       stageMode: 'question' as const,
       pickerId: null,
-      totalGuessers: players.length,
+      totalGuessers: gamePlayers.length,
       answeredPlayerIds: [] as string[],
       roundResults: null,
       remainingSec: undefined,
@@ -472,7 +493,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
     musicState,
     quizState,
     room.actions,
-    players,
+    gamePlayers,
     musicTracks,
     adapter,
     liveRemainingSec,
@@ -533,13 +554,13 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   return (
     <div
       className={`mx-auto w-full space-y-2 transition-[max-width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:space-y-3 ${
-        isWaiting || isCardGame ? 'max-w-5xl pb-8' : 'max-w-4xl pb-4'
+        effectiveIsWaiting || isCardGame ? 'max-w-5xl pb-8' : 'max-w-4xl pb-4'
       }`}
     >
       {/* Portal slot for slim playing-mode top status bar */}
       <div
         ref={setTopBarEl}
-        className={isPlaying ? 'empty:hidden' : 'hidden'}
+        className={isPlaying && !isSpectatingInWaiting ? 'empty:hidden' : 'hidden'}
       />
 
       {isHostOffline && isStrictHost && currentUserId !== room.meta.hostId && (
@@ -558,31 +579,44 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         </div>
       )}
 
+      {isSpectatingInWaiting && (
+        <div className="flex items-center justify-center gap-2 rounded-2xl border border-amber-400/50 bg-stone-950/85 px-3.5 py-2 text-xs font-extrabold text-amber-200 shadow-sm backdrop-blur-xs">
+          <span>🎮</span>
+          <span>
+            {gameMeta.title} 進行中（{gamePlayers.length} 人已入場）— 你可繼續留在廣場／菜園自由活動！
+          </span>
+        </div>
+      )}
+
       {/* Single Persistent LobbyRoomStage — NEVER unmounts between waiting / picking / question / reveal */}
       {showStage && (
         <LobbyRoomStage
           roomCode={room.meta.code}
-          players={players}
-          maxPlayers={isPlaying ? Math.max(maxPlayers, players.length) : maxPlayers}
+          players={effectiveIsWaiting ? players : gamePlayers}
+          maxPlayers={
+            !effectiveIsWaiting && isPlaying
+              ? Math.max(maxPlayers, gamePlayers.length)
+              : maxPlayers
+          }
           hostId={room.meta.hostId}
           currentUserId={currentUserId}
-          stageMode={isWaiting ? 'waiting' : playingStageProps?.stageMode || 'question'}
-          hostStarting={isWaiting ? (waitingState?.hostStarting ?? false) : false}
-          canAddBot={isWaiting ? (waitingState?.canAddBot ?? false) : false}
+          stageMode={effectiveIsWaiting ? 'waiting' : playingStageProps?.stageMode || 'question'}
+          hostStarting={effectiveIsWaiting ? (waitingState?.hostStarting ?? false) : false}
+          canAddBot={effectiveIsWaiting ? (waitingState?.canAddBot ?? false) : false}
           onAddBot={stageCallbacks.onAddBot}
           onMovePose={stageCallbacks.onMovePose}
           onChairClick={stageCallbacks.onChairClick}
           getNow={() => adapter.getServerNow()}
-          wardrobeLockOwner={isWaiting ? (waitingState?.wardrobeLockOwner ?? null) : null}
+          wardrobeLockOwner={effectiveIsWaiting ? (waitingState?.wardrobeLockOwner ?? null) : null}
           onWardrobeClick={stageCallbacks.onWardrobeClick}
           onArcadeClick={stageCallbacks.onArcadeClick}
           onCancelPendingProp={stageCallbacks.onCancelPendingProp}
           onPlayerClick={stageCallbacks.onPlayerClick}
-          kickEvent={isWaiting ? (room.meta.kickEvent ?? null) : null}
-          readyCount={isWaiting ? (waitingState?.readyCount ?? readyNonHostCount) : readyNonHostCount}
-          totalReadyTarget={isWaiting ? (waitingState?.totalReadyTarget ?? nonHostPlayers.length) : nonHostPlayers.length}
-          canStartGame={isWaiting ? (waitingState?.canStartGame ?? false) : false}
-          startBlockedReason={isWaiting ? (waitingState?.startBlockedReason ?? null) : null}
+          kickEvent={effectiveIsWaiting ? (room.meta.kickEvent ?? null) : null}
+          readyCount={effectiveIsWaiting ? (waitingState?.readyCount ?? readyNonHostCount) : readyNonHostCount}
+          totalReadyTarget={effectiveIsWaiting ? (waitingState?.totalReadyTarget ?? nonHostPlayers.length) : nonHostPlayers.length}
+          canStartGame={effectiveIsWaiting ? (waitingState?.canStartGame ?? false) : false}
+          startBlockedReason={effectiveIsWaiting ? (waitingState?.startBlockedReason ?? null) : null}
           onStartGame={stageCallbacks.onStartGame}
           gameIcon={waitingState?.gameIcon ?? gameMeta.icon}
           gameTitle={waitingState?.gameTitle ?? gameMeta.title}
@@ -608,7 +642,9 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           onNextAction={stageCallbacks.onNextAction}
           theme={theme}
           isCurrentReady={waitingState?.isCurrentReady ?? false}
-          onToggleReady={stageCallbacks.onToggleReady}
+          onToggleReady={
+            isSpectatingInWaiting ? undefined : stageCallbacks.onToggleReady
+          }
           nyCountdownTargetAt={waitingState?.nyCountdownTargetAt ?? null}
           onStartTrialCountdown={stageCallbacks.onStartTrialCountdown}
           onTriggerNewYearAction={stageCallbacks.onTriggerNewYearAction}
@@ -629,7 +665,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
       )}
 
       {/* Active View Body (modals/notices in waiting, question/guess UI in playing, scoreboard in finished) */}
-      {isWaiting ? (
+      {effectiveIsWaiting ? (
         <WaitingRoomView
           room={room}
           currentUserId={currentUserId}
@@ -653,7 +689,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
             case 'time-bomb':
               return (
                 <TimeBombView
-                  room={room}
+                  room={gameRoom}
                   currentUserId={currentUserId}
                   adapter={adapter}
                   onBackToLobby={() => void onLeave()}
@@ -662,7 +698,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
             case 'night-of-the-ninja':
               return (
                 <NightOfTheNinjaView
-                  room={room}
+                  room={gameRoom}
                   currentUserId={currentUserId}
                   adapter={adapter}
                   onBackToLobby={() => void onLeave()}
@@ -671,7 +707,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
             case 'draw-and-guess':
               return (
                 <DrawGuessView
-                  room={room}
+                  room={gameRoom}
                   currentUserId={currentUserId}
                   adapter={adapter}
                   onBackToLobby={async () => {
@@ -694,7 +730,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
             case 'music-quiz':
               return (
                 <MusicQuizView
-                  room={room}
+                  room={gameRoom}
                   currentUserId={currentUserId}
                   tracks={musicTracks}
                   adapter={adapter}
@@ -709,7 +745,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
             default:
               return (
                 <QuickQuizView
-                  room={room}
+                  room={gameRoom}
                   currentUserId={currentUserId}
                   customQuestions={customQuestions}
                   adapter={adapter}

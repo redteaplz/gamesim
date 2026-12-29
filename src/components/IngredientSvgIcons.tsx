@@ -38,11 +38,40 @@ export function renderExtraIngredientSvg(
     case 'wagyu':
       return (
         <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
-          <path d="M5 17.5 C4.5 9.5, 12 5.5, 20.5 7.5 C27 9, 28.5 15.5, 25 22 C22 27.2, 12.5 27.5, 8 24 C6 22.5, 5.2 20.2, 5 17.5 Z" fill="#9f1239" stroke="#4c0519" strokeWidth="1.6" />
-          <path d="M8.5 17 C8.5 11.8, 13.5 9.2, 19.5 10.8 C23.8 12, 24.8 16, 22.5 20.2 C20.2 24.2, 13.5 24.5, 10.2 22 Z" fill="#e11d48" />
-          <path d="M9.5 14 Q14.5 11.5 21.5 13.5" fill="none" stroke="#fff1f2" strokeWidth="1.8" strokeLinecap="round" />
-          <path d="M9 17.8 Q15.5 15 22.5 17.2" fill="none" stroke="#ffe4e6" strokeWidth="1.5" strokeLinecap="round" />
-          <path d="M11 21.2 Q16 19 20.8 20.8" fill="none" stroke="#fecdd3" strokeWidth="1.4" strokeLinecap="round" />
+          <defs>
+            <linearGradient id="wagyuPlate" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#334155" />
+              <stop offset="100%" stopColor="#0f172a" />
+            </linearGradient>
+            <linearGradient id="wagyuMeat" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fb7185" />
+              <stop offset="45%" stopColor="#e11d48" />
+              <stop offset="100%" stopColor="#9f1239" />
+            </linearGradient>
+          </defs>
+          {/* Dark slate luxury platter with gold rim */}
+          <ellipse cx="16" cy="20.5" rx="13.5" ry="7.8" fill="url(#wagyuPlate)" stroke="#facc15" strokeWidth="1.2" />
+          <ellipse cx="16" cy="20.2" rx="11.5" ry="6.1" fill="none" stroke="#fef08a" strokeWidth="0.45" opacity="0.55" />
+          {/* 3D steak side thickness */}
+          <path d="M6.2 15.8 C6 18.8, 7.6 22.8, 13 23.6 C19.5 24.6, 25.4 22.4, 25.8 18.6 L25.8 16.2 C24.8 19.6, 19.2 21.6, 13 20.6 C8.2 19.8, 6.4 17.5, 6.2 15.8 Z" fill="#6b0f2b" stroke="#3b0716" strokeWidth="1.0" strokeLinejoin="round" />
+          {/* A5 Wagyu top cut silhouette */}
+          <path d="M6.2 15.8 C6.4 10.6, 12.2 8.2, 18.8 9.2 C23.8 10, 26.2 12.8, 25.8 16.2 C25.2 19.8, 19.5 21.8, 13.2 20.8 C8.5 20, 6 18.2, 6.2 15.8 Z" fill="url(#wagyuMeat)" stroke="#4c0519" strokeWidth="1.25" strokeLinejoin="round" />
+          {/* Outer delicate fat cap sheen */}
+          <path d="M7.6 14.5 C8.5 11.2, 13 9.7, 18.5 10.5 C22.5 11.1, 24.3 13, 24.2 15.2" fill="none" stroke="#fff1f2" strokeWidth="1.45" strokeLinecap="round" opacity="0.88" />
+          {/* Intricate A5 snowflake marbling (霜降油花) */}
+          <path d="M9 13.8 Q12.8 11.6 16.6 13.1 T23 12.9" fill="none" stroke="#fff1f2" strokeWidth="1.05" strokeLinecap="round" opacity="0.92" />
+          <path d="M8.5 16.4 Q12.4 14.4 16.2 15.8 T23.8 15.2" fill="none" stroke="#ffe4e6" strokeWidth="1.0" strokeLinecap="round" opacity="0.92" />
+          <path d="M10.2 18.6 Q14.2 16.8 18.5 18.1 T22.6 17.5" fill="none" stroke="#fecdd3" strokeWidth="0.95" strokeLinecap="round" opacity="0.9" />
+          <path d="M11.6 11.2 L12.8 14.8 L11.4 18.2 M16.4 10.6 L17.3 14.6 L16.2 19.1 M20.6 11.8 L19.8 15.4 L20.9 18.3" fill="none" stroke="#fff1f2" strokeWidth="0.72" strokeLinecap="round" opacity="0.85" />
+          <path d="M14.2 12.5 L15.4 14.2 M18.6 13.5 L19.6 15.6 M13.8 16.6 L15.1 18.4" fill="none" stroke="#ffffff" strokeWidth="0.6" strokeLinecap="round" opacity="0.85" />
+          {/* Edible gold leaf accent on top */}
+          <path d="M14.4 13.1 L16.4 12.4 L17.2 14.0 L15.0 14.8 Z" fill="#fde047" stroke="#ca8a04" strokeWidth="0.5" opacity="0.95" />
+          {/* Tiny wasabi garnish */}
+          <circle cx="24.8" cy="21.2" r="2.0" fill="#84cc16" stroke="#3f6212" strokeWidth="0.65" />
+          <circle cx="24.3" cy="20.6" r="0.6" fill="#d9f99d" />
+          {/* Luxury gold sparkles */}
+          <path d="M5.2 5.2 L6.1 7.4 L8.3 8.3 L6.1 9.2 L5.2 11.4 L4.3 9.2 L2.1 8.3 L4.3 7.4 Z" fill="#fef08a" stroke="#ca8a04" strokeWidth="0.65" />
+          <path d="M26.8 4.4 L27.4 5.9 L29 6.5 L27.4 7.1 L26.8 8.6 L26.2 7.1 L24.6 6.5 L26.2 5.9 Z" fill="#ffffff" stroke="#d97706" strokeWidth="0.55" />
         </svg>
       );
     case 'gold_cabbage':
