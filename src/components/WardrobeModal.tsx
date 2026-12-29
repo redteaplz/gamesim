@@ -123,7 +123,7 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
                   <span>🚪</span> 角色衣櫥
                 </h2>
                 <p className="text-[11px] font-semibold text-stone-500">
-                  每次限 1 位玩家使用・自由選擇顏色與頭飾（開放重複搭配）
+                  自由選擇顏色與頭飾（開放多人同時換裝・重複搭配）
                 </p>
               </div>
               <button

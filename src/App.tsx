@@ -3,6 +3,7 @@ import { ArrowLeft, RefreshCw, WifiOff } from 'lucide-react';
 import { LobbyView } from './components/LobbyView';
 import { MaintenanceScreen } from './components/MaintenanceScreen';
 import { RoomStageShell } from './components/RoomStageShell';
+import { UiSchemeToggle } from './components/UiSchemeToggle';
 import {
   DEFAULT_PLAYLIST_ID,
   loadPresetPlaylist,
@@ -529,7 +530,7 @@ export function App({ adminBypass = false }: { adminBypass?: boolean }) {
       {/* Top Bar: only show Leave Room when inside a room/game, and connection alert only when Firebase has issues */}
       {(inRoom || showConnectionIssue) && (
         <header
-          className={`mx-auto mb-1.5 flex w-full max-w-5xl items-center sm:mb-3 ${
+          className={`mx-auto mb-1.5 flex w-full max-w-5xl items-center gap-2 sm:mb-3 ${
             inRoom ? 'justify-between' : 'justify-center'
           }`}
         >
@@ -551,6 +552,8 @@ export function App({ adminBypass = false }: { adminBypass?: boolean }) {
               <span>連線中斷，重連中...</span>
             </div>
           )}
+
+          {inRoom && <UiSchemeToggle />}
         </header>
       )}
 
@@ -585,14 +588,17 @@ export function App({ adminBypass = false }: { adminBypass?: boolean }) {
             theme={theme}
             isLocalMode={adapter.mode === 'local'}
             versionFooter={
-              <div className="mt-4 text-center text-xs font-semibold text-stone-500/80">
-                派對遊戲{' '}
-                <span
-                  onClick={handleVersionTap}
-                  className="select-none font-mono text-[11px] font-bold"
-                >
-                  {APP_VERSION}
-                </span>
+              <div className="mt-4 flex flex-col items-center gap-2 text-center text-xs font-semibold text-stone-500/80">
+                <UiSchemeToggle />
+                <div>
+                  派對遊戲{' '}
+                  <span
+                    onClick={handleVersionTap}
+                    className="select-none font-mono text-[11px] font-bold"
+                  >
+                    {APP_VERSION}
+                  </span>
+                </div>
               </div>
             }
           />

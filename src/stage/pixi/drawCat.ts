@@ -17,7 +17,8 @@ export type CatMode =
   | 'scratch'
   | 'eat'
   | 'fight'
-  | 'alert';
+  | 'alert'
+  | 'balloon_pop';
 
 const HAPPY_REACTIONS = [
   '喵～',
@@ -119,6 +120,10 @@ export class LobbyCatEntity {
   private happyTimer = 0;
   private wandTimer = 0;
   private scratchTimer = 0;
+  private scratchAnchorX = 28;
+  private scratchAnchorY = 72;
+  private scratchAnchorFacing: 1 | -1 = 1;
+  private balloonLeapTimer = 0;
   private eatTimer = 0;
   private eatDuration = 2.8;
   private eatFood: CatFoodKind | null = null;
@@ -178,6 +183,7 @@ export class LobbyCatEntity {
     this.eatAnchorFacing = this.facing;
     this.offSchedulePos = true;
     this.wandTimer = 0;
+    this.scratchTimer = 0;
     this.happyTimer = 1.2;
     this.mode = 'eat';
     this.hopElapsed = 0;
@@ -188,11 +194,30 @@ export class LobbyCatEntity {
   public interactScratch(): { xPct: number; yPct: number } {
     this.mode = 'scratch';
     this.scratchTimer = 4.2;
+    this.scratchAnchorX = this.xPct;
+    this.scratchAnchorY = this.yPct;
+    this.scratchAnchorFacing = this.facing;
+    this.offSchedulePos = true;
     this.wandTimer = 0;
     this.happyTimer = 0;
     this.eatTimer = 0;
     this.eatFood = null;
     this.hopElapsed = 0;
+    this.clearBubble();
+    return { xPct: this.xPct, yPct: this.yPct };
+  }
+
+  public triggerBalloonPop(targetXPct: number): { xPct: number; yPct: number } {
+    this.facing = targetXPct >= this.xPct ? 1 : -1;
+    this.mode = 'balloon_pop';
+    this.balloonLeapTimer = 0.65;
+    this.wandTimer = 0;
+    this.scratchTimer = 0;
+    this.eatTimer = 0;
+    this.eatFood = null;
+    this.happyTimer = 0.9;
+    this.offSchedulePos = true;
+    this.hopElapsed = -1;
     this.clearBubble();
     return { xPct: this.xPct, yPct: this.yPct };
   }
@@ -203,6 +228,7 @@ export class LobbyCatEntity {
     this.reactionIdx += 1;
     this.mode = 'wand';
     this.wandTimer = 4.2;
+    this.scratchTimer = 0;
     this.happyTimer = 0;
     this.eatTimer = 0;
     this.eatFood = null;
@@ -246,7 +272,8 @@ export class LobbyCatEntity {
     fatLevel: 0 | 1 | 2 | 3 = this.fatLevel,
     override?: { xPct: number; yPct: number; facing: 1 | -1; mode: CatMode } | null,
     followTarget?: { xPct: number; yPct: number } | null,
-    alertTarget?: { xPct: number; yPct: number } | null
+    alertTarget?: { xPct: number; yPct: number } | null,
+    balloonTarget?: { xPct: number; yPct: number } | null
   ): void {
     this.scalePx = Math.min(1.12, Math.max(0.84, stageW / 860));
     this.fatLevel = fatLevel;
@@ -313,6 +340,7 @@ export class LobbyCatEntity {
     }
 
     const isEatingNow = this.eatTimer > 0 && override?.mode !== 'fight';
+    const isScratchingNow = this.scratchTimer > 0 && override?.mode !== 'fight';
     if (override?.mode === 'fight') {
       // Fighting strictly overrides wandering, following & active menu animations
       this.xPct = override.xPct;
@@ -321,11 +349,18 @@ export class LobbyCatEntity {
       this.offSchedulePos = false;
       this.eatTimer = 0;
       this.eatFood = null;
+      this.scratchTimer = 0;
+      this.balloonLeapTimer = 0;
       this.wandTimer = 0;
       this.happyTimer = 0;
       this.mode = 'fight';
       this.clearBubble();
-    } else if (alertTarget && !isEatingNow && !override) {
+    } else if (this.balloonLeapTimer > 0) {
+      // Mid-air leap popping the balloon!
+      this.balloonLeapTimer -= dtSec;
+      this.mode = 'balloon_pop';
+      this.offSchedulePos = true;
+    } else if (alertTarget && !isEatingNow && !isScratchingNow && !override) {
       // Bristle & stay on guard facing a cat-transformed player who gets too close!
       this.facing = alertTarget.xPct >= this.xPct ? 1 : -1;
       this.wandTimer = 0;
@@ -342,8 +377,35 @@ export class LobbyCatEntity {
       this.facing = this.eatAnchorFacing;
       this.mode = 'eat';
       this.offSchedulePos = true;
+    } else if (isScratchingNow) {
+      // Stay firmly planted at scratch anchor so the cat never slides while scratching!
+      this.scratchTimer -= dtSec;
+      this.xPct = this.scratchAnchorX;
+      this.yPct = this.scratchAnchorY;
+      this.facing = this.scratchAnchorFacing;
+      this.mode = 'scratch';
+      this.offSchedulePos = true;
+    } else if (balloonTarget && this.wandTimer <= 0 && !override) {
+      // Sprint after player holding an active unpopped balloon!
+      const bdx = balloonTarget.xPct - this.xPct;
+      const bdy = balloonTarget.yPct - this.yPct;
+      const bdist = Math.hypot(bdx, bdy);
+      const chaseSpeed = Math.max(13.2, 16.4 - this.fatVis * 0.75);
+      this.offSchedulePos = true;
+      if (bdist > 0.6) {
+        const step = Math.min(bdist, chaseSpeed * dtSec);
+        this.xPct += (bdx / bdist) * step;
+        this.yPct += (bdy / bdist) * step;
+        if (Math.abs(bdx) > 0.15) this.facing = bdx >= 0 ? 1 : -1;
+        this.walkPhase = (nowMs / 1000) * 16.0;
+        this.mode = 'walk';
+      } else {
+        this.facing = balloonTarget.xPct >= this.xPct ? 1 : -1;
+        this.mode = 'happy';
+      }
+      if (this.happyTimer > 0) this.happyTimer -= dtSec;
     } else if (followTarget && this.wandTimer <= 0 && !override) {
-      // Follow nearest player carrying cat_food!
+      // Follow nearest player carrying cat_food or sea_bream!
       const side = this.xPct <= followTarget.xPct ? -6.8 : 6.8;
       const desiredX = Math.max(10, Math.min(90, followTarget.xPct + side));
       const desiredY = Math.max(24, Math.min(88, followTarget.yPct + 1.5));
@@ -403,9 +465,6 @@ export class LobbyCatEntity {
       if (this.wandTimer > 0) {
         this.wandTimer -= dtSec;
         this.mode = 'wand';
-      } else if (this.scratchTimer > 0) {
-        this.scratchTimer -= dtSec;
-        this.mode = 'scratch';
       } else if (this.happyTimer > 0) {
         this.happyTimer -= dtSec;
         this.mode = 'happy';
@@ -477,6 +536,7 @@ export class LobbyCatEntity {
     const isGroom = this.mode === 'groom';
     const isYarn = this.mode === 'yarn';
     const isWand = this.mode === 'wand';
+    const isBalloonPop = this.mode === 'balloon_pop';
     const isScratch = this.mode === 'scratch';
     const isEat = this.mode === 'eat';
     const isFight = this.mode === 'fight';
@@ -485,15 +545,20 @@ export class LobbyCatEntity {
     const breath = Math.sin(timeSec * (isSleep ? 2.2 : isAlert ? 6.5 : 3.4)) * 0.9 * s;
     const walkBob = isWalk ? -Math.abs(Math.sin(this.walkPhase)) * 2.2 * s : 0;
     const wandLeapY = isWand ? -Math.max(0, Math.sin(timeSec * 6.5)) * 12 * s : 0;
+    const balloonLeapFrac = isBalloonPop
+      ? Math.max(0, Math.sin(Math.min(1, Math.max(0, 1 - this.balloonLeapTimer / 0.65)) * Math.PI))
+      : 0;
+    const balloonLeapY = isBalloonPop ? -balloonLeapFrac * 34 * s : 0;
     const scratchBobY = isScratch ? -Math.abs(Math.sin(timeSec * 16)) * 2.0 * s : 0;
     const fightBounceY = isFight ? -Math.abs(Math.sin(timeSec * 14)) * 5 * s : 0;
     const alertTrembleX = isAlert ? Math.sin(timeSec * 36) * 0.65 * s : 0;
-    const tailFreq = isFight ? 18 : isAlert ? 14 : isHappy || isWand || isEat || isScratch ? 12 : isYarn ? 9.5 : isSleep ? 1.5 : 3.2;
-    const tailAmp = isFight ? 11 : isAlert ? 9 : isHappy || isWand || isEat || isScratch ? 8.5 : isYarn ? 7.2 : isSleep ? 2.5 : 5.2;
+    const tailFreq = isFight ? 18 : isAlert || isBalloonPop ? 14 : isHappy || isWand || isEat || isScratch ? 12 : isYarn ? 9.5 : isSleep ? 1.5 : 3.2;
+    const tailAmp = isFight ? 11 : isAlert || isBalloonPop ? 9.5 : isHappy || isWand || isEat || isScratch ? 8.5 : isYarn ? 7.2 : isSleep ? 2.5 : 5.2;
 
-    // Ground soft contact shadow (scales wider as cat gets chonkier!)
-    g.ellipse(0, 3 * s, ((isSleep ? 18 : 16) + fat * 3.2) * s, (5.5 + fat * 0.7) * s)
-      .fill({ color: 0x0f172a, alpha: 0.34 });
+    // Ground soft contact shadow (shrinks while jumping high for balloon pop; scales wider as cat gets chonkier!)
+    const shadowScale = isBalloonPop ? Math.max(0.5, 1 - balloonLeapFrac * 0.45) : 1;
+    g.ellipse(0, 3 * s, ((isSleep ? 18 : 16) + fat * 3.2) * s * shadowScale, (5.5 + fat * 0.7) * s * shadowScale)
+      .fill({ color: 0x0f172a, alpha: 0.34 * shadowScale });
 
     // Palette: Warm Ginger-Cream Tabby Cat
     const FUR_MAIN = 0xf59e42;
@@ -503,9 +568,10 @@ export class LobbyCatEntity {
     const PINK_EAR = 0xfda4af;
 
     const baseX = alertTrembleX;
-    const baseY = hopY + walkBob + wandLeapY + scratchBobY + fightBounceY;
+    const baseY = hopY + walkBob + wandLeapY + balloonLeapY + scratchBobY + fightBounceY;
 
     g.scale.set(dir * squashX, squashY);
+    g.rotation = isBalloonPop ? -balloonLeapFrac * 0.3 : 0;
 
     if (isSleep) {
       // Curled sleeping cat loaf (gets hilariously round at fat 1..3!)
@@ -758,14 +824,24 @@ export class LobbyCatEntity {
       g.roundRect((2 + Math.max(0, -yarnBat) * 5) * s, (-4 - Math.max(0, -yarnBat) * 4) * s + baseY, 5.4 * s, 6.2 * s, 2.5 * s)
         .fill(FUR_LIGHT)
         .stroke({ color: FUR_OUTLINE, width: 1.2 * s });
-    } else if (isWand) {
-      // Reaching straight up toward the feather wand!
-      g.roundRect((5 + wandReach * 3) * s, (-5 - wandReach * 14) * s + baseY, 5.2 * s, 7.6 * s, 2.6 * s)
+    } else if (isWand || isBalloonPop) {
+      // Reaching straight up toward the feather wand or swiping at a balloon!
+      const reach = isBalloonPop ? balloonLeapFrac : wandReach;
+      const rightPawX = (5 + reach * 4) * s;
+      const rightPawY = (-5 - reach * (isBalloonPop ? 17 : 14)) * s + baseY;
+      g.roundRect(rightPawX, rightPawY, 5.2 * s, 7.6 * s, 2.6 * s)
         .fill(FUR_LIGHT)
         .stroke({ color: FUR_OUTLINE, width: 1.2 * s });
-      g.roundRect((-1 + wandReach * 4) * s, (-4 - wandReach * 10) * s + baseY, 5.2 * s, 7.2 * s, 2.6 * s)
+      g.roundRect((-1 + reach * 4) * s, (-4 - reach * 10) * s + baseY, 5.2 * s, 7.2 * s, 2.6 * s)
         .fill(FUR_LIGHT)
         .stroke({ color: FUR_OUTLINE, width: 1.2 * s });
+      if (isBalloonPop && reach > 0.35) {
+        for (const cxOff of [-1.2, 0.8, 2.8]) {
+          g.moveTo(rightPawX + (cxOff + 2.2) * s, rightPawY + 0.5 * s)
+            .lineTo(rightPawX + (cxOff + 3.4) * s, rightPawY - 3.6 * s)
+            .stroke({ color: 0xffffff, width: 1.15 * s, cap: 'round' });
+        }
+      }
     } else {
       g.roundRect((-6 + legStrideA) * s, -4.5 * s + baseY, 5.2 * s, 7.2 * s, 2.6 * s)
         .fill(FUR_LIGHT)

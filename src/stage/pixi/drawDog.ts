@@ -114,6 +114,15 @@ export class LobbyDogEntity {
   private eatAnchorFacing: 1 | -1 = -1;
   private offSchedulePos = false;
   private playKind: 'frisbee' | 'ball' | null = null;
+  private frisbeeFetch: {
+    phase: 'fly' | 'chase' | 'return';
+    originX: number;
+    originY: number;
+    landX: number;
+    landY: number;
+    flightElapsed: number;
+    flightDur: number;
+  } | null = null;
   private walkPhase = 0;
   private hopElapsed = -1;
   private bubbleTimer = 0;
@@ -160,6 +169,7 @@ export class LobbyDogEntity {
     this.offSchedulePos = true;
     this.playTimer = 0;
     this.playKind = null;
+    this.frisbeeFetch = null;
     this.happyTimer = 1.2;
     this.mode = 'eat';
     this.hopElapsed = 0;
@@ -169,19 +179,86 @@ export class LobbyDogEntity {
 
   public interactPlay(
     kind: 'frisbee' | 'ball',
-    customReaction?: string
+    customReaction?: string,
+    openPlaza = true
   ): { xPct: number; yPct: number; reaction: string } {
     const pool = kind === 'frisbee' ? DOG_FRISBEE_REACTIONS : DOG_BALL_REACTIONS;
     const reaction = customReaction || pool[this.reactionIdx % pool.length];
     this.reactionIdx += 1;
     this.playKind = kind;
-    this.playTimer = 3.8;
     this.eatTimer = 0;
     this.eatFood = null;
-    this.mode = kind;
-    this.hopElapsed = 0;
+    this.offSchedulePos = true;
     this.clearBubble();
+    if (kind === 'frisbee') {
+      // Pick a random direction and safe floor spot away from the dog
+      let landX = this.xPct;
+      let landY = this.yPct;
+      for (let i = 0; i < 20; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 20 + Math.random() * 20;
+        let tx = Math.max(14, Math.min(86, this.xPct + Math.cos(ang) * dist));
+        let ty = Math.max(30, Math.min(82, this.yPct + Math.sin(ang) * dist * 0.72));
+        if (!openPlaza) {
+          const safe = pushOutsideObstacles(tx, ty);
+          tx = Math.max(14, Math.min(86, safe.x));
+          ty = Math.max(30, Math.min(82, safe.y));
+        } else if (Math.hypot(tx - 50, ty - 56) < 16) {
+          continue;
+        }
+        if (Math.hypot(tx - this.xPct, ty - this.yPct) >= 16) {
+          landX = tx;
+          landY = ty;
+          break;
+        }
+      }
+      if (Math.hypot(landX - this.xPct, landY - this.yPct) < 8) {
+        landX = this.xPct > 50 ? 22 : 78;
+        landY = this.yPct > 56 ? 38 : 74;
+      }
+      this.facing = landX >= this.xPct ? 1 : -1;
+      this.frisbeeFetch = {
+        phase: 'fly',
+        originX: this.xPct,
+        originY: this.yPct,
+        landX,
+        landY,
+        flightElapsed: 0,
+        flightDur: 0.72,
+      };
+      this.playTimer = 5.5;
+      this.mode = 'walk';
+      this.hopElapsed = 0;
+    } else {
+      this.frisbeeFetch = null;
+      this.playTimer = 3.8;
+      this.mode = kind;
+      this.hopElapsed = 0;
+    }
     return { xPct: this.xPct, yPct: this.yPct, reaction };
+  }
+
+  public getFrisbeeRenderState(): {
+    xPct: number;
+    yPct: number;
+    heightPx: number;
+    spin: number;
+    onGround: boolean;
+  } | null {
+    const f = this.frisbeeFetch;
+    if (!f || f.phase === 'return') return null;
+    const t = Math.max(0, Math.min(1, f.flightElapsed / f.flightDur));
+    const ease = 1 - Math.pow(1 - t, 2);
+    const xPct = f.originX + (f.landX - f.originX) * ease;
+    const yPct = f.originY + (f.landY - f.originY) * ease;
+    const heightPx = Math.sin(t * Math.PI) * 56 * this.scalePx;
+    return {
+      xPct,
+      yPct,
+      heightPx,
+      spin: t * Math.PI * 10,
+      onGround: t >= 1,
+    };
   }
 
   private clearBubble(): void {
@@ -278,6 +355,7 @@ export class LobbyDogEntity {
       this.eatFood = null;
       this.playTimer = 0;
       this.playKind = null;
+      this.frisbeeFetch = null;
       this.happyTimer = 0;
       this.mode = 'fight';
       this.clearBubble();
@@ -289,8 +367,59 @@ export class LobbyDogEntity {
       this.facing = this.eatAnchorFacing;
       this.mode = 'eat';
       this.offSchedulePos = true;
+    } else if (this.frisbeeFetch && !override) {
+      const f = this.frisbeeFetch;
+      this.offSchedulePos = true;
+      if (f.phase === 'fly' || f.phase === 'chase') {
+        f.flightElapsed = Math.min(f.flightDur, f.flightElapsed + dtSec);
+        if (f.flightElapsed >= f.flightDur) {
+          f.phase = 'chase';
+        }
+        const fdx = f.landX - this.xPct;
+        const fdy = f.landY - this.yPct;
+        const fdist = Math.hypot(fdx, fdy);
+        const sprintSpeed = 24.5;
+        if (fdist > 2.2) {
+          const step = Math.min(fdist, sprintSpeed * dtSec);
+          this.xPct += (fdx / fdist) * step;
+          this.yPct += (fdy / fdist) * step;
+          if (Math.abs(fdx) > 0.15) this.facing = fdx >= 0 ? 1 : -1;
+          this.walkPhase = (nowMs / 1000) * 18.0;
+          this.mode = 'walk';
+        } else if (f.phase === 'chase') {
+          f.phase = 'return';
+          this.hopElapsed = 0;
+          this.facing = f.originX >= this.xPct ? 1 : -1;
+        } else {
+          this.facing = f.landX >= this.xPct ? 1 : -1;
+          this.mode = 'happy';
+        }
+      } else {
+        // Return trot carrying the frisbee proudly in mouth!
+        const rdx = f.originX - this.xPct;
+        const rdy = f.originY - this.yPct;
+        const rdist = Math.hypot(rdx, rdy);
+        const trotSpeed = 16.5;
+        if (rdist > 2.2) {
+          const step = Math.min(rdist, trotSpeed * dtSec);
+          this.xPct += (rdx / rdist) * step;
+          this.yPct += (rdy / rdist) * step;
+          if (Math.abs(rdx) > 0.15) this.facing = rdx >= 0 ? 1 : -1;
+          this.walkPhase = (nowMs / 1000) * 13.5;
+          this.mode = 'frisbee';
+        } else {
+          this.xPct = f.originX;
+          this.yPct = f.originY;
+          this.frisbeeFetch = null;
+          this.playKind = null;
+          this.playTimer = 0;
+          this.happyTimer = 1.6;
+          this.hopElapsed = 0;
+          this.mode = 'happy';
+        }
+      }
     } else if (followTarget && this.playTimer <= 0 && !override) {
-      // Follow nearest player carrying dog_food!
+      // Follow nearest player carrying dog_food or fresh_beef!
       const side = this.xPct <= followTarget.xPct ? -7.2 : 7.2;
       const desiredX = Math.max(10, Math.min(90, followTarget.xPct + side));
       const desiredY = Math.max(24, Math.min(88, followTarget.yPct + 1.5));
@@ -445,14 +574,10 @@ export class LobbyDogEntity {
     const isBubble = this.mode === 'bubble';
 
     const breath = Math.sin(timeSec * (isSleep ? 2.2 : 4.2)) * 0.9 * s;
-    const walkBob = isWalk ? -Math.abs(Math.sin(this.walkPhase)) * 2.8 * s : 0;
+    const walkBob = isWalk || isFrisbee ? -Math.abs(Math.sin(this.walkPhase)) * 2.8 * s : 0;
     const bubbleJumpWave = Math.abs(Math.sin(timeSec * 5.2));
     const bubbleJumpFrac = isBubble ? Math.pow(bubbleJumpWave, 0.78) : 0;
-    const leapY = isFrisbee
-      ? -Math.abs(Math.sin(timeSec * 6.5)) * 13 * s
-      : isBubble
-        ? -bubbleJumpFrac * 27.5 * s
-        : 0;
+    const leapY = isBubble ? -bubbleJumpFrac * 27.5 * s : 0;
     const fightBounceY = isFight ? -Math.abs(Math.sin(timeSec * 15)) * 5.5 * s : 0;
     const tailFreq = isFight ? 20 : isHappy || isFrisbee || isBall || isBubble || isEat ? 15 : isSleep ? 1.4 : 7.5;
     const tailAmp = isFight ? 11.5 : isHappy || isFrisbee || isBall || isBubble || isEat ? 10 : isSleep ? 2 : 6.2;
@@ -723,12 +848,12 @@ export class LobbyDogEntity {
 
     // --- 6. Props for Frisbee / Ball / Eating / Fighting ---
     if (isFrisbee) {
-      const fx = hx + (20 + Math.sin(timeSec * 6.5) * 6) * s;
-      const fy = hy - (16 + Math.abs(Math.sin(timeSec * 6.5)) * 12) * s;
-      g.ellipse(fx, fy, 11 * s, 3.6 * s)
+      const fx = hx + 9.8 * s;
+      const fy = hy + 3.0 * s + Math.sin(this.walkPhase) * 0.6 * s;
+      g.ellipse(fx, fy, 9.6 * s, 3.1 * s)
         .fill(0xf43f5e)
         .stroke({ color: 0x9f1239, width: 1.3 * s });
-      g.ellipse(fx, fy - 0.8 * s, 6.2 * s, 1.6 * s).fill(0xfef08a);
+      g.ellipse(fx, fy - 0.7 * s, 5.4 * s, 1.35 * s).fill(0xfef08a);
     } else if (isBubble) {
       // Target soap bubble floating ahead of the outstretched paws, popping at jump apex!
       const bFx = hx + (20 + Math.sin(timeSec * 5.2) * 3.5) * s;

@@ -591,7 +591,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     const bankId =
       selectedBankIds.length === 1 ? selectedBankIds[0] : MIXED_BANK_ID;
     const bankName = formatSelectedBankNames(selectedBankIds, extraBanks);
-    const requestedCount = settings.questionCount || 10;
+    const requestedCount = Math.min(50, Math.max(1, settings.questionCount || 10));
     await ensureQuestionBanksLoaded(selectedBankIds);
     const orderedIds = buildMultiBankQuestionIds(
       selectedBankIds,

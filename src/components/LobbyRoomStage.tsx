@@ -63,6 +63,7 @@ import {
   NEWYEAR_2027_TAIWAN_MS,
   NY_PET_ITEMS,
   NY_TRAIL_ITEMS,
+  OUTFIT_DUPLICATE_REFUND_PTS,
   pickRandomBlessing,
   pickRandomFortune,
   type NyShopPetId,
@@ -3204,9 +3205,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       myChairId,
       inviteChairPulse: !openPlaza && isWaiting && !isCurrentHost && !isCurrentReadyNonHost && !hostStarting,
       activePropIds: Array.from(activePropIds),
-      wardrobeBusyByOther: Boolean(
-        wardrobeLockOwner && wardrobeLockOwner.id !== currentUserId
-      ),
+      wardrobeBusyByOther: false,
       players: playerRenderList.map((r) => r.snap),
       activeKick: isWaiting && activeKick
         ? { event: activeKick.event, startedAt: activeKick.startedAt }
@@ -3325,6 +3324,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       {/* Interactive 2.5D Room Stage backed by PixiJS v8 WebGL Engine */}
       <div
         ref={stageRef}
+        data-ui-scheme-exempt=""
         className={`relative isolate z-0 w-full overflow-hidden rounded-3xl border-2 shadow-lg select-none transition-[height,min-height,max-height,background-color,border-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isNewYear
             ? 'border-amber-500/45 bg-[#231932] shadow-amber-950/20'
@@ -3382,11 +3382,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           {isWaiting &&
             !(openPlaza && localRoom === 'garden') &&
             ROOM_PROPS.map((prop) => {
-              const isWardrobeBusy =
-                prop.id === 'wardrobe' &&
-                Boolean(
-                  wardrobeLockOwner && wardrobeLockOwner.id !== currentUserId
-                );
+              const isWardrobeBusy = false;
               const label =
                 prop.id === 'wardrobe'
                   ? isWardrobeBusy
@@ -4159,7 +4155,27 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
       <NewYearGachaponModal
         open={openPlaza && gachaponOpen}
-        onClose={() => setGachaponOpen(false)}
+        onClose={() => {
+          if (pendingGachaponTimerRef.current !== null) {
+            window.clearTimeout(pendingGachaponTimerRef.current);
+            pendingGachaponTimerRef.current = null;
+          }
+          setGachaponOpen(false);
+          if (currentPlayer?.pos?.pr === 'coffee' || currentPlayer?.pos?.em === '🎰 轉蛋中...') {
+            onMovePose?.({
+              x: currentPlayer?.pos?.x ?? 50,
+              y: currentPlayer?.pos?.y ?? 60,
+              c: null,
+              pr: null,
+              em: null,
+              ef: null,
+              r: currentPlayer?.pos?.r ?? 'plaza',
+              carry: currentPlayer?.pos?.carry ?? null,
+              hp: currentPlayer?.pos?.hp ?? null,
+              t: getNowRef.current(),
+            });
+          }
+        }}
         points={currentPlayer?.plazaPts ?? 0}
         ownedOutfits={currentPlayer?.nyOutfits ?? []}
         equippedOutfit={currentPlayer?.nyOutfit ?? null}
@@ -4172,7 +4188,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         collectedDreamIds={collectedDreamIds}
         onPullResult={(reward: GachaponReward, costPts: number) => {
           const isDupOutfit = reward.kind === 'outfit' && !reward.isNew;
-          const ptsDelta = isDupOutfit ? -costPts + 5 : -costPts;
+          const ptsDelta = isDupOutfit ? -costPts + OUTFIT_DUPLICATE_REFUND_PTS : -costPts;
           if (reward.kind === 'outfit') {
             onUpdatePlazaPlayer?.(
               {},
@@ -4184,7 +4200,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             showPlazaNotice(
               reward.isNew
                 ? `獲得動漫聯名時裝「${reward.outfit.name}」（《${reward.outfit.series}》）！`
-                : `抽到重複時裝「${reward.outfit.name}」，已返還 +5 積分`
+                : `抽到重複時裝「${reward.outfit.name}」，已返還 +${OUTFIT_DUPLICATE_REFUND_PTS} 積分`
             );
           } else {
             const now = getNowRef.current();

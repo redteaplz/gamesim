@@ -666,17 +666,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     return () => window.clearTimeout(t);
   }, [wardrobeLock?.playerId, wardrobeLock?.lockedAt, adapter]);
 
-  // Keep wardrobe lock alive while local user has the modal open (only if we still own the lock)
-  useEffect(() => {
-    if (!wardrobeOpen) return;
-    const id = window.setInterval(() => {
-      void adapter
-        .acquireWardrobeLock(room.meta.code, currentUserId)
-        .catch(() => {});
-    }, 20_000);
-    return () => window.clearInterval(id);
-  }, [wardrobeOpen, adapter, room.meta.code, currentUserId]);
-
   const showWardrobeNotice = (msg: string) => {
     setWardrobeNotice(msg);
     if (wardrobeNoticeTimerRef.current) {
@@ -687,28 +676,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }, 2600);
   };
 
-  // If lock is lost or transferred (e.g. race condition), auto-close local wardrobe modal
-  useEffect(() => {
-    if (
-      wardrobeOpen &&
-      wardrobeLock?.playerId &&
-      wardrobeLock.playerId !== currentUserId
-    ) {
-      setWardrobeOpen(false);
-      const ownerName = room.players?.[wardrobeLock.playerId]?.name || '其他玩家';
-      showWardrobeNotice(`🔒 ${ownerName} 正在使用衣櫥，請稍候再點選`);
-    }
-  }, [wardrobeOpen, wardrobeLock?.playerId, currentUserId, room.players]);
-
-  // Release lock cleanly on unmount if we held it
   useEffect(() => {
     return () => {
       if (wardrobeNoticeTimerRef.current) {
         window.clearTimeout(wardrobeNoticeTimerRef.current);
       }
-      void adapter.releaseWardrobeLock(room.meta.code, currentUserId).catch(() => {});
     };
-  }, [adapter, room.meta.code, currentUserId]);
+  }, []);
 
   const inviteUrl = useMemo(
     () => buildInviteUrl(room.meta.code),
@@ -808,13 +782,16 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     [modalBankIds, extraBanks]
   );
   const modalDifficultyLabel = formatSelectedDifficulties(modalDifficulties);
-  const modalMaxQuestionCount = Math.max(
-    1,
-    countAvailableQuestions(
-      modalBankIds,
-      modalSecretEnabled ? secretCount : 0,
-      extraBanks,
-      modalDifficulties
+  const modalMaxQuestionCount = Math.min(
+    50,
+    Math.max(
+      1,
+      countAvailableQuestions(
+        modalBankIds,
+        modalSecretEnabled ? secretCount : 0,
+        extraBanks,
+        modalDifficulties
+      )
     )
   );
 
@@ -1026,20 +1003,6 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     cancelPendingPropOpen();
     wardrobeAcquiringRef.current = true;
     try {
-      const res = await adapter.acquireWardrobeLock(
-        room.meta.code,
-        currentUserId
-      );
-      if (!res.acquired) {
-        sfx.wrong();
-        const ownerName =
-          (res.ownerId && room.players?.[res.ownerId]?.name) || '其他玩家';
-        showWardrobeNotice(
-          `🔒 ${ownerName} 正在使用衣櫥，一次限 1 人點選喔！`
-        );
-        return;
-      }
-
       const curX = me?.pos?.x ?? prop.standX;
       const curY = me?.pos?.y ?? prop.standY;
       const isSeated = !isNewYear && typeof me?.pos?.c === 'number' && me.pos.c >= 0;
@@ -1600,6 +1563,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           nextDifficulties
         );
         const nextQuestionCount = Math.min(
+          50,
           Math.max(1, baseQuiz.questionCount || 10),
           Math.max(1, effectiveMax)
         );
@@ -1724,6 +1688,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       bankName: formatSelectedBankNames(nextIds, extraBanks),
       totalAvailable: maxAvail,
       questionCount: Math.min(
+        50,
         curSettings.questionCount || 10,
         Math.max(1, maxAvail)
       ),
@@ -1748,6 +1713,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       bankName: formatSelectedBankNames(allIds, extraBanks),
       totalAvailable: maxAvail,
       questionCount: Math.min(
+        50,
         curSettings.questionCount || 10,
         Math.max(1, maxAvail)
       ),
@@ -1777,6 +1743,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       difficulties: nextDiffs,
       totalAvailable: maxAvail,
       questionCount: Math.min(
+        50,
         curSettings.questionCount || 10,
         Math.max(1, maxAvail)
       ),
@@ -1799,6 +1766,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     );
     handleUpdateQuizSettings({
       questionCount: Math.min(
+        50,
         curSettings.questionCount || 10,
         Math.max(1, maxAvail)
       ),
@@ -2350,7 +2318,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const useSecret = Boolean(
       !includePcsh && hasSecretBankAccess && secretBankEnabled && secretBankQuestions
     );
-    const requestedCount = Math.max(1, quizSettings.questionCount || 10);
+    const requestedCount = Math.min(50, Math.max(1, quizSettings.questionCount || 10));
     await ensureQuestionBanksLoaded(selectedBankIds);
     const orderedIds = buildMultiBankQuestionIds(
       selectedBankIds,
@@ -3884,7 +3852,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
                     <div>
                       <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                        <span>總題數</span>
+                        <span>總題數（上限 {modalMaxQuestionCount} 題）</span>
                         <span className="rounded-lg bg-rose-100 px-2 py-0.5 font-black text-rose-700 tabular-nums">
                           {Math.min(
                             modalQuizSettings.questionCount,
