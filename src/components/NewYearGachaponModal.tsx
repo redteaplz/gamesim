@@ -8,7 +8,7 @@ import {
   NY_TRAIL_ITEMS,
   type NyShopPetId,
   type NyTrailId,
-} from './NewYearDecor';
+} from './newYearDecorData';
 import {
   ANIME_OUTFITS,
   OUTFIT_DUPLICATE_REFUND_PTS,
@@ -16,11 +16,11 @@ import {
   type AnimeOutfitDef,
 } from './animeOutfits';
 import { OutfitCardPreview } from './OutfitGraphic';
+import { IngredientIcon } from './hotpot/IngredientIcon';
 import {
-  IngredientIcon,
   pickGachaIngredient,
   type HotpotIngredientDef,
-} from './NewYearHotpot';
+} from './hotpot/hotpotData';
 
 export type GachaponReward =
   | { kind: 'outfit'; outfit: AnimeOutfitDef; isNew: boolean }
@@ -101,12 +101,15 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
   useEffect(() => {
     if (!open) {
       clearTimers();
-      setPhase('idle');
     }
     return clearTimers;
   }, [open]);
 
-  const busy = phase === 'spinning' || phase === 'dropping' || phase === 'opening';
+  const effectivePhase: GachaPhase = open ? phase : 'idle';
+  const busy =
+    effectivePhase === 'spinning' ||
+    effectivePhase === 'dropping' ||
+    effectivePhase === 'opening';
   const canAfford = points >= GACHAPON_COST_PTS;
   const canAffordFood = points >= PET_FOOD_COST_PTS;
   const validOwnedOutfitCount = ANIME_OUTFITS.filter((o) =>
@@ -271,7 +274,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
 
                   {/* Redesigned Tactile Capsule Machine Animation Stage */}
                   <div className="relative flex h-44 w-full items-center justify-center overflow-hidden rounded-2xl border-2 border-amber-200 bg-gradient-to-b from-amber-50 via-rose-50 to-amber-100/70 p-3">
-                    {phase === 'idle' || phase === 'spinning' ? (
+                    {effectivePhase === 'idle' || effectivePhase === 'spinning' ? (
                       <div className="relative flex flex-col items-center">
                         {/* Glass Dome with Tumbling Capsules */}
                         <div className="relative flex h-20 w-24 items-end justify-center overflow-hidden rounded-t-full border-[3px] border-amber-500/80 bg-gradient-to-b from-sky-100/90 via-white/80 to-sky-50/70 shadow-inner">
@@ -285,7 +288,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                                 <motion.div
                                   key={idx}
                                   animate={
-                                    phase === 'spinning'
+                                    effectivePhase === 'spinning'
                                       ? {
                                           y: [0, -24, -4, -18, 0],
                                           x: [0, idx % 2 === 0 ? 12 : -12, idx % 2 === 0 ? -8 : 8, 0],
@@ -294,7 +297,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                                       : { y: 0, x: 0, rotate: idx * 24 }
                                   }
                                   transition={
-                                    phase === 'spinning'
+                                    effectivePhase === 'spinning'
                                       ? {
                                           duration: 0.45,
                                           repeat: Infinity,
@@ -320,7 +323,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                           <div className="h-8 w-10 rounded-lg border-2 border-stone-900/70 bg-stone-900/85 shadow-inner" />
                           {/* Spinning Crank Knob */}
                           <motion.div
-                            animate={phase === 'spinning' ? { rotate: 720 } : { rotate: 0 }}
+                            animate={effectivePhase === 'spinning' ? { rotate: 720 } : { rotate: 0 }}
                             transition={{ duration: 0.65, ease: 'easeInOut' }}
                             className="relative flex h-9 w-9 items-center justify-center rounded-full border-2 border-amber-200 bg-amber-400 shadow"
                           >
@@ -328,15 +331,15 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                           </motion.div>
                         </div>
                         <p className="mt-1.5 text-[10px] font-extrabold text-stone-600">
-                          {phase === 'spinning'
+                          {effectivePhase === 'spinning'
                             ? '喀啦喀啦～轉動把手抽扭蛋中！'
                             : '轉一轉抽動漫聯名時裝、食材或飼料，也能連抽！'}
                         </p>
                       </div>
-                    ) : phase === 'dropping' || phase === 'opening' ? (
+                    ) : effectivePhase === 'dropping' || effectivePhase === 'opening' ? (
                       <div className="relative flex flex-col items-center justify-center">
                         {/* Burst rays during opening */}
-                        {phase === 'opening' && (
+                        {effectivePhase === 'opening' && (
                           <motion.div
                             initial={{ scale: 0.4, opacity: 0 }}
                             animate={{ scale: 1.7, opacity: [0, 1, 0.2] }}
@@ -347,9 +350,9 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                         <div className="relative h-20 w-20">
                           {/* Top capsule shell half */}
                           <motion.div
-                            initial={phase === 'dropping' ? { y: -56, scale: 0.65, rotate: -25 } : { y: 0, rotate: 0 }}
+                            initial={effectivePhase === 'dropping' ? { y: -56, scale: 0.65, rotate: -25 } : { y: 0, rotate: 0 }}
                             animate={
-                              phase === 'dropping'
+                              effectivePhase === 'dropping'
                                 ? { y: [ -56, 8, -4, 0 ], scale: 1, rotate: [ -25, 14, -10, 0 ] }
                                 : { y: -26, x: -12, rotate: -38, opacity: 0.2 }
                             }
@@ -364,9 +367,9 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                           </motion.div>
                           {/* Bottom capsule shell half */}
                           <motion.div
-                            initial={phase === 'dropping' ? { y: -56, scale: 0.65, rotate: -25 } : { y: 0, rotate: 0 }}
+                            initial={effectivePhase === 'dropping' ? { y: -56, scale: 0.65, rotate: -25 } : { y: 0, rotate: 0 }}
                             animate={
-                              phase === 'dropping'
+                              effectivePhase === 'dropping'
                                 ? { y: [ -56, 8, -4, 0 ], scale: 1, rotate: [ -25, 14, -10, 0 ] }
                                 : { y: 20, x: 10, rotate: 28, opacity: 0.2 }
                             }
@@ -379,7 +382,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                           />
                         </div>
                         <p className="mt-2 text-xs font-black text-rose-700">
-                          {phase === 'dropping' ? '咚！掉出一顆大扭蛋！' : '喀擦！打開中...'}
+                          {effectivePhase === 'dropping' ? '咚！掉出一顆大扭蛋！' : '喀擦！打開中...'}
                         </p>
                       </div>
                     ) : (

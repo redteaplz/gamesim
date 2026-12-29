@@ -109,19 +109,19 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   isLocalMode = false,
   versionFooter,
 }) => {
-  const [joinCode, setJoinCode] = useState(initialRoomCode);
+  const [joinCodeDraft, setJoinCodeDraft] = useState<{ base: string; val: string } | null>(null);
+  const joinCode =
+    joinCodeDraft && joinCodeDraft.base === initialRoomCode
+      ? joinCodeDraft.val
+      : initialRoomCode;
+  const setJoinCode = (val: string) =>
+    setJoinCodeDraft({ base: initialRoomCode, val });
   const [selectedGameId, setSelectedGameId] = useState('quick-quiz');
   const [maxPlayers, setMaxPlayers] = useState(8);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [capacityOpen, setCapacityOpen] = useState(false);
 
   const isXmas = theme === 'christmas';
-
-  useEffect(() => {
-    if (initialRoomCode) {
-      setJoinCode(initialRoomCode);
-    }
-  }, [initialRoomCode]);
 
   useEffect(() => {
     if (!pickerOpen) return;

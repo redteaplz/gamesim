@@ -6,8 +6,6 @@ import {
   Eye,
   Loader2,
   Lock,
-  LogOut,
-  MessageCircle,
   Mic2,
   Music,
   Pencil,
@@ -16,6 +14,8 @@ import {
   Target,
   X,
 } from 'lucide-react';
+import { QuickChatPanel } from './waiting/QuickChatPanel';
+import { KickConfirmModal, LeaveConfirmModal } from './waiting/WaitingRoomModals';
 import {
   CUSTOM_PLAYLIST_ID,
   DEFAULT_PLAYLIST_ID,
@@ -62,17 +62,17 @@ import type {
   QuizQuestion,
   QuizSettings,
 } from '../games/quick-quiz/types';
-import { createDefaultTimeBombSettings } from '../games/time-bomb/timeBombLogic';
 import type { TimeBombSettings } from '../games/time-bomb/types';
-import { createDefaultNinjaSettings } from '../games/night-of-the-ninja/cards';
 import type { NinjaSettings } from '../games/night-of-the-ninja/types';
 import type { DrawGuessSettings } from '../games/draw-and-guess/types';
-import { createDefaultWerewolfSettings } from '../games/one-night-werewolf/werewolfLogic';
 import type { WerewolfSettings } from '../games/one-night-werewolf/types';
 import {
   createDefaultDrawGuessSettings,
+  createDefaultNinjaSettings,
+  createDefaultTimeBombSettings,
+  createDefaultWerewolfSettings,
   resolveDrawBankIds,
-} from '../games/draw-and-guess/wordBanks';
+} from '../platform/defaultGameSettings';
 import {
   buildHistoryEntryFromRoom,
   buildHistoryId,
@@ -108,7 +108,6 @@ import {
   pickRandomUnusedColor,
   sfx,
 } from '../platform/utils';
-import { CrewmateBody } from './CrewmateAvatar';
 import { LobbyRoomStage } from './LobbyRoomStage';
 import {
   FORTUNE_COOLDOWN_MS,
@@ -116,7 +115,7 @@ import {
   NEWYEAR_HOTPOT_INGREDIENTS,
   pickRandomBlessing,
   pickRandomFortune,
-} from './NewYearDecor';
+} from './newYearDecorData';
 import type {
   WaitingStageHandlers,
   WaitingStageState,
@@ -159,61 +158,6 @@ const BOT_NAMES = [
   '小花',
   '阿豪',
   '晴晴',
-];
-
-const QUICK_CHAT_CATEGORIES: Array<{
-  id: string;
-  label: string;
-  messages: string[];
-}> = [
-  {
-    id: 'greet',
-    label: '打招呼',
-    messages: ['👋 大家好～', '🎉 終於來啦！', '😄 嗨嗨！', '✨ 我準備好了'],
-  },
-  {
-    id: 'start',
-    label: '開局',
-    messages: ['🪑 快坐下準備！', '🚀 房主快開！', '⏳ 等我一下下', '⚙️ 改一下設定'],
-  },
-  {
-    id: 'fun',
-    label: '趣味',
-    messages: ['🔥 今天手感超好', '🧠 準備電爆大家', '☕ 先來杯咖啡', '💃 一起來跳舞！'],
-  },
-  {
-    id: 'react',
-    label: '反應',
-    messages: ['🎵 歌好好聽！', '😂 剛剛好好笑', '👏 厲害喔～', '😱 完蛋啦！'],
-  },
-  {
-    id: 'taunt',
-    label: '嘲諷',
-    messages: [
-      '😏 就這？',
-      '🐢 太慢囉～',
-      '🥱 我閉眼都會',
-      '🤭 你確定嗎？',
-      '👑 冠軍我先拿走了',
-      '🍼 還差得遠呢',
-    ],
-  },
-  {
-    id: 'newyear',
-    label: '跨年祝福',
-    messages: [
-      '🎆 放煙火',
-      '🥂 乾杯',
-      '🏮 放天燈',
-      '🌸 撒花',
-      '🎆 2027 新年快樂！',
-      '🥂 乾杯！辛苦一年啦',
-      '💰 新年暴富發大財',
-      '💖 祝大家桃花爆棚',
-      '🍲 圍爐吃鍋最幸福',
-      '✨ 歐氣滿滿抽大吉！',
-    ],
-  },
 ];
 
 function buildInviteUrl(code: string): string {
@@ -406,7 +350,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
   const settingsSignature = JSON.stringify(room.meta.settings || {});
   useEffect(() => {
-    const cur = (room.meta.settings || {}) as Record<string, unknown>;
+    const cur = JSON.parse(settingsSignature) as Record<string, unknown>;
     if (prevSettingsRef.current === null) {
       prevSettingsRef.current = { ...cur };
       return;
@@ -544,7 +488,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     return () => {
       window.clearTimeout(showTimer);
     };
-  }, [settingsSignature, room.meta.status, isMusicQuiz, isTimeBomb, isNinja, isDrawGuess]);
+  }, [settingsSignature, room.meta.status, gameId, isMusicQuiz, isTimeBomb, isNinja, isDrawGuess]);
 
   useEffect(() => {
     return () => {
@@ -2550,12 +2494,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }
   };
 
-  // Close kick modal if target already left or disconnected/removed
-  useEffect(() => {
-    if (kickTarget && !room.players?.[kickTarget.id]) {
-      setKickTarget(null);
-    }
-  }, [kickTarget, room.players]);
+  // Hide kick modal automatically if target already left or was removed
+  const activeKickTarget =
+    kickTarget && room.players?.[kickTarget.id] ? kickTarget : null;
 
   const nyLastActionAtRef = useRef<number>(0);
   const nyFortuneCdUntilRef = useRef<number>(0);
@@ -2568,7 +2509,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
   const handleToggleReady = () => {
     if (isHost || hostStarting || room.meta.status !== 'waiting') return;
-    const nextReady = !Boolean(me?.ready);
+    const nextReady = !me?.ready;
     void adapter.updatePlayer(room.meta.code, currentUserId, {
       ready: nextReady,
     });
@@ -2996,64 +2937,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Lobby Preset Quick Chat Panel (no free-text input) */}
-        <div className="rounded-2xl border border-stone-200/90 bg-white/95 p-2.5 shadow-sm sm:p-3">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 pr-1 text-xs font-black text-stone-700">
-                <MessageCircle className="h-3.5 w-3.5 text-rose-500" />
-                快速對話
-              </span>
-              {QUICK_CHAT_CATEGORIES.map((cat) => {
-                const active = chatCategoryId === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      sfx.click();
-                      setChatCategoryId(cat.id);
-                    }}
-                    className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-extrabold transition ${
-                      active
-                        ? 'bg-stone-900 text-white shadow-xs'
-                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                );
-              })}
-            </div>
-            <span className="text-[10px] font-semibold text-stone-400">
-              {chatCooldown ? '已送出到頭上 ✓' : '點擊選項即可發言'}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5 sm:gap-2">
-            {(
-              QUICK_CHAT_CATEGORIES.find((c) => c.id === chatCategoryId) ||
-              QUICK_CHAT_CATEGORIES[0]
-            ).messages.map((msg) => {
-              const isJustSent = chatCooldown && lastSentChat === msg;
-              return (
-                <button
-                  key={msg}
-                  type="button"
-                  disabled={chatCooldown || hostStarting}
-                  onClick={() => handleSendQuickChat(msg)}
-                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-extrabold transition active:scale-95 disabled:cursor-not-allowed sm:px-3.5 ${
-                    isJustSent
-                      ? 'border-emerald-400 bg-emerald-50 text-emerald-700 shadow-xs ring-2 ring-emerald-200/70'
-                      : 'border-stone-200 bg-stone-50/80 text-stone-800 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-60'
-                  }`}
-                >
-                  <span>{msg}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <QuickChatPanel
+          chatCategoryId={chatCategoryId}
+          chatCooldown={chatCooldown}
+          lastSentChat={lastSentChat}
+          hostStarting={hostStarting}
+          onCategoryChange={setChatCategoryId}
+          onSend={handleSendQuickChat}
+        />
       </div>
 
       {/* Arcade Machine Game Settings Modal */}
@@ -4100,175 +3991,23 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         onClose={() => void handleCloseWardrobe()}
       />
 
-      {/* Exit Door Leave Confirmation Modal */}
-      <AnimatePresence>
-        {leaveConfirmOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[110] flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-sm"
-            onClick={() => {
-              if (!isLeaving) setLeaveConfirmOpen(false);
-            }}
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.92, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 6 }}
-              transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm overflow-hidden rounded-3xl border border-stone-200/80 bg-white p-6 text-center shadow-2xl"
-            >
-              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 ring-1 ring-rose-200/80">
-                <LogOut className="h-7 w-7" />
-              </div>
-              <h3 className="text-lg font-black text-stone-900">
-                確定要離開大廳嗎？
-              </h3>
-              <p className="mt-2 text-xs leading-relaxed text-stone-500">
-                {realPlayersCount <= 1
-                  ? `你是房內最後一位玩家，離開後房間（${room.meta.code}）將會關閉。`
-                  : isHost && otherRealPlayersCount > 0
-                    ? '你是房主，離開後房主權限將自動轉移給其他玩家。'
-                    : `離開後仍可透過房號 ${room.meta.code} 或邀請網址重新加入。`}
-              </p>
+      <LeaveConfirmModal
+        open={leaveConfirmOpen}
+        isLeaving={isLeaving}
+        roomCode={room.meta.code}
+        realPlayersCount={realPlayersCount}
+        otherRealPlayersCount={otherRealPlayersCount}
+        isHost={isHost}
+        onCancel={() => setLeaveConfirmOpen(false)}
+        onConfirm={() => void handleConfirmLeave()}
+      />
 
-              <div className="mt-5 grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={isLeaving}
-                  onClick={() => setLeaveConfirmOpen(false)}
-                  className="rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm font-extrabold text-stone-700 transition hover:bg-stone-50 disabled:opacity-50"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  disabled={isLeaving}
-                  onClick={() => void handleConfirmLeave()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-rose-500 px-4 py-3 text-sm font-black text-white shadow-md shadow-rose-200 transition hover:bg-rose-600 active:scale-[0.98] disabled:opacity-60"
-                >
-                  {isLeaving ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      離開中...
-                    </>
-                  ) : (
-                    '確定離開'
-                  )}
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Host Kick Player Confirmation Modal */}
-      <AnimatePresence>
-        {kickTarget && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[115] flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-sm"
-            onClick={() => {
-              if (!isKicking) setKickTarget(null);
-            }}
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 6 }}
-              transition={{ type: 'spring', stiffness: 380, damping: 28 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm overflow-hidden rounded-3xl border border-stone-200/80 bg-white p-6 text-center shadow-2xl"
-            >
-              <div className="mx-auto mb-3 flex h-24 w-24 items-end justify-center rounded-3xl bg-gradient-to-b from-rose-50 via-amber-50/70 to-stone-100 pb-2 ring-1 ring-rose-200/70">
-                <div
-                  className={
-                    kickTarget.online === false ? 'opacity-50 grayscale-[45%]' : ''
-                  }
-                >
-                  <CrewmateBody
-                    color={kickTarget.color}
-                    hat={kickTarget.hat}
-                    seed={kickTarget.id}
-                    facing="right"
-                    sitting={
-                      typeof kickTarget.pos?.c === 'number' &&
-                      kickTarget.pos.c >= 0 &&
-                      kickTarget.online !== false
-                    }
-                    size="stage"
-                  />
-                </div>
-              </div>
-
-              <h3 className="text-lg font-black text-stone-900">
-                確定要剔除「{kickTarget.name}」嗎？
-              </h3>
-              <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
-                    kickTarget.online === false
-                      ? 'bg-stone-200 text-stone-600'
-                      : 'bg-emerald-100 text-emerald-700'
-                  }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      kickTarget.online === false
-                        ? 'bg-stone-500'
-                        : 'bg-emerald-500'
-                    }`}
-                  />
-                  {kickTarget.online === false ? '離線中' : '在線'}
-                </span>
-                {kickTarget.ready && kickTarget.online !== false && (
-                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 ring-1 ring-emerald-200">
-                    已準備
-                  </span>
-                )}
-                {kickTarget.isBot && (
-                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-800">
-                    🤖 模擬玩家
-                  </span>
-                )}
-              </div>
-              <p className="mt-2.5 text-xs leading-relaxed text-stone-500">
-                確認後將立即把對方請離房間，並釋放座位與外觀顏色。
-              </p>
-
-              <div className="mt-5 grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={isKicking}
-                  onClick={() => setKickTarget(null)}
-                  className="cursor-pointer rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm font-extrabold text-stone-700 transition hover:bg-stone-50 disabled:opacity-50"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  disabled={isKicking}
-                  onClick={() => void handleConfirmKick()}
-                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-rose-500 to-red-600 px-4 py-3 text-sm font-black text-white shadow-md shadow-rose-200 transition hover:brightness-105 active:scale-[0.98] disabled:opacity-60"
-                >
-                  {isKicking ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      剔除中...
-                    </>
-                  ) : (
-                    <>💥 確認剔除</>
-                  )}
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <KickConfirmModal
+        kickTarget={activeKickTarget}
+        isKicking={isKicking}
+        onCancel={() => setKickTarget(null)}
+        onConfirm={() => void handleConfirmKick()}
+      />
     </div>
   );
 };

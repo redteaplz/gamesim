@@ -67,11 +67,9 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
     };
   }, [open, gameId, room.meta.settings]);
 
+  const canSubDraw = open && gameId === 'draw-and-guess' && Boolean(adapter.subscribeDrawStrokes);
   useEffect(() => {
-    if (!open || gameId !== 'draw-and-guess' || !adapter.subscribeDrawStrokes) {
-      setDrawStrokes([]);
-      return;
-    }
+    if (!canSubDraw || !adapter.subscribeDrawStrokes) return;
     return adapter.subscribeDrawStrokes(room.meta.code, (map) => {
       if (!map) {
         setDrawStrokes([]);
@@ -83,7 +81,7 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
         .sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
       setDrawStrokes(list);
     });
-  }, [open, gameId, adapter, room.meta.code]);
+  }, [canSubDraw, adapter, room.meta.code]);
 
   const rankedPlayers = useMemo(() => {
     return Object.values(room.players || {})
@@ -287,7 +285,7 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
             >
               <LazyDrawCanvas
                 canDraw={false}
-                strokes={drawStrokes}
+                strokes={canSubDraw ? drawStrokes : []}
                 drawVersion={dg.drawVersion ?? 0}
                 currentUserId={currentUserId}
                 onEmitStroke={() => {}}

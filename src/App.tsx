@@ -16,9 +16,11 @@ import {
   getBankById,
 } from './games/quick-quiz/questionBanks';
 import type { QuizQuestion, QuizSettings } from './games/quick-quiz/types';
-import { createDefaultNinjaSettings } from './games/night-of-the-ninja/cards';
-import { createDefaultTimeBombSettings } from './games/time-bomb/timeBombLogic';
-import { createDefaultDrawGuessSettings } from './games/draw-and-guess/wordBanks';
+import {
+  createDefaultDrawGuessSettings,
+  createDefaultNinjaSettings,
+  createDefaultTimeBombSettings,
+} from './platform/defaultGameSettings';
 import {
   DEFAULT_MAINTENANCE_MESSAGE,
   subscribeMaintenanceMode,

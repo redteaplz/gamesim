@@ -1,4 +1,16 @@
-import React, { lazy } from 'react';
+import React from 'react';
+import {
+  LazyDrawGuessSettingsPanel,
+  LazyDrawGuessView,
+  LazyMusicQuizView,
+  LazyNinjaSettingsPanel,
+  LazyNightOfTheNinjaView,
+  LazyOneNightWerewolfView,
+  LazyQuickQuizView,
+  LazyTimeBombSettingsPanel,
+  LazyTimeBombView,
+  LazyWerewolfSettingsPanel,
+} from './gameLazyViews';
 import { getGameMeta } from './gameRegistry';
 import {
   buildGameFeedClearPatch,
@@ -7,52 +19,6 @@ import {
 import type { GameModuleMeta, PlayerState, RoomAdapter, RoomData } from './types';
 import type { MusicTrack } from '../games/music-quiz/types';
 import type { QuizQuestion } from '../games/quick-quiz/types';
-
-// Lazy-loaded game views so each game ships in its own chunk
-const LazyQuickQuizView = lazy(() =>
-  import('../games/quick-quiz/QuickQuizView').then((m) => ({ default: m.QuickQuizView }))
-);
-const LazyMusicQuizView = lazy(() =>
-  import('../games/music-quiz/MusicQuizView').then((m) => ({ default: m.MusicQuizView }))
-);
-const LazyTimeBombView = lazy(() =>
-  import('../games/time-bomb/TimeBombView').then((m) => ({ default: m.TimeBombView }))
-);
-const LazyNightOfTheNinjaView = lazy(() =>
-  import('../games/night-of-the-ninja/NightOfTheNinjaView').then((m) => ({
-    default: m.NightOfTheNinjaView,
-  }))
-);
-const LazyDrawGuessView = lazy(() =>
-  import('../games/draw-and-guess/DrawGuessView').then((m) => ({ default: m.DrawGuessView }))
-);
-const LazyOneNightWerewolfView = lazy(() =>
-  import('../games/one-night-werewolf/OneNightWerewolfView').then((m) => ({
-    default: m.OneNightWerewolfView,
-  }))
-);
-
-// Lazy-loaded settings panels for board/draw games
-const LazyDrawGuessSettingsPanel = lazy(() =>
-  import('../games/draw-and-guess/DrawGuessSettingsPanel').then((m) => ({
-    default: m.DrawGuessSettingsPanel,
-  }))
-);
-const LazyTimeBombSettingsPanel = lazy(() =>
-  import('../games/time-bomb/TimeBombSettingsPanel').then((m) => ({
-    default: m.TimeBombSettingsPanel,
-  }))
-);
-const LazyNinjaSettingsPanel = lazy(() =>
-  import('../games/night-of-the-ninja/NinjaSettingsPanel').then((m) => ({
-    default: m.NinjaSettingsPanel,
-  }))
-);
-const LazyWerewolfSettingsPanel = lazy(() =>
-  import('../games/one-night-werewolf/WerewolfSettingsPanel').then((m) => ({
-    default: m.WerewolfSettingsPanel,
-  }))
-);
 
 export interface GameModuleRenderContext {
   /** Game-scoped room snapshot (players filtered to playingPlayerIds during partial-ready play) */
