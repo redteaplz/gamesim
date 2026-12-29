@@ -20,6 +20,7 @@ import {
 import {
   buildMultiBankQuestionIds,
   DEFAULT_BANK_ID,
+  ensureQuestionBanksLoaded,
   formatSelectedBankNames,
 } from '../games/quick-quiz/questionBanks';
 import type { QuizQuestion, QuizSettings } from '../games/quick-quiz/types';
@@ -362,6 +363,7 @@ export const AdminView: React.FC = () => {
     try {
       const profile = await adminAdapter.ensureUser({ name: opts.hostName });
       const publicBankIds = [DEFAULT_BANK_ID];
+      await ensureQuestionBanksLoaded(publicBankIds);
       const publicQuestionIds = buildMultiBankQuestionIds(publicBankIds, null);
       const totalAvailable = publicQuestionIds.length;
       const initialSettings: QuizSettings = {

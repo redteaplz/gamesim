@@ -12,6 +12,7 @@ import type { MusicQuizSettings, MusicTrack } from './games/music-quiz/types';
 import {
   buildBankQuestionIds,
   DEFAULT_BANK_ID,
+  ensureQuestionBanksLoaded,
   getBankById,
 } from './games/quick-quiz/questionBanks';
 import type { QuizQuestion, QuizSettings } from './games/quick-quiz/types';
@@ -407,6 +408,7 @@ export function App({ adminBypass = false }: { adminBypass?: boolean }) {
       }
 
       // Default: Quick Quiz (compact IDs only — zero built-in question text synced!)
+      await ensureQuestionBanksLoaded([DEFAULT_BANK_ID]);
       const bank = getBankById(DEFAULT_BANK_ID);
       const questionIds = buildBankQuestionIds(DEFAULT_BANK_ID);
       const defaultSettings: QuizSettings = {

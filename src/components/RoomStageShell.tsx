@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Eye } from 'lucide-react';
 import { getGameModule } from '../platform/gameModules';
 import { getGameMeta } from '../platform/gameRegistry';
@@ -697,32 +697,40 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           onOpenSpectator={() => setSpectatorOpen(true)}
         />
       ) : (
-        gameModule.renderGameView({
-          room: gameRoom,
-          currentUserId,
-          adapter,
-          onLeave,
-          onReturnToWaiting: async () => {
-            if (room.meta.hostId !== currentUserId) return;
-            if (gameModule.hasPrivateState && adapter.clearRoomPrivateData) {
-              await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
-            }
-            await adapter.patchRoom(
-              room.meta.code,
-              gameModule.buildReturnToWaitingPatch(gameRoom, adapter.getServerNow())
-            );
-          },
-          topBarEl,
-          customQuestions,
-          musicTracks,
-          onTurntableSpinningChange: handleTurntableSpinningChange,
-          onRemainingSecChange: handleRemainingSecChange,
-          onRegisterNextAction: handleRegisterNextAction,
-          secretBankQuestions,
-          secretBankEnabled,
-          hostQuestionOrder,
-          onHostQuestionOrderChange: setHostQuestionOrder,
-        })
+        <Suspense
+          fallback={
+            <div className="rounded-3xl border border-stone-200/80 bg-white/90 p-8 text-center text-sm font-black text-stone-600 shadow-lg">
+              正在載入 {gameMeta.icon} {gameMeta.title}...
+            </div>
+          }
+        >
+          {gameModule.renderGameView({
+            room: gameRoom,
+            currentUserId,
+            adapter,
+            onLeave,
+            onReturnToWaiting: async () => {
+              if (room.meta.hostId !== currentUserId) return;
+              if (gameModule.hasPrivateState && adapter.clearRoomPrivateData) {
+                await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
+              }
+              await adapter.patchRoom(
+                room.meta.code,
+                gameModule.buildReturnToWaitingPatch(gameRoom, adapter.getServerNow())
+              );
+            },
+            topBarEl,
+            customQuestions,
+            musicTracks,
+            onTurntableSpinningChange: handleTurntableSpinningChange,
+            onRemainingSecChange: handleRemainingSecChange,
+            onRegisterNextAction: handleRegisterNextAction,
+            secretBankQuestions,
+            secretBankEnabled,
+            hostQuestionOrder,
+            onHostQuestionOrderChange: setHostQuestionOrder,
+          })}
+        </Suspense>
       )}
 
       {/* Read-only Spectator Modal for New Year plaza players */}

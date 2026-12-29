@@ -1,19 +1,12 @@
 import type { QuestionBank, QuizDifficulty, QuizQuestion } from './types';
+import { QUESTION_BANK_META, QUESTION_BANK_META_MAP, type QuestionBankMeta } from './bankMeta';
 import {
   ALL_QUIZ_DIFFICULTIES,
   assignBankDifficulties,
   getQuestionDifficulty,
 } from './difficulty';
-import { ANIME_QUESTIONS } from './banks/anime';
-import { BASEBALL_QUESTIONS } from './banks/baseball';
-import { ELEMENTARY_QUESTIONS } from './banks/elementary';
-import { GAMING_QUESTIONS } from './banks/gaming';
-import { GENERAL_QUESTIONS } from './banks/general';
-import { HIGH_SCHOOL_QUESTIONS } from './banks/highSchool';
-import { HK_DRAMA_QUESTIONS } from './banks/hkDrama';
-import { JUNIOR_HIGH_QUESTIONS } from './banks/juniorHigh';
-import { NBA_QUESTIONS } from './banks/nba';
-import { TW_DRAMA_QUESTIONS } from './banks/twDrama';
+
+export { QUESTION_BANK_META, QUESTION_BANK_META_MAP, type QuestionBankMeta };
 
 export const DEFAULT_BANK_ID = 'general';
 export const MIXED_BANK_ID = 'mixed';
@@ -21,82 +14,103 @@ export const CUSTOM_BANK_ID = 'custom';
 
 const CUSTOM_STORAGE_KEY = 'partyhub_custom_questions_v1';
 
-function tagBankDifficulty(bankId: string, questions: QuizQuestion[]): QuizQuestion[] {
-  return assignBankDifficulties(bankId, questions);
+const BANK_LOADERS: Record<string, () => Promise<QuizQuestion[]>> = {
+  general: async () => (await import('./banks/general')).GENERAL_QUESTIONS,
+  anime: async () => (await import('./banks/anime')).ANIME_QUESTIONS,
+  elementary: async () => (await import('./banks/elementary')).ELEMENTARY_QUESTIONS,
+  'junior-high': async () => (await import('./banks/juniorHigh')).JUNIOR_HIGH_QUESTIONS,
+  'high-school': async () => (await import('./banks/highSchool')).HIGH_SCHOOL_QUESTIONS,
+  gaming: async () => (await import('./banks/gaming')).GAMING_QUESTIONS,
+  'tw-drama': async () => (await import('./banks/twDrama')).TW_DRAMA_QUESTIONS,
+  'hk-drama': async () => (await import('./banks/hkDrama')).HK_DRAMA_QUESTIONS,
+  baseball: async () => (await import('./banks/baseball')).BASEBALL_QUESTIONS,
+  nba: async () => (await import('./banks/nba')).NBA_QUESTIONS,
+};
+
+const loadedBanks = new Map<string, QuestionBank>();
+const inFlightLoads = new Map<string, Promise<QuestionBank | null>>();
+const loadedQuestionMap = new Map<string, QuizQuestion>();
+
+/**
+ * Dynamically imports a single built-in question bank chunk, assigns difficulties once,
+ * and caches both the bank and its questions in memory.
+ */
+export async function loadQuestionBank(bankId: string): Promise<QuestionBank | null> {
+  const cached = loadedBanks.get(bankId);
+  if (cached) return cached;
+
+  const existing = inFlightLoads.get(bankId);
+  if (existing) return existing;
+
+  const meta = QUESTION_BANK_META_MAP.get(bankId);
+  const loader = BANK_LOADERS[bankId];
+  if (!meta || !loader) return null;
+
+  const promise = loader()
+    .then((raw) => {
+      const tagged = assignBankDifficulties(bankId, raw);
+      const bank: QuestionBank = {
+        id: meta.id,
+        name: meta.name,
+        icon: meta.icon,
+        description: meta.description,
+        questions: tagged,
+      };
+      loadedBanks.set(bankId, bank);
+      for (const q of tagged) {
+        loadedQuestionMap.set(q.id, q);
+      }
+      return bank;
+    })
+    .finally(() => {
+      inFlightLoads.delete(bankId);
+    });
+
+  inFlightLoads.set(bankId, promise);
+  return promise;
 }
 
-export const BUILTIN_QUESTION_BANKS: QuestionBank[] = [
-  {
-    id: 'general',
-    name: '常識',
-    icon: '🧠',
-    description: '地理、自然、生活與世界冷知識（200 題）',
-    questions: tagBankDifficulty('general', GENERAL_QUESTIONS),
-  },
-  {
-    id: 'anime',
-    name: '動漫',
-    icon: '⚡',
-    description: '經典少年漫、熱血名作、奇幻異世界與動畫電影（500 題）',
-    questions: tagBankDifficulty('anime', ANIME_QUESTIONS),
-  },
-  {
-    id: 'elementary',
-    name: '小學',
-    icon: '🎒',
-    description: '國語、數學、自然、社會與英語常考題（200 題）',
-    questions: tagBankDifficulty('elementary', ELEMENTARY_QUESTIONS),
-  },
-  {
-    id: 'junior-high',
-    name: '國中',
-    icon: '📘',
-    description: '台灣國中會考國英數自社常見重點（200 題）',
-    questions: tagBankDifficulty('junior-high', JUNIOR_HIGH_QUESTIONS),
-  },
-  {
-    id: 'high-school',
-    name: '高中',
-    icon: '🎓',
-    description: '台灣高中學測國英數自社核心素養（200 題）',
-    questions: tagBankDifficulty('high-school', HIGH_SCHOOL_QUESTIONS),
-  },
-  {
-    id: 'gaming',
-    name: '遊戲',
-    icon: '🎮',
-    description: '主機神作、電競、獨立遊戲與經典角色（200 題）',
-    questions: tagBankDifficulty('gaming', GAMING_QUESTIONS),
-  },
-  {
-    id: 'tw-drama',
-    name: '影視台劇',
-    icon: '📺',
-    description: '經典偶像劇、金鐘神劇與台灣人氣電影（200 題）',
-    questions: tagBankDifficulty('tw-drama', TW_DRAMA_QUESTIONS),
-  },
-  {
-    id: 'hk-drama',
-    name: '影視港劇',
-    icon: '🎬',
-    description: '經典港片、周星馳名作與 TVB 傳奇港劇（200 題）',
-    questions: tagBankDifficulty('hk-drama', HK_DRAMA_QUESTIONS),
-  },
-  {
-    id: 'baseball',
-    name: '棒球',
-    icon: '⚾',
-    description: '中職、日職、MLB、國際賽與台日韓啦啦隊應援（200 題）',
-    questions: tagBankDifficulty('baseball', BASEBALL_QUESTIONS),
-  },
-  {
-    id: 'nba',
-    name: 'NBA',
-    icon: '🏀',
-    description: '傳奇球星、現役巨星、球隊文化、規則與紀錄（200 題）',
-    questions: tagBankDifficulty('nba', NBA_QUESTIONS),
-  },
-];
+/**
+ * Ensures all specified bank IDs (or all 10 banks when `mixed` or empty is passed) are loaded.
+ */
+export async function ensureQuestionBanksLoaded(
+  bankIds?: string[]
+): Promise<QuestionBank[]> {
+  const targets =
+    !bankIds || bankIds.length === 0 || bankIds.includes(MIXED_BANK_ID)
+      ? QUESTION_BANK_META.map((m) => m.id)
+      : Array.from(new Set(bankIds.filter((id) => Boolean(BANK_LOADERS[id]))));
+  if (targets.length === 0) return [];
+  const loaded = await Promise.all(targets.map((id) => loadQuestionBank(id)));
+  return loaded.filter((b): b is QuestionBank => Boolean(b));
+}
+
+export function isQuestionBanksLoaded(bankIds?: string[]): boolean {
+  if (!bankIds || bankIds.length === 0 || bankIds.includes(MIXED_BANK_ID)) {
+    return QUESTION_BANK_META.every((m) => loadedBanks.has(m.id));
+  }
+  return bankIds
+    .filter((id) => Boolean(BANK_LOADERS[id]))
+    .every((id) => loadedBanks.has(id));
+}
+
+export function getLoadedQuestionBanks(): QuestionBank[] {
+  return QUESTION_BANK_META.map((m) => loadedBanks.get(m.id)).filter(
+    (b): b is QuestionBank => Boolean(b)
+  );
+}
+
+/**
+ * Lightweight placeholder bank descriptors (populated with loaded questions when cached).
+ * Use `QUESTION_BANK_META` for counts/labels and `ensureQuestionBanksLoaded()` before drawing questions.
+ */
+export const BUILTIN_QUESTION_BANKS: QuestionBank[] = QUESTION_BANK_META.map((meta) => ({
+  id: meta.id,
+  name: meta.name,
+  icon: meta.icon,
+  description: meta.description,
+  questions: [],
+}));
 
 export function cloneQuestions(questions: QuizQuestion[]): QuizQuestion[] {
   return questions.map((q) => ({
@@ -143,15 +157,22 @@ export function shuffleQuestions(questions: QuizQuestion[]): QuizQuestion[] {
 
 export function getAllQuestionBanks(customQuestions?: QuizQuestion[] | null): QuestionBank[] {
   void customQuestions;
-  const mixedQuestions = BUILTIN_QUESTION_BANKS.flatMap((b) => cloneQuestions(b.questions));
+  const banks = QUESTION_BANK_META.map((meta) => loadedBanks.get(meta.id) ?? {
+    id: meta.id,
+    name: meta.name,
+    icon: meta.icon,
+    description: meta.description,
+    questions: [],
+  });
+  const mixedQuestions = banks.flatMap((b) => cloneQuestions(b.questions));
 
   return [
-    ...BUILTIN_QUESTION_BANKS,
+    ...banks,
     {
       id: MIXED_BANK_ID,
       name: '綜合隨機',
       icon: '🎲',
-      description: `混合${BUILTIN_QUESTION_BANKS.map((b) => b.name).join('、')}全部題目隨機出題`,
+      description: `混合${QUESTION_BANK_META.map((b) => b.name).join('、')}全部題目隨機出題`,
       questions: mixedQuestions,
     },
   ];
@@ -170,13 +191,9 @@ export function buildBankQuestions(bankId: string, customQuestions?: QuizQuestio
   if (bank.questions.length > 0) {
     return cloneQuestions(bank.questions);
   }
-  // Fallback to default bank if custom bank has not been created yet
-  return cloneQuestions(BUILTIN_QUESTION_BANKS[0].questions);
+  const fallback = loadedBanks.get(DEFAULT_BANK_ID);
+  return fallback ? cloneQuestions(fallback.questions) : [];
 }
-
-const BUILTIN_QUESTION_MAP = new Map<string, QuizQuestion>(
-  BUILTIN_QUESTION_BANKS.flatMap((b) => b.questions.map((q) => [q.id, q] as const))
-);
 
 export function shuffleIds(ids: string[]): string[] {
   const unique = Array.from(new Set(ids));
@@ -204,8 +221,18 @@ export function buildPcshBank(questions?: QuizQuestion[] | null): QuestionBank |
 }
 
 export function getSelectableBuiltinBanks(extraBanks?: QuestionBank[]): QuestionBank[] {
-  if (!extraBanks || extraBanks.length === 0) return BUILTIN_QUESTION_BANKS;
-  return [...BUILTIN_QUESTION_BANKS, ...extraBanks.filter((b) => b.questions.length > 0)];
+  const base = QUESTION_BANK_META.map(
+    (meta) =>
+      loadedBanks.get(meta.id) ?? {
+        id: meta.id,
+        name: meta.name,
+        icon: meta.icon,
+        description: meta.description,
+        questions: [],
+      }
+  );
+  if (!extraBanks || extraBanks.length === 0) return base;
+  return [...base, ...extraBanks.filter((b) => b.questions.length > 0)];
 }
 
 export function resolveSelectedBankIds(
@@ -249,14 +276,24 @@ export function countQuestionsByDifficulty(
   bankIds: string[],
   extraBanks?: QuestionBank[]
 ): Record<QuizDifficulty, number> {
-  const allBanks = getSelectableBuiltinBanks(extraBanks);
-  const set = new Set(bankIds);
+  const extraMap = new Map(
+    (extraBanks ?? []).filter((b) => b.questions.length > 0).map((b) => [b.id, b] as const)
+  );
   const counts: Record<QuizDifficulty, number> = { 1: 0, 2: 0, 3: 0 };
-  for (const b of allBanks) {
-    if (!set.has(b.id)) continue;
-    for (const q of b.questions) {
-      const d = q.difficulty ?? getQuestionDifficulty(q, b.id);
-      counts[d] += 1;
+  for (const id of new Set(bankIds)) {
+    const meta = QUESTION_BANK_META_MAP.get(id);
+    if (meta) {
+      counts[1] += meta.counts[1];
+      counts[2] += meta.counts[2];
+      counts[3] += meta.counts[3];
+      continue;
+    }
+    const extra = extraMap.get(id);
+    if (extra) {
+      for (const q of extra.questions) {
+        const d = q.difficulty ?? getQuestionDifficulty(q, extra.id);
+        counts[d] += 1;
+      }
     }
   }
   return counts;
@@ -268,27 +305,20 @@ export function countAvailableQuestions(
   extraBanks?: QuestionBank[],
   difficulties?: QuizDifficulty[]
 ): number {
-  const allBanks = getSelectableBuiltinBanks(extraBanks);
-  const set = new Set(bankIds);
+  const diffCounts = countQuestionsByDifficulty(bankIds, extraBanks);
   const allowedDiffs = new Set(
     difficulties && difficulties.length > 0 ? difficulties : ALL_QUIZ_DIFFICULTIES
   );
   let count = 0;
-  for (const b of allBanks) {
-    if (!set.has(b.id)) continue;
-    for (const q of b.questions) {
-      const d = q.difficulty ?? getQuestionDifficulty(q, b.id);
-      if (allowedDiffs.has(d)) count += 1;
-    }
+  for (const d of allowedDiffs) {
+    count += diffCounts[d];
   }
   return count + Math.max(0, includeSecretCount);
 }
 
 /**
- * Draw question IDs across multiple selected banks (including optional dynamic shared banks
- * like 板橋高中) filtered by selected difficulty levels. When secretQuestions are provided
- * separately, ALL of them are prioritized into the draw first and remaining slots are filled
- * randomly from the selected banks.
+ * Draw question IDs across multiple selected banks (using cached lazy-loaded banks
+ * plus optional dynamic shared banks like 板橋高中) filtered by selected difficulty levels.
  */
 export function buildMultiBankQuestionIds(
   bankIds: string[],
@@ -339,11 +369,12 @@ export function buildMultiBankQuestionIds(
 
 export function buildBankQuestionIds(bankId: string, shuffle = false): string[] {
   if (bankId === MIXED_BANK_ID) {
-    const all = BUILTIN_QUESTION_BANKS.flatMap((b) => b.questions);
+    const all = getLoadedQuestionBanks().flatMap((b) => b.questions);
     const list = shuffle ? shuffleQuestions(all) : all;
     return list.map((q) => q.id);
   }
-  const bank = BUILTIN_QUESTION_BANKS.find((b) => b.id === bankId) || BUILTIN_QUESTION_BANKS[0];
+  const bank = loadedBanks.get(bankId) || loadedBanks.get(DEFAULT_BANK_ID);
+  if (!bank) return [];
   const list = shuffle ? shuffleQuestions(bank.questions) : bank.questions;
   return list.map((q) => q.id);
 }
@@ -357,7 +388,7 @@ export function resolveQuestionById(
     const custom = customQuestions.find((q) => q.id === questionId);
     if (custom) return custom;
   }
-  const builtin = BUILTIN_QUESTION_MAP.get(questionId);
+  const builtin = loadedQuestionMap.get(questionId);
   if (builtin) return builtin;
   return null;
 }
@@ -396,7 +427,7 @@ export function resolveQuestionsFromSettings(
   }
 
   const selectedIds = resolveSelectedBankIds(settings);
-  return BUILTIN_QUESTION_BANKS.filter((b) => selectedIds.includes(b.id)).flatMap(
-    (b) => cloneQuestions(b.questions)
-  );
+  return getLoadedQuestionBanks()
+    .filter((b) => selectedIds.includes(b.id))
+    .flatMap((b) => cloneQuestions(b.questions));
 }

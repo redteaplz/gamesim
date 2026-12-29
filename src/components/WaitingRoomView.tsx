@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BookOpen,
@@ -26,7 +26,6 @@ import {
   saveCustomPlaylist,
   shuffleTracks,
 } from '../games/music-quiz/itunesApi';
-import { PlaylistEditorModal } from '../games/music-quiz/PlaylistEditorModal';
 import type {
   MusicGameMode,
   MusicGameState,
@@ -40,10 +39,12 @@ import {
   countQuestionsByDifficulty,
   CUSTOM_BANK_ID,
   DEFAULT_BANK_ID,
+  ensureQuestionBanksLoaded,
   formatSelectedBankNames,
   getSelectableBuiltinBanks,
   MIXED_BANK_ID,
   PCSH_BANK_ID,
+  QUESTION_BANK_META_MAP,
   resolveQuestionById,
   resolveQuestionsFromSettings,
   resolveSelectedBankIds,
@@ -61,29 +62,12 @@ import type {
   QuizQuestion,
   QuizSettings,
 } from '../games/quick-quiz/types';
-import {
-  createDefaultTimeBombSettings,
-  createInitialTimeBombGame,
-  TIME_BOMB_HOST_KEY,
-} from '../games/time-bomb/timeBombLogic';
-import { TimeBombSettingsPanel } from '../games/time-bomb/TimeBombSettingsPanel';
+import { createDefaultTimeBombSettings } from '../games/time-bomb/timeBombLogic';
 import type { TimeBombSettings } from '../games/time-bomb/types';
-import {
-  createDefaultNinjaSettings,
-  NINJA_HOST_KEY,
-} from '../games/night-of-the-ninja/cards';
-import { createInitialNinjaGame } from '../games/night-of-the-ninja/ninjaLogic';
-import { NinjaSettingsPanel } from '../games/night-of-the-ninja/NinjaSettingsPanel';
+import { createDefaultNinjaSettings } from '../games/night-of-the-ninja/cards';
 import type { NinjaSettings } from '../games/night-of-the-ninja/types';
-import { createInitialDrawGuessRound } from '../games/draw-and-guess/drawLogic';
-import { DrawGuessSettingsPanel } from '../games/draw-and-guess/DrawGuessSettingsPanel';
-import { DRAW_HOST_KEY, type DrawGuessSettings } from '../games/draw-and-guess/types';
-import {
-  createDefaultWerewolfSettings,
-  createInitialWerewolfGame,
-  WEREWOLF_HOST_KEY,
-} from '../games/one-night-werewolf/werewolfLogic';
-import { WerewolfSettingsPanel } from '../games/one-night-werewolf/WerewolfSettingsPanel';
+import type { DrawGuessSettings } from '../games/draw-and-guess/types';
+import { createDefaultWerewolfSettings } from '../games/one-night-werewolf/werewolfLogic';
 import type { WerewolfSettings } from '../games/one-night-werewolf/types';
 import {
   createDefaultDrawGuessSettings,
@@ -95,7 +79,14 @@ import {
   buildHistoryPlayersMap,
   sanitizeHistorySettings,
 } from '../platform/gameHistory';
+import { getGameModule } from '../platform/gameModules';
 import { GAME_REGISTRY, getGameMeta } from '../platform/gameRegistry';
+
+const LazyPlaylistEditorModal = lazy(() =>
+  import('../games/music-quiz/PlaylistEditorModal').then((m) => ({
+    default: m.PlaylistEditorModal,
+  }))
+);
 import {
   estimateWalkWaitMs,
   generateChairs,
@@ -1621,6 +1612,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           await adapter.saveCustomQuiz(room.meta.code, pcshQuestions);
           onCustomQuestionsLoaded(pcshQuestions);
         }
+        if (!room.meta.strictHost) {
+          await ensureQuestionBanksLoaded(nextBankIds);
+        }
         const next: QuizSettings = {
           ...baseQuiz,
           bankIds: nextBankIds,
@@ -1974,7 +1968,13 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     ? true
     : isMusicQuiz
       ? musicMode === 'versus' || maxMusicCount > 0
-      : resolvedQuestions.length > 0;
+      : resolvedQuestions.length > 0 ||
+        countAvailableQuestions(
+          resolveSelectedBankIds(quizSettings, extraBanks),
+          hasSecretBankAccess && secretBankEnabled ? secretCount : 0,
+          extraBanks,
+          resolveSelectedDifficulties(quizSettings)
+        ) > 0;
   const isPlaylistLoading =
     isMusicQuiz && musicMode === 'playlist' && loadingPlaylistId !== null;
   const canStartGame =
@@ -2075,30 +2075,34 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     await new Promise((resolve) => window.setTimeout(resolve, 720));
 
-    if (isDrawGuess) {
+    const activeModule = getGameModule(room.meta.gameId);
+    if (activeModule.prepareStartPatch) {
       const startedAt = adapter.getServerNow();
-      const {
-        state: dgState,
-        drawerState,
-        hostSecret,
-      } = createInitialDrawGuessRound({
-        players: participants,
-        settings: drawGuessSettings,
-        now: startedAt,
-        roundIndex: 0,
+      const moduleSettings = (
+        isDrawGuess
+          ? drawGuessSettings
+          : isTimeBomb
+            ? timeBombSettings
+            : isNinja
+              ? ninjaSettings
+              : werewolfSettings
+      ) as unknown as Record<string, unknown>;
+
+      const prepared = await activeModule.prepareStartPatch({
+        participants,
+        settings: moduleSettings,
+        startedAt,
+        serverTimestamp: adapter.getServerTimestamp(),
       });
 
       if (adapter.clearRoomPrivateData) {
         await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
       }
-      if (adapter.clearDrawStrokes) {
+      if (prepared.clearDrawStrokes && adapter.clearDrawStrokes) {
         await adapter.clearDrawStrokes(room.meta.code).catch(() => {});
       }
-      if (adapter.patchPrivateStates) {
-        await adapter.patchPrivateStates(room.meta.code, {
-          [dgState.drawerId]: drawerState as unknown as Record<string, unknown>,
-          [DRAW_HOST_KEY]: hostSecret as unknown as Record<string, unknown>,
-        });
+      if (prepared.privateStates && adapter.patchPrivateStates) {
+        await adapter.patchPrivateStates(room.meta.code, prepared.privateStates);
       }
 
       const updates: Record<string, unknown> = {
@@ -2108,10 +2112,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         'meta/kickEvent': null,
         actions: null,
         ...buildGameFeedClearPatch(room.feed),
-        state: {
-          ...dgState,
-          roundStartedAt: adapter.getServerTimestamp() as number,
-        },
+        state: prepared.gameState,
       };
       for (const p of participants) {
         updates[`players/${p.id}/score`] = 0;
@@ -2133,186 +2134,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             updatedAt: startedAt,
             playerCount: Object.keys(playersMap).length,
             players: playersMap,
-            settings: sanitizeHistorySettings(
-              drawGuessSettings as unknown as Record<string, unknown>
-            ),
-          })
-          .catch(() => {});
-      }
-      return;
-    }
-
-    if (isTimeBomb) {
-      const startedAt = adapter.getServerNow();
-      const {
-        state: tbState,
-        hostSecret,
-        privateStates,
-      } = createInitialTimeBombGame(participants, timeBombSettings, startedAt);
-
-      if (adapter.clearRoomPrivateData) {
-        await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
-      }
-      if (adapter.patchPrivateStates) {
-        const privPatch: Record<string, Record<string, unknown>> = {
-          [TIME_BOMB_HOST_KEY]: hostSecret as unknown as Record<string, unknown>,
-        };
-        for (const [uid, ps] of Object.entries(privateStates)) {
-          privPatch[uid] = ps as unknown as Record<string, unknown>;
-        }
-        await adapter.patchPrivateStates(room.meta.code, privPatch);
-      }
-
-      const updates: Record<string, unknown> = {
-        'meta/status': 'playing',
-        'meta/playingPlayerIds': playingIdsPatch,
-        'meta/wardrobeLock': null,
-        'meta/kickEvent': null,
-        actions: null,
-        ...buildGameFeedClearPatch(room.feed),
-        state: tbState,
-      };
-      for (const p of participants) {
-        updates[`players/${p.id}/score`] = 0;
-        updates[`players/${p.id}/correctCount`] = 0;
-        updates[`players/${p.id}/streak`] = 0;
-        updates[`players/${p.id}/maxStreak`] = 0;
-        updates[`players/${p.id}/totalResponseMs`] = 0;
-      }
-      const activeHistoryId =
-        room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
-      if (!room.meta.historyId) updates['meta/historyId'] = activeHistoryId;
-      await adapter.patchRoom(room.meta.code, updates);
-      if (room.meta.historyId && adapter.updateHistory) {
-        const playersMap = buildHistoryPlayersMap(participants);
-        void adapter
-          .updateHistory(activeHistoryId, {
-            status: 'playing',
-            startedAt,
-            updatedAt: startedAt,
-            playerCount: Object.keys(playersMap).length,
-            players: playersMap,
-            settings: sanitizeHistorySettings(
-              timeBombSettings as unknown as Record<string, unknown>
-            ),
-          })
-          .catch(() => {});
-      }
-      return;
-    }
-
-    if (isNinja) {
-      const startedAt = adapter.getServerNow();
-      const {
-        state: ninjaState,
-        hostSecret,
-        privateStates,
-      } = createInitialNinjaGame(participants, ninjaSettings, startedAt);
-
-      if (adapter.clearRoomPrivateData) {
-        await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
-      }
-      if (adapter.patchPrivateStates) {
-        const privPatch: Record<string, Record<string, unknown>> = {
-          [NINJA_HOST_KEY]: hostSecret as unknown as Record<string, unknown>,
-        };
-        for (const [uid, ps] of Object.entries(privateStates)) {
-          privPatch[uid] = ps as unknown as Record<string, unknown>;
-        }
-        await adapter.patchPrivateStates(room.meta.code, privPatch);
-      }
-
-      const updates: Record<string, unknown> = {
-        'meta/status': 'playing',
-        'meta/playingPlayerIds': playingIdsPatch,
-        'meta/wardrobeLock': null,
-        'meta/kickEvent': null,
-        actions: null,
-        ...buildGameFeedClearPatch(room.feed),
-        state: ninjaState,
-      };
-      for (const p of participants) {
-        updates[`players/${p.id}/score`] = 0;
-        updates[`players/${p.id}/correctCount`] = 0;
-        updates[`players/${p.id}/streak`] = 0;
-        updates[`players/${p.id}/maxStreak`] = 0;
-        updates[`players/${p.id}/totalResponseMs`] = 0;
-      }
-      const activeHistoryId =
-        room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
-      if (!room.meta.historyId) updates['meta/historyId'] = activeHistoryId;
-      await adapter.patchRoom(room.meta.code, updates);
-      if (room.meta.historyId && adapter.updateHistory) {
-        const playersMap = buildHistoryPlayersMap(participants);
-        void adapter
-          .updateHistory(activeHistoryId, {
-            status: 'playing',
-            startedAt,
-            updatedAt: startedAt,
-            playerCount: Object.keys(playersMap).length,
-            players: playersMap,
-            settings: sanitizeHistorySettings(
-              ninjaSettings as unknown as Record<string, unknown>
-            ),
-          })
-          .catch(() => {});
-      }
-      return;
-    }
-
-    if (isWerewolf) {
-      const startedAt = adapter.getServerNow();
-      const {
-        state: wwState,
-        hostSecret,
-        privateStates,
-      } = createInitialWerewolfGame(participants, werewolfSettings, startedAt);
-
-      if (adapter.clearRoomPrivateData) {
-        await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
-      }
-      if (adapter.patchPrivateStates) {
-        const privPatch: Record<string, Record<string, unknown>> = {
-          [WEREWOLF_HOST_KEY]: hostSecret as unknown as Record<string, unknown>,
-        };
-        for (const [uid, ps] of Object.entries(privateStates)) {
-          privPatch[uid] = ps as unknown as Record<string, unknown>;
-        }
-        await adapter.patchPrivateStates(room.meta.code, privPatch);
-      }
-
-      const updates: Record<string, unknown> = {
-        'meta/status': 'playing',
-        'meta/playingPlayerIds': playingIdsPatch,
-        'meta/wardrobeLock': null,
-        'meta/kickEvent': null,
-        actions: null,
-        ...buildGameFeedClearPatch(room.feed),
-        state: wwState,
-      };
-      for (const p of participants) {
-        updates[`players/${p.id}/score`] = 0;
-        updates[`players/${p.id}/correctCount`] = 0;
-        updates[`players/${p.id}/streak`] = 0;
-        updates[`players/${p.id}/maxStreak`] = 0;
-        updates[`players/${p.id}/totalResponseMs`] = 0;
-      }
-      const activeHistoryId =
-        room.meta.historyId || buildHistoryId(room.meta.code, startedAt);
-      if (!room.meta.historyId) updates['meta/historyId'] = activeHistoryId;
-      await adapter.patchRoom(room.meta.code, updates);
-      if (room.meta.historyId && adapter.updateHistory) {
-        const playersMap = buildHistoryPlayersMap(participants);
-        void adapter
-          .updateHistory(activeHistoryId, {
-            status: 'playing',
-            startedAt,
-            updatedAt: startedAt,
-            playerCount: Object.keys(playersMap).length,
-            players: playersMap,
-            settings: sanitizeHistorySettings(
-              werewolfSettings as unknown as Record<string, unknown>
-            ),
+            settings: sanitizeHistorySettings(moduleSettings),
           })
           .catch(() => {});
       }
@@ -2515,6 +2337,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       !includePcsh && hasSecretBankAccess && secretBankEnabled && secretBankQuestions
     );
     const requestedCount = Math.max(1, quizSettings.questionCount || 10);
+    await ensureQuestionBanksLoaded(selectedBankIds);
     const orderedIds = buildMultiBankQuestionIds(
       selectedBankIds,
       useSecret ? secretBankQuestions : null,
@@ -3375,55 +3198,58 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                   </div>
                 </div>
 
-                {modalIsDrawGuess ? (
-                  <DrawGuessSettingsPanel
-                    settings={modalDrawGuessSettings}
-                    isHost={isHost}
-                    playerCount={players.length}
-                    onChange={(patch) =>
+                {(() => {
+                  const modalModule = getGameModule(modalGameId);
+                  if (!modalModule.renderSettingsPanel) return null;
+                  const panelSettings = (
+                    modalIsDrawGuess
+                      ? modalDrawGuessSettings
+                      : modalIsTimeBomb
+                        ? modalTimeBombSettings
+                        : modalIsNinja
+                          ? modalNinjaSettings
+                          : modalWerewolfSettings
+                  ) as unknown as Record<string, unknown>;
+                  const handlePanelChange = (patch: Record<string, unknown>) => {
+                    if (modalIsDrawGuess) {
                       setDraftDrawGuessSettings((prev) => ({
                         ...(prev ?? drawGuessSettings),
-                        ...patch,
-                      }))
-                    }
-                  />
-                ) : modalIsTimeBomb ? (
-                  <TimeBombSettingsPanel
-                    settings={modalTimeBombSettings}
-                    isHost={isHost}
-                    playerCount={players.length}
-                    onChange={(patch) =>
+                        ...(patch as Partial<DrawGuessSettings>),
+                      }));
+                    } else if (modalIsTimeBomb) {
                       setDraftTimeBombSettings((prev) => ({
                         ...(prev ?? timeBombSettings),
-                        ...patch,
-                      }))
-                    }
-                  />
-                ) : modalIsNinja ? (
-                  <NinjaSettingsPanel
-                    settings={modalNinjaSettings}
-                    isHost={isHost}
-                    playerCount={players.length}
-                    onChange={(patch) =>
+                        ...(patch as Partial<TimeBombSettings>),
+                      }));
+                    } else if (modalIsNinja) {
                       setDraftNinjaSettings((prev) => ({
                         ...(prev ?? ninjaSettings),
-                        ...patch,
-                      }))
-                    }
-                  />
-                ) : modalIsWerewolf ? (
-                  <WerewolfSettingsPanel
-                    settings={modalWerewolfSettings}
-                    isHost={isHost}
-                    playerCount={players.length}
-                    onChange={(patch) =>
+                        ...(patch as Partial<NinjaSettings>),
+                      }));
+                    } else if (modalIsWerewolf) {
                       setDraftWerewolfSettings((prev) => ({
                         ...(prev ?? werewolfSettings),
-                        ...patch,
-                      }))
+                        ...(patch as Partial<WerewolfSettings>),
+                      }));
                     }
-                  />
-                ) : modalIsMusicQuiz ? (
+                  };
+                  return (
+                    <Suspense
+                      fallback={
+                        <div className="rounded-2xl border border-stone-200 bg-stone-50 p-6 text-center text-xs font-bold text-stone-500">
+                          正在載入遊戲設定...
+                        </div>
+                      }
+                    >
+                      {modalModule.renderSettingsPanel({
+                        settings: panelSettings,
+                        isHost,
+                        playerCount: players.length,
+                        onChange: handlePanelChange,
+                      })}
+                    </Suspense>
+                  );
+                })() || (modalIsMusicQuiz ? (
                   /* ========== MUSIC QUIZ SETTINGS ========== */
                   <div className="space-y-4">
                     <h4 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
@@ -3981,7 +3807,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                                   isSelected ? 'text-stone-300' : 'text-stone-400'
                                 }`}
                               >
-                                {bank.questions.length}題
+                                {QUESTION_BANK_META_MAP.get(bank.id)?.totalCount ?? bank.questions.length}題
                               </span>
                             </button>
                           );
@@ -4194,7 +4020,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                       <strong>1,000</strong> 分/題）。
                     </div>
                   </div>
-                )}
+                ))}
               </div>
 
               {/* Modal Footer */}
@@ -4246,14 +4072,16 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         )}
       </AnimatePresence>
 
-      {modalIsMusicQuiz && (
-        <PlaylistEditorModal
-          open={playlistModalOpen}
-          playlistName={modalMusicSettings.playlistName}
-          tracks={modalMusicTracks}
-          onClose={() => setPlaylistModalOpen(false)}
-          onSave={(tracks) => handleSaveCustomPlaylist(tracks)}
-        />
+      {modalIsMusicQuiz && playlistModalOpen && (
+        <Suspense fallback={null}>
+          <LazyPlaylistEditorModal
+            open={playlistModalOpen}
+            playlistName={modalMusicSettings.playlistName}
+            tracks={modalMusicTracks}
+            onClose={() => setPlaylistModalOpen(false)}
+            onSave={(tracks) => handleSaveCustomPlaylist(tracks)}
+          />
+        </Suspense>
       )}
       <WardrobeModal
         open={wardrobeOpen}
