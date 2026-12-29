@@ -2118,6 +2118,40 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             settings: sanitizeHistorySettings(moduleSettings),
           })
           .catch(() => {});
+      } else if (adapter.recordHistory) {
+        const resetPlayers: Record<string, PlayerState> = {};
+        participants.forEach((p) => {
+          resetPlayers[p.id] = {
+            ...p,
+            score: 0,
+            correctCount: 0,
+            streak: 0,
+            maxStreak: 0,
+            totalResponseMs: 0,
+          };
+        });
+        void adapter
+          .recordHistory(
+            buildHistoryEntryFromRoom(
+              {
+                ...room,
+                meta: {
+                  ...room.meta,
+                  historyId: activeHistoryId,
+                  settings: moduleSettings,
+                },
+                players: resetPlayers,
+              },
+              {
+                id: activeHistoryId,
+                status: 'playing',
+                createdAt: startedAt,
+                startedAt,
+                updatedAt: startedAt,
+              }
+            )
+          )
+          .catch(() => {});
       }
       return;
     }

@@ -552,6 +552,7 @@ type WerewolfActionInput =
     }
     await adapter.patchRoom(roomCode, {
       'meta/status': 'waiting',
+      'meta/historyId': null,
       state: null,
       ...buildGameFeedClearPatch(room.feed),
       ...buildReturnToWaitingPlayersPatch(room, adapter.getServerNow()),

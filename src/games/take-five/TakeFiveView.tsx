@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
 import { isPlayerOfflinePastGrace } from '../card-core/progressionSafety';
+import { buildHistoryPlayersMap } from '../../platform/gameHistory';
 import { buildGameFeedClearPatch, buildReturnToWaitingPlayersPatch } from '../../platform/plazaRewards';
 import type { RoomAdapter, RoomData } from '../../platform/types';
 import { generateId, getSuitColor, sfx } from '../../platform/utils';
@@ -479,7 +480,28 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
                 room.players
               );
               Object.assign(roomPatch, ptsPatch);
+              roomPatch['meta/status'] = 'finished';
               roomPatch.state = nextState as unknown as Record<string, unknown>;
+              if (room.meta.historyId && adapter.updateHistory) {
+                const scoredPlayers = Object.values(room.players || {}).map((p) => {
+                  const rawScore = roomPatch[`players/${p.id}/score`];
+                  return {
+                    ...p,
+                    score: typeof rawScore === 'number' ? rawScore : p.score || 0,
+                  };
+                });
+                ops.push(
+                  adapter
+                    .updateHistory(room.meta.historyId, {
+                      status: 'finished',
+                      endedAt: now,
+                      updatedAt: now,
+                      roundCountPlayed: nextState.handNumber ?? nextState.round,
+                      players: buildHistoryPlayersMap(scoredPlayers),
+                    })
+                    .catch(() => {})
+                );
+              }
             }
             ops.push(adapter.patchRoom(roomCode, roomPatch));
           }
@@ -497,7 +519,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
     }, 200);
 
     return () => window.clearInterval(timer);
-  }, [isHost, statePhase, adapter, roomCode, room.meta.hostId, room.players]);
+  }, [isHost, statePhase, adapter, roomCode, room.meta.hostId, room.meta.historyId, room.players]);
 
   // --- Sequential Card-by-Card Animation Calculation ---
   const animState = useMemo(() => {

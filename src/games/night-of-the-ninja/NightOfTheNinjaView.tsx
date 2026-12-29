@@ -541,6 +541,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
               onClick={() =>
                 void adapter.patchRoom(roomCode, {
                   'meta/status': 'waiting',
+                  'meta/historyId': null,
                   ...buildReturnToWaitingPlayersPatch(room, adapter.getServerNow()),
                 })
               }

@@ -13,6 +13,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
+import { buildHistoryPlayersMap } from '../../platform/gameHistory';
 import { buildTop3PlazaPtsPatch } from '../../platform/plazaRewards';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import { getSuitColor, sfx } from '../../platform/utils';
@@ -327,17 +328,38 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
     try {
       const nextIndex = cur.roundIndex + 1;
       if (nextIndex >= cur.totalRounds) {
+        const now = adapter.getServerNow();
         const finished: DrawGuessGameState = {
           ...cur,
           phase: 'finished',
           roundStartedAt: adapter.getServerTimestamp() as number,
           phaseDurationSec: 0,
         };
-        await adapter.patchRoom(room.meta.code, {
+        const finishPatch: Record<string, unknown> = {
+          'meta/status': 'finished',
           state: finished as unknown as Record<string, unknown>,
           [`feed/${cur.roundIndex}`]: null,
           ...buildTop3PlazaPtsPatch(playersRef.current),
-        });
+        };
+        await adapter.patchRoom(room.meta.code, finishPatch);
+        if (room.meta.historyId && adapter.updateHistory) {
+          const scoredPlayers = playersRef.current.map((p) => {
+            const rawScore = finishPatch[`players/${p.id}/score`];
+            return {
+              ...p,
+              score: typeof rawScore === 'number' ? rawScore : p.score || 0,
+            };
+          });
+          await adapter
+            .updateHistory(room.meta.historyId, {
+              status: 'finished',
+              endedAt: now,
+              updatedAt: now,
+              roundCountPlayed: cur.totalRounds,
+              players: buildHistoryPlayersMap(scoredPlayers),
+            })
+            .catch(() => {});
+        }
         if (adapter.clearDrawStrokes) {
           await adapter.clearDrawStrokes(room.meta.code).catch(() => {});
         }

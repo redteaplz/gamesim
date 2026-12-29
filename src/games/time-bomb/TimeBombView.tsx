@@ -544,6 +544,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
               onClick={() =>
                 void adapter.patchRoom(roomCode, {
                   'meta/status': 'waiting',
+                  'meta/historyId': null,
                   ...buildReturnToWaitingPlayersPatch(room, adapter.getServerNow()),
                 })
               }

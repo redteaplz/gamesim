@@ -39,6 +39,7 @@ import { CrewmateBadge } from './CrewmateAvatar';
 import { RoomStageShell } from './RoomStageShell';
 import { SecretBankPanel } from './SecretBankPanel';
 import {
+  closeAdminHistoryEntries,
   createAdminRoomAdapter,
   deleteAdminGameHistory,
   fetchAdminActiveRooms,
@@ -48,6 +49,7 @@ import {
   fetchSecretBank,
   HISTORY_PAGE_SIZE,
   isAdminFirebaseConfigured,
+  isStaleActiveRoom,
   saveAdminMaintenance,
   saveAdminTheme,
   saveSecretBank,
@@ -58,6 +60,7 @@ import {
   type SecretBankData,
 } from '../platform/adminService';
 import {
+  closeLocalGameHistoryEntries,
   deleteLocalGameHistory,
   loadLocalGameHistory,
 } from '../platform/adapters/localAdapter';
@@ -227,6 +230,7 @@ export const AdminView: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [cleaningStale, setCleaningStale] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const entries = useMemo(() => pagesCache[currentPage] || [], [pagesCache, currentPage]);
@@ -767,6 +771,50 @@ export const AdminView: React.FC = () => {
     }
   };
 
+  const staleActiveRooms = useMemo(
+    () => activeRooms.filter((entry) => isStaleActiveRoom(entry)),
+    [activeRooms]
+  );
+
+  const handleCleanStaleRooms = async () => {
+    if (staleActiveRooms.length === 0 || cleaningStale) return;
+    if (
+      !window.confirm(
+        `確定要將超過 6 小時未更新的 ${staleActiveRooms.length} 筆「進行中／等待中」紀錄標記為已結束嗎？`
+      )
+    ) {
+      return;
+    }
+    setCleaningStale(true);
+    setFetchError('');
+    try {
+      const ids = staleActiveRooms.map((r) => r.id);
+      if (firebaseConfigured) {
+        await closeAdminHistoryEntries(ids);
+      } else {
+        closeLocalGameHistoryEntries(ids);
+      }
+      const idSet = new Set(ids);
+      const now = Date.now();
+      setActiveRooms((prev) => prev.filter((e) => !idSet.has(e.id)));
+      setPagesCache((prev) => {
+        const next: Record<number, GameHistoryEntry[]> = {};
+        for (const [k, list] of Object.entries(prev)) {
+          next[Number(k)] = list.map((e) =>
+            idSet.has(e.id)
+              ? { ...e, status: 'finished', endedAt: now, updatedAt: now }
+              : e
+          );
+        }
+        return next;
+      });
+    } catch (err) {
+      setFetchError(err instanceof Error ? err.message : '清理逾期紀錄失敗');
+    } finally {
+      setCleaningStale(false);
+    }
+  };
+
   const handleCopyText = async (key: string, value: string) => {
     try {
       await navigator.clipboard.writeText(value);
@@ -1132,9 +1180,23 @@ export const AdminView: React.FC = () => {
                           {activeRooms.length} 間
                         </span>
                       </div>
-                      <span className="text-[11px] font-semibold text-stone-500">
-                        依 status 索引即時查詢，節省 Firebase 流量
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {staleActiveRooms.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={cleaningStale}
+                            onClick={() => void handleCleanStaleRooms()}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-black text-rose-600 shadow-2xs transition hover:bg-rose-50 disabled:opacity-50"
+                            title="將超過 6 小時未更新的紀錄標記為已結束"
+                          >
+                            {cleaningStale && <Loader2 className="h-3 w-3 animate-spin" />}
+                            清理逾期紀錄（{staleActiveRooms.length}）
+                          </button>
+                        )}
+                        <span className="text-[11px] font-semibold text-stone-500">
+                          依 status 索引即時查詢，節省 Firebase 流量
+                        </span>
+                      </div>
                     </div>
 
                     {activeRooms.length === 0 ? (
@@ -1146,6 +1208,7 @@ export const AdminView: React.FC = () => {
                         {activeRooms.map((roomEntry) => {
                           const meta = getGameMeta(roomEntry.gameId);
                           const badge = getStatusBadge(roomEntry.status);
+                          const isStale = isStaleActiveRoom(roomEntry);
                           const pCount =
                             Object.keys(roomEntry.players || {}).length ||
                             roomEntry.playerCount ||
@@ -1153,7 +1216,11 @@ export const AdminView: React.FC = () => {
                           return (
                             <div
                               key={`active-${roomEntry.id}`}
-                              className="flex items-center justify-between gap-2 rounded-2xl border border-amber-200/90 bg-white px-3.5 py-2.5 shadow-xs"
+                              className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 shadow-xs ${
+                                isStale
+                                  ? 'border-stone-200 bg-stone-50/80 opacity-85'
+                                  : 'border-amber-200/90 bg-white'
+                              }`}
                             >
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1166,6 +1233,11 @@ export const AdminView: React.FC = () => {
                                   <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${badge.className}`}>
                                     {badge.label}
                                   </span>
+                                  {isStale && (
+                                    <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-black text-stone-600">
+                                      超過 6 小時未更新
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] font-semibold text-stone-500 tabular-nums">
                                   <span>房主：{roomEntry.hostName}</span>

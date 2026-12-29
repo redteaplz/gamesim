@@ -21,6 +21,7 @@ import {
   ref,
   remove,
   set,
+  update,
   type Database,
 } from 'firebase/database';
 import type { QuizQuestion } from '../games/quick-quiz/types';
@@ -276,6 +277,36 @@ export async function deleteAdminGameHistory(historyId: string): Promise<void> {
     throw new Error('尚未設定 Firebase');
   }
   await remove(ref(runtime.db, `gameHistory/${historyId}`));
+}
+
+export const STALE_ACTIVE_ROOM_MS = 6 * 60 * 60 * 1000;
+
+export function isStaleActiveRoom(
+  entry: GameHistoryEntry,
+  now = Date.now(),
+  staleMs = STALE_ACTIVE_ROOM_MS
+): boolean {
+  if (entry.status !== 'playing' && entry.status !== 'waiting') return false;
+  const lastTouch = entry.updatedAt || entry.createdAt || 0;
+  return lastTouch > 0 && now - lastTouch >= staleMs;
+}
+
+/** Batch-marks stale waiting/playing history entries as finished in a single multi-path write. */
+export async function closeAdminHistoryEntries(historyIds: string[]): Promise<number> {
+  if (historyIds.length === 0) return 0;
+  const runtime = getAdminRuntime();
+  if (!runtime) {
+    throw new Error('尚未設定 Firebase');
+  }
+  const now = Date.now();
+  const patch: Record<string, unknown> = {};
+  for (const id of historyIds) {
+    patch[`gameHistory/${id}/status`] = 'finished';
+    patch[`gameHistory/${id}/endedAt`] = now;
+    patch[`gameHistory/${id}/updatedAt`] = now;
+  }
+  await update(ref(runtime.db), patch);
+  return historyIds.length;
 }
 
 export type FetchSecretBankResult =
