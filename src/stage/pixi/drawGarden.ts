@@ -3,10 +3,23 @@ import type { GardenPlotVisual, GardenVisualState } from './types';
 
 /** Shared desktop layout anchors (in % of stage w/h) so PixiJS art and hitboxes align pixel-for-pixel. */
 export const GARDEN_LAYOUT = {
-  pond: { cx: 0.22, cy: 0.58, rxPct: 0.145, ryPct: 0.185 },
-  bed: { cx: 0.58, cy: 0.62, wPct: 0.28, hPct: 0.29 },
-  trash: { cx: 0.88, cy: 0.61 },
+  pond: { cx: 0.2, cy: 0.52, rxPct: 0.122, ryPct: 0.15 },
+  bed: { cx: 0.5, cy: 0.89, wPct: 0.3, hPct: 0.18 },
+  trash: { cx: 0.84, cy: 0.54 },
+  campfire: { cx: 0.5, cy: 0.5 },
 } as const;
+
+export function getGardenCampfirePos(w: number, h: number): {
+  cx: number;
+  cy: number;
+  isCompact: boolean;
+} {
+  const isCompact = w < 640;
+  if (isCompact) {
+    return { cx: w * 0.5, cy: h * 0.55, isCompact: true };
+  }
+  return { cx: w * GARDEN_LAYOUT.campfire.cx, cy: h * GARDEN_LAYOUT.campfire.cy, isCompact: false };
+}
 
 export function getGardenPondMetrics(w: number, h: number): {
   cx: number;
@@ -17,12 +30,12 @@ export function getGardenPondMetrics(w: number, h: number): {
 } {
   const isCompact = w < 640;
   if (isCompact) {
-    const rx = Math.max(54, Math.min(w * 0.215, 88));
-    const ry = Math.max(40, Math.min(h * 0.12, 58));
-    return { cx: w * 0.33, cy: h * 0.37, rx, ry, isCompact: true };
+    const rx = Math.max(46, Math.min(w * 0.175, 72));
+    const ry = Math.max(32, Math.min(h * 0.098, 46));
+    return { cx: w * 0.28, cy: h * 0.34, rx, ry, isCompact: true };
   }
-  const rx = Math.max(58, Math.min(w * GARDEN_LAYOUT.pond.rxPct, 138));
-  const ry = Math.max(46, Math.min(h * GARDEN_LAYOUT.pond.ryPct, 112));
+  const rx = Math.max(50, Math.min(w * GARDEN_LAYOUT.pond.rxPct, 114));
+  const ry = Math.max(38, Math.min(h * GARDEN_LAYOUT.pond.ryPct, 90));
   return { cx: w * GARDEN_LAYOUT.pond.cx, cy: h * GARDEN_LAYOUT.pond.cy, rx, ry, isCompact: false };
 }
 
@@ -37,17 +50,19 @@ export function getGardenBedRect(w: number, h: number): {
 } {
   const isCompact = w < 640;
   if (isCompact) {
-    const bedW = Math.max(216, Math.min(w * 0.78, 276));
-    const bedH = Math.max(84, Math.min(h * 0.19, 104));
+    const bedW = Math.max(204, Math.min(w * 0.72, 260));
+    const bedH = Math.max(74, Math.min(h * 0.165, 88));
     const cx = w * 0.5;
-    const cy = h * 0.67;
-    return { x: cx - bedW / 2, y: cy - bedH / 2, w: bedW, h: bedH, cx, cy, isCompact: true };
+    const bottomPad = 8;
+    const y = h - bedH - bottomPad;
+    return { x: cx - bedW / 2, y, w: bedW, h: bedH, cx, cy: y + bedH / 2, isCompact: true };
   }
-  const bedW = Math.max(198, Math.min(w * 0.255, 250));
-  const bedH = Math.max(96, Math.min(h * 0.225, 138));
+  const bedW = Math.max(210, Math.min(w * GARDEN_LAYOUT.bed.wPct, 290));
+  const bedH = Math.max(82, Math.min(h * GARDEN_LAYOUT.bed.hPct, 108));
   const cx = w * GARDEN_LAYOUT.bed.cx;
-  const cy = h * GARDEN_LAYOUT.bed.cy;
-  return { x: cx - bedW / 2, y: cy - bedH / 2, w: bedW, h: bedH, cx, cy, isCompact: false };
+  const bottomPad = 10;
+  const y = h - bedH - bottomPad;
+  return { x: cx - bedW / 2, y, w: bedW, h: bedH, cx, cy: y + bedH / 2, isCompact: false };
 }
 
 export function getGardenTrashPos(w: number, h: number): {
@@ -57,7 +72,7 @@ export function getGardenTrashPos(w: number, h: number): {
 } {
   const isCompact = w < 640;
   if (isCompact) {
-    return { cx: w * 0.8, cy: h * 0.39, isCompact: true };
+    return { cx: w * 0.8, cy: h * 0.35, isCompact: true };
   }
   return { cx: w * GARDEN_LAYOUT.trash.cx, cy: h * GARDEN_LAYOUT.trash.cy, isCompact: false };
 }
@@ -114,9 +129,11 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
   g.rect(0, h * 0.72, w, h * 0.28).fill({ color: 0x163122, alpha: 0.26 });
 
   // Soft warm ambient pools aligned to actual responsive coordinates
+  const fire = getGardenCampfirePos(w, h);
   g.ellipse(pond.cx, pond.cy, pond.rx * 1.45, pond.ry * 1.4).fill({ color: 0x38bdf8, alpha: 0.1 });
-  g.ellipse(bed.cx, bed.cy, bed.w * 0.78, bed.h * 0.86).fill({ color: 0xf59e0b, alpha: 0.08 });
-  g.ellipse(trash.cx, trash.cy, isCompact ? 42 : w * 0.08, isCompact ? 36 : h * 0.11).fill({ color: 0x7dd3fc, alpha: 0.08 });
+  g.ellipse(bed.cx, bed.cy, bed.w * 0.72, bed.h * 0.9).fill({ color: 0xf59e0b, alpha: 0.08 });
+  g.ellipse(trash.cx, trash.cy, isCompact ? 34 : w * 0.068, isCompact ? 30 : h * 0.095).fill({ color: 0x7dd3fc, alpha: 0.08 });
+  g.ellipse(fire.cx, fire.cy, isCompact ? 62 : Math.min(w * 0.14, 128), isCompact ? 38 : Math.min(h * 0.16, 86)).fill({ color: 0xfb923c, alpha: 0.14 });
 
   // --- 2. Timber Perimeter Fence & Garden Lantern Posts ---
   const fenceY = h * 0.18;
@@ -154,34 +171,30 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
   // --- 3. Winding Cobblestone Stepping-Stone Path ---
   const stones: Array<[number, number, number]> = isCompact
     ? [
-        [0.82, 0.25, 0.9],
-        [0.74, 0.29, 0.82],
-        [0.64, 0.31, 0.9],
-        [0.57, 0.45, 0.85],
-        [0.63, 0.51, 0.92],
-        [0.73, 0.50, 0.84],
-        [0.34, 0.53, 0.84],
-        [0.24, 0.55, 0.8],
-        [0.88, 0.62, 0.8],
-        [0.12, 0.64, 0.82],
+        [0.82, 0.24, 0.85],
+        [0.72, 0.28, 0.78],
+        [0.62, 0.34, 0.82],
+        [0.57, 0.43, 0.78],
+        [0.39, 0.48, 0.76],
+        [0.67, 0.54, 0.78],
+        [0.50, 0.70, 0.86],
+        [0.32, 0.72, 0.78],
+        [0.68, 0.72, 0.78],
       ]
     : [
-        [0.86, 0.34, 1],
-        [0.81, 0.38, 0.85],
-        [0.74, 0.41, 1.05],
-        [0.65, 0.42, 0.9],
-        [0.56, 0.43, 1.08],
-        [0.47, 0.44, 0.92],
-        [0.39, 0.47, 1.0],
-        [0.34, 0.52, 0.86],
-        [0.44, 0.79, 0.95],
-        [0.52, 0.83, 1.1],
-        [0.62, 0.84, 0.92],
-        [0.72, 0.81, 0.88],
-        [0.33, 0.77, 0.9],
-        [0.82, 0.69, 0.96],
+        [0.86, 0.34, 0.95],
+        [0.77, 0.39, 0.86],
+        [0.67, 0.42, 0.92],
+        [0.60, 0.48, 0.85],
+        [0.38, 0.50, 0.85],
+        [0.31, 0.54, 0.82],
+        [0.50, 0.66, 0.96],
+        [0.41, 0.70, 0.84],
+        [0.59, 0.70, 0.84],
+        [0.73, 0.65, 0.88],
+        [0.29, 0.68, 0.86],
       ];
-  const stoneUnit = Math.max(9, Math.min(20, w * (isCompact ? 0.028 : 0.02)));
+  const stoneUnit = Math.max(8, Math.min(18, w * (isCompact ? 0.025 : 0.018)));
   for (let i = 0; i < stones.length; i++) {
     const [sx, sy, mult] = stones[i];
     const rx = stoneUnit * mult;
@@ -197,6 +210,58 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
       color: 0xf5efe6,
       alpha: 0.35,
     });
+  }
+
+  // --- 3b. Cozy Central Campfire Ring, Ash Bed & Crossed Logs ---
+  const fs = isCompact ? 0.82 : 1.0;
+  // Soft warm earth clearing around the firepit
+  g.ellipse(fire.cx, fire.cy + 2 * fs, 40 * fs, 22 * fs).fill({ color: 0x2b2418, alpha: 0.52 });
+  g.ellipse(fire.cx, fire.cy + 1 * fs, 30 * fs, 16 * fs).fill({ color: 0x3b2f21, alpha: 0.72 });
+  // Natural stone ring surrounding firepit (back stones behind logs, front stones below)
+  const fireStoneCount = 9;
+  for (let i = 0; i < fireStoneCount; i++) {
+    const ang = (Math.PI * 2 * i) / fireStoneCount + 0.15;
+    const rx = fire.cx + Math.cos(ang) * 23 * fs;
+    const ry = fire.cy + Math.sin(ang) * 12.5 * fs;
+    const sr = (5.4 + (i % 3) * 0.9) * fs;
+    g.ellipse(rx, ry + 1.8 * fs, sr, sr * 0.72).fill({ color: 0x0f1c14, alpha: 0.55 });
+    g.ellipse(rx, ry, sr, sr * 0.72)
+      .fill(i % 2 === 0 ? 0x9ca3af : 0x6b7280)
+      .stroke({ color: 0x374151, width: 1.2 * fs });
+    g.ellipse(rx - sr * 0.22, ry - sr * 0.22, sr * 0.42, sr * 0.26).fill({
+      color: 0xe5e7eb,
+      alpha: 0.35,
+    });
+  }
+  // Charred ash center bed
+  g.ellipse(fire.cx, fire.cy + 0.5 * fs, 16 * fs, 8.5 * fs).fill(0x27272a);
+  // Crossed timber firewood logs
+  const drawLog = (x1: number, y1: number, x2: number, y2: number, color: number) => {
+    g.moveTo(x1, y1)
+      .lineTo(x2, y2)
+      .stroke({ color: 0x2e170a, width: 7.4 * fs, cap: 'round' });
+    g.moveTo(x1, y1)
+      .lineTo(x2, y2)
+      .stroke({ color, width: 4.8 * fs, cap: 'round' });
+  };
+  drawLog(fire.cx - 14 * fs, fire.cy + 5 * fs, fire.cx + 14 * fs, fire.cy - 4 * fs, 0x7c4520);
+  drawLog(fire.cx - 13 * fs, fire.cy - 5 * fs, fire.cx + 14 * fs, fire.cy + 5 * fs, 0x92542b);
+  drawLog(fire.cx - 3 * fs, fire.cy + 6 * fs, fire.cx + 6 * fs, fire.cy - 7 * fs, 0x6b3a1a);
+  // Cute wooden sitting logs flanking the campfire on desktop
+  if (!isCompact) {
+    for (const [lx, ly, tilt] of [
+      [fire.cx - 66, fire.cy + 20, -1],
+      [fire.cx + 66, fire.cy + 20, 1],
+    ] as const) {
+      g.ellipse(lx, ly + 5, 22, 6.5).fill({ color: 0x0e1f14, alpha: 0.45 });
+      g.roundRect(lx - 20, ly - 5, 40, 11, 5)
+        .fill(0x8a522a)
+        .stroke({ color: 0x3b210e, width: 1.5 });
+      g.ellipse(lx + tilt * 18, ly + 0.5, 4.2, 5.4)
+        .fill(0xd6a979)
+        .stroke({ color: 0x3b210e, width: 1.2 });
+      g.ellipse(lx + tilt * 18, ly + 0.5, 1.8, 2.3).fill(0xa46c3e);
+    }
   }
 
   // --- 4. Sculpted Fish Pond Basin & Wooden Pier ---
@@ -388,7 +453,7 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
   // --- 5b. Garden Trash Can (for discarding unwanted ingredients) ---
   const trX = trash.cx;
   const trY = trash.cy;
-  const ts = isCompact ? 0.88 : 1;
+  const ts = isCompact ? 0.72 : 0.84;
   // Stone pad under trash can
   g.ellipse(trX, trY + 21 * ts, 26 * ts, 9 * ts).fill({ color: 0x102518, alpha: 0.5 });
   g.ellipse(trX, trY + 19 * ts, 23 * ts, 7.5 * ts)
@@ -432,16 +497,16 @@ export function drawGardenStatic(g: Graphics, w: number, h: number): void {
 
   // --- 6. Scattered Wildflower Clusters & Grass Blades ---
   const tufts: Array<[number, number, number]> = [
-    [0.08, 0.28, 0xfef08a],
-    [0.11, 0.82, 0xfda4af],
-    [0.39, 0.27, 0xffffff],
-    [0.42, 0.86, 0xfef08a],
-    [0.71, 0.27, 0xfda4af],
-    [0.77, 0.87, 0xffffff],
-    [0.92, 0.29, 0xfef08a],
+    [0.08, 0.27, 0xfef08a],
+    [0.10, 0.84, 0xfda4af],
+    [0.44, 0.26, 0xffffff],
+    [0.24, 0.88, 0xfef08a],
+    [0.68, 0.26, 0xfda4af],
+    [0.79, 0.88, 0xffffff],
+    [0.92, 0.28, 0xfef08a],
     [0.93, 0.78, 0xfda4af],
     [0.06, 0.56, 0xffffff],
-    [0.46, 0.34, 0xfda4af],
+    [0.54, 0.31, 0xfda4af],
   ];
   for (let i = 0; i < tufts.length; i++) {
     const [tx, ty, color] = tufts[i];
@@ -750,6 +815,62 @@ export function drawGardenDynamic(
     const plot = plots[i] ?? { status: 'empty' as const, progress: 0, cropId: null };
     const cellScale = Math.max(0.56, Math.min(s * 0.88, Math.min(plotRects[i].w / 68, plotRects[i].h / 46)));
     drawCropGraphic(g, plotRects[i].cx, plotRects[i].cy - 1.5 * cellScale, cellScale, plot, timeSec, i + 1);
+  }
+
+  // --- 3b. Cozy Animated Central Campfire (glow pool, flickering layered flames, embers) ---
+  const fire = getGardenCampfirePos(w, h);
+  const fs = fire.isCompact ? 0.82 : 1.0;
+  const fPulse = 0.5 + 0.5 * Math.sin(timeSec * 6.5);
+  const fFlicker = Math.sin(timeSec * 14) * 2.1 * fs;
+  const fSway = Math.cos(timeSec * 9.5) * 1.8 * fs;
+  // Warm flickering ambient firelight pool cast on surrounding meadow & stones
+  g.ellipse(fire.cx, fire.cy + 2 * fs, (68 + fPulse * 12) * fs, (36 + fPulse * 6) * fs).fill({
+    color: 0xf97316,
+    alpha: 0.14 + fPulse * 0.06,
+  });
+  g.ellipse(fire.cx, fire.cy + 1 * fs, (38 + fPulse * 6) * fs, (21 + fPulse * 3.5) * fs).fill({
+    color: 0xfbbf24,
+    alpha: 0.22 + fPulse * 0.08,
+  });
+  // Glowing hot charcoal embers between logs
+  g.ellipse(fire.cx, fire.cy + 1 * fs, 12 * fs, 5.8 * fs).fill({
+    color: 0xea580c,
+    alpha: 0.78 + fPulse * 0.2,
+  });
+  // Outer red-orange flame tongues
+  g.poly([
+    fire.cx - 11.5 * fs, fire.cy + 1 * fs,
+    fire.cx - 13 * fs, fire.cy - 9 * fs + fFlicker * 0.5,
+    fire.cx - 5.5 * fs + fSway * 0.4, fire.cy - 18 * fs - fFlicker * 0.7,
+    fire.cx - 1 * fs, fire.cy - 11 * fs,
+    fire.cx + 1.5 * fs + fSway, fire.cy - 28 * fs - fFlicker,
+    fire.cx + 6.5 * fs, fire.cy - 14 * fs,
+    fire.cx + 11.5 * fs - fSway * 0.5, fire.cy - 20 * fs + fFlicker * 0.4,
+    fire.cx + 12 * fs, fire.cy + 1 * fs,
+  ]).fill({ color: 0xf97316, alpha: 0.94 });
+  // Mid bright amber flame body
+  g.poly([
+    fire.cx - 7.5 * fs, fire.cy + 1 * fs,
+    fire.cx - 7 * fs, fire.cy - 9 * fs,
+    fire.cx - 1 * fs + fSway * 0.7, fire.cy - 21 * fs - fFlicker * 0.8,
+    fire.cx + 4.5 * fs, fire.cy - 10 * fs,
+    fire.cx + 7.5 * fs, fire.cy + 1 * fs,
+  ]).fill({ color: 0xfacc15, alpha: 0.96 });
+  // Hot pale cream inner core flame
+  g.ellipse(fire.cx + fSway * 0.25, fire.cy - 4.5 * fs, 4.4 * fs, (6.5 + fPulse * 1.4) * fs).fill({
+    color: 0xfef9c3,
+    alpha: 0.95,
+  });
+  // Rising glowing embers / sparks drifting gently skyward
+  for (let i = 0; i < 6; i++) {
+    const ep = (timeSec * (0.58 + (i % 3) * 0.14) + i * 0.21) % 1;
+    const ex = fire.cx + Math.sin(timeSec * 3.1 + i * 2.1) * (10 + ep * 12) * fs;
+    const ey = fire.cy - 10 * fs - ep * 38 * fs;
+    const ea = (1 - ep) * 0.92;
+    g.circle(ex, ey, (2.2 - ep * 1.1) * fs).fill({
+      color: i % 2 === 0 ? 0xfef08a : 0xfb923c,
+      alpha: ea,
+    });
   }
 
   // --- 4. Peaceful Drifting Fireflies over the Garden ---

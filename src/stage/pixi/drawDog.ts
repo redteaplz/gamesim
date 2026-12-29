@@ -445,10 +445,12 @@ export class LobbyDogEntity {
 
     const breath = Math.sin(timeSec * (isSleep ? 2.2 : 4.2)) * 0.9 * s;
     const walkBob = isWalk ? -Math.abs(Math.sin(this.walkPhase)) * 2.8 * s : 0;
+    const bubbleJumpWave = Math.abs(Math.sin(timeSec * 5.2));
+    const bubbleJumpFrac = isBubble ? Math.pow(bubbleJumpWave, 0.78) : 0;
     const leapY = isFrisbee
       ? -Math.abs(Math.sin(timeSec * 6.5)) * 13 * s
       : isBubble
-        ? -Math.abs(Math.sin(timeSec * 7.8)) * 16.5 * s
+        ? -bubbleJumpFrac * 27.5 * s
         : 0;
     const fightBounceY = isFight ? -Math.abs(Math.sin(timeSec * 15)) * 5.5 * s : 0;
     const tailFreq = isFight ? 20 : isHappy || isFrisbee || isBall || isBubble || isEat ? 15 : isSleep ? 1.4 : 7.5;
@@ -457,10 +459,11 @@ export class LobbyDogEntity {
     const blinkCycle = ((nowMs + 1300) % 3900 + 3900) % 3900;
     const isBlinking = blinkCycle > 3750;
 
-    // Ground soft contact shadow
-    g.ellipse(0, 3.5 * s, (isSleep ? 20 : 18) * s, 5.8 * s).fill({
+    // Ground soft contact shadow (shrinks slightly when jumping high!)
+    const shadowScale = isBubble ? Math.max(0.56, 1 - bubbleJumpFrac * 0.42) : 1;
+    g.ellipse(0, 3.5 * s, (isSleep ? 20 : 18) * s * shadowScale, 5.8 * s * shadowScale).fill({
       color: 0x0f172a,
-      alpha: 0.34,
+      alpha: 0.34 * shadowScale,
     });
 
     const COAT_BLACK = 0x1e293b;
@@ -472,6 +475,7 @@ export class LobbyDogEntity {
 
     const baseY = hopY + walkBob + leapY + fightBounceY;
     g.scale.set(dir * squashX, squashY);
+    g.rotation = isBubble ? -bubbleJumpFrac * 0.28 : 0;
 
     if (isSleep) {
       const sy = baseY - 4.5 * s + breath * 0.5;
@@ -519,7 +523,7 @@ export class LobbyDogEntity {
     const tailBaseY = (isSit ? -6.5 : -11.0) * s + baseY;
     const wag = Math.sin(timeSec * tailFreq) * (tailAmp * 0.58) * s;
     const baseAngle =
-      isHappy || isFrisbee
+      isHappy || isFrisbee || isBubble
         ? -2.12
         : isBall
           ? -2.35
@@ -544,12 +548,29 @@ export class LobbyDogEntity {
     const strideA = isWalk || isFrisbee ? Math.sin(this.walkPhase || timeSec * 14) * 5 * s : 0;
     const strideB = isWalk || isFrisbee ? Math.sin((this.walkPhase || timeSec * 14) + Math.PI) * 5 * s : 0;
     if (!isSit) {
-      g.roundRect((-11.5 + strideB) * s, -6 * s + baseY, 5.4 * s, 9 * s, 2.7 * s)
-        .fill(COAT_WHITE)
-        .stroke({ color: OUTLINE, width: 1.2 * s });
-      g.roundRect((4.5 + strideA) * s, -6 * s + baseY, 5.4 * s, 9 * s, 2.7 * s)
-        .fill(COAT_WHITE)
-        .stroke({ color: OUTLINE, width: 1.2 * s });
+      if (isBubble) {
+        // Extended hind legs pushing off skyward!
+        const kick = bubbleJumpFrac * 5.2 * s;
+        g.moveTo(-10 * s, -8 * s + baseY)
+          .lineTo((-14.5 - kick * 0.55) * s, (1.5 + kick) * s + baseY)
+          .stroke({ color: OUTLINE, width: 7.0 * s, cap: 'round' });
+        g.moveTo(-10 * s, -8 * s + baseY)
+          .lineTo((-14.5 - kick * 0.55) * s, (1.5 + kick) * s + baseY)
+          .stroke({ color: COAT_WHITE, width: 4.5 * s, cap: 'round' });
+        g.moveTo(-5.5 * s, -7.5 * s + baseY)
+          .lineTo((-9 - kick * 0.4) * s, (2 + kick * 0.85) * s + baseY)
+          .stroke({ color: OUTLINE, width: 7.0 * s, cap: 'round' });
+        g.moveTo(-5.5 * s, -7.5 * s + baseY)
+          .lineTo((-9 - kick * 0.4) * s, (2 + kick * 0.85) * s + baseY)
+          .stroke({ color: COAT_WHITE, width: 4.5 * s, cap: 'round' });
+      } else {
+        g.roundRect((-11.5 + strideB) * s, -6 * s + baseY, 5.4 * s, 9 * s, 2.7 * s)
+          .fill(COAT_WHITE)
+          .stroke({ color: OUTLINE, width: 1.2 * s });
+        g.roundRect((4.5 + strideA) * s, -6 * s + baseY, 5.4 * s, 9 * s, 2.7 * s)
+          .fill(COAT_WHITE)
+          .stroke({ color: OUTLINE, width: 1.2 * s });
+      }
     }
 
     // --- 3. Body & Fluffy White Chest Ruff ---
@@ -580,6 +601,34 @@ export class LobbyDogEntity {
       g.roundRect(5.2 * s, -3.2 * s + baseY, 5.2 * s, 6.8 * s, 2.5 * s)
         .fill(COAT_WHITE)
         .stroke({ color: OUTLINE, width: 1.2 * s });
+    } else if (isBubble) {
+      // Both front paws outstretched forward & skyward grabbing at bubbles!
+      const reach = bubbleJumpFrac;
+      const pawSnap = Math.sin(timeSec * 19) * 2.5 * s * reach;
+      const f1StartX = 7.5 * s;
+      const f1StartY = -9.5 * s + baseY;
+      const f1EndX = (13.5 + reach * 9.5) * s;
+      const f1EndY = (-10 - reach * 12.5) * s + baseY + pawSnap;
+      const f2StartX = 5 * s;
+      const f2StartY = -8.2 * s + baseY;
+      const f2EndX = (11.5 + reach * 8.2) * s;
+      const f2EndY = (-8.5 - reach * 9.5) * s + baseY - pawSnap;
+      // Upper arm outline + white sock
+      g.moveTo(f2StartX, f2StartY)
+        .lineTo(f2EndX, f2EndY)
+        .stroke({ color: OUTLINE, width: 6.8 * s, cap: 'round' });
+      g.moveTo(f2StartX, f2StartY)
+        .lineTo(f2EndX, f2EndY)
+        .stroke({ color: COAT_WHITE, width: 4.3 * s, cap: 'round' });
+      g.moveTo(f1StartX, f1StartY)
+        .lineTo(f1EndX, f1EndY)
+        .stroke({ color: OUTLINE, width: 7.0 * s, cap: 'round' });
+      g.moveTo(f1StartX, f1StartY)
+        .lineTo(f1EndX, f1EndY)
+        .stroke({ color: COAT_WHITE, width: 4.5 * s, cap: 'round' });
+      // Cute spread pink toe pads reaching for the bubble
+      g.circle(f1EndX + 0.6 * s, f1EndY + 0.5 * s, 1.4 * s).fill(TONGUE);
+      g.circle(f2EndX + 0.5 * s, f2EndY + 0.5 * s, 1.3 * s).fill(TONGUE);
     } else {
       const pawLift = isBall ? -Math.abs(Math.sin(timeSec * 10)) * 4 * s : 0;
       g.roundRect((-6.5 + strideA) * s, -5.5 * s + baseY, 5.2 * s, 8.6 * s, 2.6 * s)
@@ -594,7 +643,7 @@ export class LobbyDogEntity {
     const eatMunchBob = isEat ? Math.abs(Math.sin(timeSec * 12)) * 5.6 * s : 0;
     const hx = (isSit ? 3 : isEat ? 11.5 : 9.5) * s;
     const hy = (isSit ? -22 : isEat ? -10.5 : -17) * s + baseY + breath * 0.5 + eatMunchBob;
-    const earBounce = Math.sin(timeSec * (isHappy || isFrisbee || isEat || isFight ? 13 : 4)) * (isEat || isFight ? 2.2 : 1.4) * s;
+    const earBounce = Math.sin(timeSec * (isHappy || isFrisbee || isEat || isFight || isBubble ? 13 : 4)) * (isEat || isFight ? 2.2 : 1.4) * s;
 
     // Back semi-folded ear
     g.poly([hx - 6.5 * s, hy - 5 * s, hx - 10.5 * s, hy - 12.5 * s + earBounce, hx - 3 * s, hy - 11.2 * s, hx - 1.2 * s, hy - 6.5 * s])
@@ -679,6 +728,41 @@ export class LobbyDogEntity {
         .fill(0xf43f5e)
         .stroke({ color: 0x9f1239, width: 1.3 * s });
       g.ellipse(fx, fy - 0.8 * s, 6.2 * s, 1.6 * s).fill(0xfef08a);
+    } else if (isBubble) {
+      // Target soap bubble floating ahead of the outstretched paws, popping at jump apex!
+      const bFx = hx + (20 + Math.sin(timeSec * 5.2) * 3.5) * s;
+      const bFy = hy - (10 + (1 - bubbleJumpFrac) * 8) * s;
+      if (bubbleJumpFrac < 0.78) {
+        const bR = (6.8 + Math.sin(timeSec * 9) * 0.5) * s;
+        g.circle(bFx, bFy, bR)
+          .fill({ color: 0xbae6fd, alpha: 0.42 })
+          .stroke({ color: 0xe0f2fe, width: 1.5 * s, alpha: 0.92 });
+        // Iridescent sheen arcs
+        g.beginPath()
+          .arc(bFx, bFy, bR * 0.72, Math.PI * 1.12, Math.PI * 1.55)
+          .stroke({ color: 0xffffff, width: 1.4 * s, alpha: 0.95, cap: 'round' });
+        g.beginPath()
+          .arc(bFx, bFy, bR * 0.78, Math.PI * 0.15, Math.PI * 0.52)
+          .stroke({ color: 0xf9a8d4, width: 1.1 * s, alpha: 0.75, cap: 'round' });
+        g.circle(bFx - bR * 0.35, bFy - bR * 0.32, 1.3 * s).fill({ color: 0xffffff, alpha: 0.9 });
+      } else {
+        // Pop! Ring + droplets + celebratory mini sparkle burst
+        const popT = Math.max(0, Math.min(1, (bubbleJumpFrac - 0.78) / 0.22));
+        const popR = (6.5 + popT * 11) * s;
+        g.circle(bFx, bFy, popR).stroke({
+          color: 0xe0f2fe,
+          width: 1.8 * s * (1 - popT * 0.5),
+          alpha: (1 - popT) * 0.9,
+        });
+        for (let i = 0; i < 6; i++) {
+          const ang = (Math.PI * 2 * i) / 6 + 0.3;
+          const dist = (6 + popT * 15) * s;
+          g.circle(bFx + Math.cos(ang) * dist, bFy + Math.sin(ang) * dist, (2.2 - popT * 1.0) * s).fill({
+            color: i % 2 === 0 ? 0xfef08a : 0x7dd3fc,
+            alpha: (1 - popT) * 0.95,
+          });
+        }
+      }
     } else if (isBall) {
       const bx = hx + (15 + Math.sin(timeSec * 4.5) * 7) * s;
       const by = (2 - Math.abs(Math.sin(timeSec * 8.5)) * 16) * s;

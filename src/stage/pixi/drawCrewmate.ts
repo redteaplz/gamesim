@@ -96,7 +96,6 @@ export class CrewmateRig {
   private selfRingHasContent = false;
   private heldToyHasContent = false;
   private lobsterDrawn = false;
-  private catFormDrawnForColor = '';
   private bodyColor = 0xf43f5e;
   private shadeColor = 0xbe123c;
 
@@ -365,10 +364,8 @@ export class CrewmateRig {
     this.bodyPivot.rotation = pose.rotation + danceTilt + extraRot;
 
     if (showCat) {
-      if (this.catFormDrawnForColor !== this.lastColorKey) {
-        this.catFormDrawnForColor = this.lastColorKey;
-        this.drawCatForm();
-      }
+      const isWalking = pose.legMode === 'walking';
+      this.drawCatForm(extras.timeSec, isWalking, pose.walkCycle);
       this.catFormG.scale.set(faceSign, 1);
       this.root.alpha = extras.isOffline
         ? 0.5
@@ -1115,61 +1112,123 @@ export class CrewmateRig {
     });
   }
 
-  private drawCatForm(): void {
+  private drawCatForm(timeSec = 0, isWalking = false, legPhase = 0): void {
     const g = this.catFormG;
     g.clear();
-    // Tail swaying upward behind
-    g.moveTo(-12, -8)
-      .bezierCurveTo(-22, -10, -24, -22, -17, -27)
-      .stroke({ color: 0x1c1917, width: 6.4, cap: 'round' });
-    g.moveTo(-12, -8)
-      .bezierCurveTo(-22, -10, -24, -22, -17, -27)
-      .stroke({ color: this.bodyColor, width: 3.6, cap: 'round' });
-    // Chubby sitting cat body tinted with player suit color
-    g.ellipse(0, -10.5, 13.5, 11)
+    const stride = isWalking ? Math.sin(legPhase) : 0;
+    const strideOpp = -stride;
+    const bob = isWalking ? -Math.abs(Math.sin(legPhase)) * 1.8 : Math.sin(timeSec * 3.0) * 0.6;
+    const tailSway = Math.sin(timeSec * (isWalking ? 8.5 : 3.6)) * 3.2;
+
+    // Warm tabby cat palette (虎斑貓) + subtle player-colored collar tag
+    const FUR = 0xf59e42;
+    const FUR_DARK = 0x9a4b14;
+    const CREAM = 0xfef3c7;
+    const OUTLINE = 0x451a03;
+    const PINK = 0xfda4af;
+
+    // 1. Striped swaying tail rooted inside hip
+    g.moveTo(-12.5, -11.5 + bob)
+      .bezierCurveTo(-20.5, -13 + bob, -23.5, -22 + bob, -18.5 + tailSway * 0.55, -26.5 + bob)
+      .stroke({ color: OUTLINE, width: 6.2, cap: 'round' });
+    g.moveTo(-12.5, -11.5 + bob)
+      .bezierCurveTo(-20.5, -13 + bob, -23.5, -22 + bob, -18.5 + tailSway * 0.55, -26.5 + bob)
+      .stroke({ color: FUR, width: 3.8, cap: 'round' });
+    // Dark tabby tail rings + cream tip
+    g.circle(-18.2 + tailSway * 0.25, -18 + bob, 1.8).fill(FUR_DARK);
+    g.circle(-19.5 + tailSway * 0.42, -22.2 + bob, 1.7).fill(FUR_DARK);
+    g.circle(-18.5 + tailSway * 0.55, -26.5 + bob, 2.0).fill(CREAM);
+
+    // 2. Far-side walking legs (grounded near y = -1.5)
+    const drawLeg = (hipX: number, footShift: number, furColor: number, pawLift = 0) => {
+      const fx = hipX + footShift;
+      const fy = -2.2 - pawLift;
+      g.moveTo(hipX, -9.5 + bob)
+        .lineTo(fx, fy)
+        .stroke({ color: OUTLINE, width: 6.4, cap: 'round' });
+      g.moveTo(hipX, -9.5 + bob)
+        .lineTo(fx, fy)
+        .stroke({ color: furColor, width: 4.0, cap: 'round' });
+      // Cute cream sock paw resting on ground
+      g.ellipse(fx + 0.8, fy + 0.4, 2.9, 1.9)
+        .fill(CREAM)
+        .stroke({ color: OUTLINE, width: 1.1 });
+    };
+    const liftA = isWalking ? Math.max(0, stride) * 2.5 : 0;
+    const liftB = isWalking ? Math.max(0, strideOpp) * 2.5 : 0;
+    // Far hind & far front leg
+    drawLeg(-7.2, strideOpp * 4.4, 0xd97706, liftB);
+    drawLeg(6.2, stride * 4.4, 0xd97706, liftA);
+
+    // 3. Compact 4-legged tabby torso
+    g.ellipse(-0.5, -11.5 + bob, 13.8, 7.6)
+      .fill(FUR)
+      .stroke({ color: OUTLINE, width: 1.65 });
+    // Cream belly
+    g.ellipse(0.5, -8.2 + bob, 8.8, 3.6).fill(CREAM);
+    // Bold classic tabby mackerel stripes across back
+    g.ellipse(-7.5, -15.2 + bob, 1.9, 4.0).fill(FUR_DARK);
+    g.ellipse(-3.0, -15.6 + bob, 2.0, 4.4).fill(FUR_DARK);
+    g.ellipse(1.6, -15.4 + bob, 1.9, 4.2).fill(FUR_DARK);
+    g.ellipse(6.0, -14.8 + bob, 1.6, 3.4).fill(FUR_DARK);
+
+    // 4. Near-side walking legs
+    drawLeg(-9.8, stride * 4.6, FUR, liftA);
+    drawLeg(8.8, strideOpp * 4.6, FUR, liftB);
+
+    // 5. Player-colored collar & tiny bell so teammates stay identifiable
+    g.roundRect(7.5, -13.5 + bob, 7.2, 2.6, 1.2)
       .fill(this.bodyColor)
-      .stroke({ color: 0x1c1917, width: 2 });
-    // Belly patch
-    g.ellipse(2, -9.5, 7, 6.2).fill({ color: 0xffffff, alpha: 0.78 });
-    // Cute paws
-    g.ellipse(-5.5, -1.8, 4, 2.8)
-      .fill(0xffffff)
-      .stroke({ color: 0x1c1917, width: 1.5 });
-    g.ellipse(5.5, -1.8, 4, 2.8)
-      .fill(0xffffff)
-      .stroke({ color: 0x1c1917, width: 1.5 });
-    // Cat head
-    g.ellipse(1.5, -24.5, 11.5, 9.6)
-      .fill(this.bodyColor)
-      .stroke({ color: 0x1c1917, width: 2 });
-    // Pointy ears
-    g.poly([-8.5, -29.5, -6.5, -39.5, -0.5, -32.8])
-      .fill(this.bodyColor)
-      .stroke({ color: 0x1c1917, width: 1.9, join: 'round' });
-    g.poly([-6.8, -31, -5.8, -36.5, -2.2, -32.6]).fill(0xfda4af);
-    g.poly([10.5, -29.5, 8.8, -39.5, 3, -32.8])
-      .fill(this.bodyColor)
-      .stroke({ color: 0x1c1917, width: 1.9, join: 'round' });
-    g.poly([8.8, -31, 7.8, -36.5, 4.5, -32.6]).fill(0xfda4af);
-    // Expressive eyes + blush + tiny mouth
-    g.circle(-2.5, -24.8, 2.1).fill(0x1c1917);
-    g.circle(6, -24.8, 2.1).fill(0x1c1917);
-    g.circle(-3.1, -25.4, 0.8).fill(0xffffff);
-    g.circle(5.4, -25.4, 0.8).fill(0xffffff);
-    g.ellipse(-5.5, -22, 2.3, 1.3).fill({ color: 0xfb7185, alpha: 0.65 });
-    g.ellipse(8.8, -22, 2.3, 1.3).fill({ color: 0xfb7185, alpha: 0.65 });
-    // Nose & w-mouth
-    g.circle(1.8, -22.2, 1.1).fill(0xf43f5e);
-    g.moveTo(0.2, -20.6).lineTo(1.8, -21.4).lineTo(3.4, -20.6).stroke({
-      color: 0x1c1917,
-      width: 1.2,
-      cap: 'round',
-      join: 'round',
-    });
-    // Whiskers
-    g.moveTo(-6.5, -22.6).lineTo(-13.5, -23.8).stroke({ color: 0x1c1917, width: 1 });
-    g.moveTo(-6.5, -21.1).lineTo(-13.5, -20.5).stroke({ color: 0x1c1917, width: 1 });
-    g.moveTo(10, -22.6).lineTo(16.8, -23.8).stroke({ color: 0x1c1917, width: 1 });
-    g.moveTo(10, -21.1).lineTo(16.8, -20.5).stroke({ color: 0x1c1917, width: 1 });
+      .stroke({ color: OUTLINE, width: 0.9 });
+    g.circle(13.8, -10.8 + bob, 1.8)
+      .fill(0xfacc15)
+      .stroke({ color: 0x92400e, width: 0.8 });
+
+    // 6. Tabby head, ears, forehead "M" stripes, whiskers
+    const hx = 10.5;
+    const hy = -18.5 + bob;
+    // Back ear
+    g.poly([hx - 6.8, hy - 3.8, hx - 5.2, hy - 12.6, hx - 0.6, hy - 7.0])
+      .fill(FUR)
+      .stroke({ color: OUTLINE, width: 1.4, join: 'round' });
+    g.poly([hx - 5.3, hy - 5.8, hx - 4.6, hy - 10.2, hx - 1.9, hy - 7.0]).fill(PINK);
+    // Front ear
+    g.poly([hx + 1.2, hy - 7.2, hx + 5.8, hy - 13.0, hx + 7.6, hy - 3.8])
+      .fill(FUR)
+      .stroke({ color: OUTLINE, width: 1.4, join: 'round' });
+    g.poly([hx + 2.4, hy - 7.0, hx + 5.2, hy - 10.6, hx + 6.3, hy - 5.5]).fill(PINK);
+    // Round head
+    g.ellipse(hx, hy, 9.2, 8.0)
+      .fill(FUR)
+      .stroke({ color: OUTLINE, width: 1.65 });
+    // Cream muzzle patch
+    g.ellipse(hx + 2.4, hy + 2.5, 5.2, 3.3).fill(CREAM);
+    // Cheek tabby stripes
+    g.moveTo(hx - 6.5, hy - 1.2).lineTo(hx - 3.5, hy - 0.4)
+      .moveTo(hx - 6.2, hy + 1.6).lineTo(hx - 3.4, hy + 1.8)
+      .stroke({ color: FUR_DARK, width: 1.25, cap: 'round' });
+    // Classic forehead tabby "M" mark
+    g.moveTo(hx - 1.8, hy - 7.1).lineTo(hx - 1.2, hy - 4.3).lineTo(hx + 0.1, hy - 6.2)
+      .lineTo(hx + 1.4, hy - 4.3).lineTo(hx + 2.0, hy - 7.1)
+      .stroke({ color: FUR_DARK, width: 1.25, cap: 'round', join: 'round' });
+    // Bright amber/dark eyes + specular highlight
+    g.circle(hx - 1.8, hy - 0.8, 1.95).fill(0x1f2937);
+    g.circle(hx + 4.4, hy - 0.8, 1.95).fill(0x1f2937);
+    g.circle(hx - 2.3, hy - 1.4, 0.7).fill(0xffffff);
+    g.circle(hx + 3.9, hy - 1.4, 0.7).fill(0xffffff);
+    // Cute blush
+    g.ellipse(hx - 3.4, hy + 2.0, 1.9, 1.0).fill({ color: 0xfb7185, alpha: 0.55 });
+    g.ellipse(hx + 6.4, hy + 2.0, 1.9, 1.0).fill({ color: 0xfb7185, alpha: 0.55 });
+    // Pink nose & mouth
+    g.circle(hx + 2.0, hy + 1.6, 1.1).fill(0xf43f5e);
+    g.moveTo(hx + 2.0, hy + 2.5).lineTo(hx + 0.6, hy + 3.6)
+      .moveTo(hx + 2.0, hy + 2.5).lineTo(hx + 3.5, hy + 3.6)
+      .stroke({ color: OUTLINE, width: 1.0, cap: 'round' });
+    // Crisp whiskers
+    g.moveTo(hx + 6.6, hy + 1.4).lineTo(hx + 12.6, hy + 0.6)
+      .moveTo(hx + 6.6, hy + 2.9).lineTo(hx + 12.4, hy + 3.4)
+      .moveTo(hx - 5.2, hy + 1.4).lineTo(hx - 10.6, hy + 0.8)
+      .moveTo(hx - 5.2, hy + 2.9).lineTo(hx - 10.4, hy + 3.5)
+      .stroke({ color: 0xffffff, width: 0.9, alpha: 0.82, cap: 'round' });
   }
 }

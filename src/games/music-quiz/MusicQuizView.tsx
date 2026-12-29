@@ -1273,6 +1273,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
       ...buildGameFeedClearPatch(room.feed),
       state: null,
       'meta/status': 'waiting',
+      'meta/playingPlayerIds': null,
       'meta/historyId': null,
       [`players/${room.meta.hostId}/pos/em`]: null,
     };

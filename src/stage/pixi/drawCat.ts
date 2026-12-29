@@ -16,7 +16,8 @@ export type CatMode =
   | 'wand'
   | 'scratch'
   | 'eat'
-  | 'fight';
+  | 'fight'
+  | 'alert';
 
 const HAPPY_REACTIONS = [
   '喵～',
@@ -244,7 +245,8 @@ export class LobbyCatEntity {
     roomSeed = 'lobby',
     fatLevel: 0 | 1 | 2 | 3 = this.fatLevel,
     override?: { xPct: number; yPct: number; facing: 1 | -1; mode: CatMode } | null,
-    followTarget?: { xPct: number; yPct: number } | null
+    followTarget?: { xPct: number; yPct: number } | null,
+    alertTarget?: { xPct: number; yPct: number } | null
   ): void {
     this.scalePx = Math.min(1.12, Math.max(0.84, stageW / 860));
     this.fatLevel = fatLevel;
@@ -322,6 +324,15 @@ export class LobbyCatEntity {
       this.wandTimer = 0;
       this.happyTimer = 0;
       this.mode = 'fight';
+      this.clearBubble();
+    } else if (alertTarget && !isEatingNow && !override) {
+      // Bristle & stay on guard facing a cat-transformed player who gets too close!
+      this.facing = alertTarget.xPct >= this.xPct ? 1 : -1;
+      this.wandTimer = 0;
+      this.scratchTimer = 0;
+      this.happyTimer = 0;
+      this.mode = 'alert';
+      this.offSchedulePos = true;
       this.clearBubble();
     } else if (isEatingNow) {
       // Stay firmly planted at eat anchor so the cat never slides while eating!
@@ -469,16 +480,16 @@ export class LobbyCatEntity {
     const isScratch = this.mode === 'scratch';
     const isEat = this.mode === 'eat';
     const isFight = this.mode === 'fight';
+    const isAlert = this.mode === 'alert';
 
-    const breath = Math.sin(timeSec * (isSleep ? 2.2 : 3.4)) * 0.9 * s;
+    const breath = Math.sin(timeSec * (isSleep ? 2.2 : isAlert ? 6.5 : 3.4)) * 0.9 * s;
     const walkBob = isWalk ? -Math.abs(Math.sin(this.walkPhase)) * 2.2 * s : 0;
     const wandLeapY = isWand ? -Math.max(0, Math.sin(timeSec * 6.5)) * 12 * s : 0;
-    const scratchBobY = isScratch ? -Math.abs(Math.sin(timeSec * 16)) * 2.2 * s : 0;
+    const scratchBobY = isScratch ? -Math.abs(Math.sin(timeSec * 16)) * 2.0 * s : 0;
     const fightBounceY = isFight ? -Math.abs(Math.sin(timeSec * 14)) * 5 * s : 0;
-    const tailFreq = isFight ? 18 : isHappy || isWand || isEat || isScratch ? 12 : isYarn ? 9.5 : isSleep ? 1.5 : 3.2;
-    const tailAmp = isFight ? 11 : isHappy || isWand || isEat || isScratch ? 8.5 : isYarn ? 7.2 : isSleep ? 2.5 : 5.2;
-
-    void scratchBobY;
+    const alertTrembleX = isAlert ? Math.sin(timeSec * 36) * 0.65 * s : 0;
+    const tailFreq = isFight ? 18 : isAlert ? 14 : isHappy || isWand || isEat || isScratch ? 12 : isYarn ? 9.5 : isSleep ? 1.5 : 3.2;
+    const tailAmp = isFight ? 11 : isAlert ? 9 : isHappy || isWand || isEat || isScratch ? 8.5 : isYarn ? 7.2 : isSleep ? 2.5 : 5.2;
 
     // Ground soft contact shadow (scales wider as cat gets chonkier!)
     g.ellipse(0, 3 * s, ((isSleep ? 18 : 16) + fat * 3.2) * s, (5.5 + fat * 0.7) * s)
@@ -491,7 +502,7 @@ export class LobbyCatEntity {
     const FUR_OUTLINE = 0x5c2d0c;
     const PINK_EAR = 0xfda4af;
 
-    const baseX = 0;
+    const baseX = alertTrembleX;
     const baseY = hopY + walkBob + wandLeapY + scratchBobY + fightBounceY;
 
     g.scale.set(dir * squashX, squashY);
@@ -567,23 +578,34 @@ export class LobbyCatEntity {
     const tailBaseX = (sitLike ? -7.5 : -10.5) * s * fatBodyW;
     const tailBaseY = (sitLike ? -5.5 : crouchLike ? -10 : -9.5) * s + baseY;
     const sway = Math.sin(timeSec * tailFreq) * (tailAmp * 0.62) * s;
-    const tailLenY = (isFight ? -24 : isHappy || isWand || isEat ? -19 : isYarn ? -17 : isStretch ? -16 : sitLike ? -13 : -12) * s;
+    const tailLenY = (isFight || isAlert ? -26 : isHappy || isWand || isEat ? -19 : isYarn ? -17 : isStretch ? -16 : sitLike ? -13 : -12) * s;
     const cp1X = tailBaseX - (sitLike ? 9.5 : 8.5) * s;
     const cp1Y = tailBaseY + (sitLike ? 2.5 : -1.5) * s;
     const cp2X = tailBaseX - (sitLike ? 11.5 : 10.5) * s + sway * 0.45;
     const cp2Y = tailBaseY + tailLenY * 0.68;
-    const tailTipX = tailBaseX - (isFight ? 7.5 : sitLike ? 9.0 : 12.0) * s + sway;
+    const tailTipX = tailBaseX - (isFight || isAlert ? 5.5 : sitLike ? 9.0 : 12.0) * s + sway;
     const tailTipY = tailBaseY + tailLenY + Math.cos(timeSec * tailFreq) * 1.4 * s;
-    const tailWOuter = (isFight ? 10.2 : 6.8) * s;
-    const tailWInner = (isFight ? 7.4 : 4.3) * s;
+    const tailWOuter = (isAlert ? 12.8 : isFight ? 10.2 : 6.8) * s;
+    const tailWInner = (isAlert ? 9.8 : isFight ? 7.4 : 4.3) * s;
     g.moveTo(tailBaseX, tailBaseY)
       .bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, tailTipX, tailTipY)
       .stroke({ color: FUR_OUTLINE, width: tailWOuter, cap: 'round' });
     g.moveTo(tailBaseX, tailBaseY)
       .bezierCurveTo(cp1X, cp1Y, cp2X, cp2Y, tailTipX, tailTipY)
       .stroke({ color: FUR_MAIN, width: tailWInner, cap: 'round' });
+    // Spiky puffed-out bottle-brush fur tufts along tail when alert!
+    if (isAlert) {
+      for (let i = 1; i <= 4; i++) {
+        const t = i / 5;
+        const tx = tailBaseX + (tailTipX - tailBaseX) * t - 3.5 * s;
+        const ty = tailBaseY + (tailTipY - tailBaseY) * t;
+        g.poly([tx - 3.6 * s, ty - 1.5 * s, tx + 2.5 * s, ty - 4.2 * s, tx + 3.0 * s, ty + 2.0 * s])
+          .fill(FUR_MAIN)
+          .stroke({ color: FUR_OUTLINE, width: 1.0 * s, join: 'round' });
+      }
+    }
     // Cute cream tail tip
-    g.circle(tailTipX, tailTipY, (isFight ? 3.2 : 2.2) * s).fill(FUR_LIGHT);
+    g.circle(tailTipX, tailTipY, (isAlert ? 4.2 : isFight ? 3.2 : 2.2) * s).fill(FUR_LIGHT);
 
     // --- 2. Back Paws ---
     const legStrideA = isWalk ? Math.sin(this.walkPhase) * 4.2 * s : 0;
@@ -598,8 +620,32 @@ export class LobbyCatEntity {
     }
 
     // --- 3. Body (scales smoothly with chubbiness fat 0..3!) ---
-    const bodyY = (sitLike ? -10 : crouchLike ? -8 : -9.5) * s + baseY + breath * 0.4;
-    if (sitLike) {
+    const bodyY = (sitLike ? -10 : crouchLike ? -8 : isAlert ? -13.5 : -9.5) * s + baseY + breath * 0.4;
+    if (isAlert) {
+      // Dramatic arched "Halloween cat" puffed-up bristling spine!
+      const ax = alertTrembleX;
+      g.ellipse(-1.2 * s + ax, bodyY, 12.2 * s * fatBodyW, 10.6 * s * fatBodyH)
+        .fill(FUR_MAIN)
+        .stroke({ color: FUR_OUTLINE, width: 1.6 * s });
+      // Spiky puffed fur ridge across arched spine
+      const spikes: Array<[number, number]> = [
+        [-11.5, bodyY + 1],
+        [-12.8, bodyY - 5.5],
+        [-7.8, bodyY - 6.8],
+        [-6.8, bodyY - 14.5],
+        [-2.2, bodyY - 10.5],
+        [-0.2, bodyY - 16.5],
+        [4.2, bodyY - 10.5],
+        [6.5, bodyY - 14.0],
+        [9.2, bodyY - 6.8],
+      ];
+      g.poly(spikes.flatMap(([px, py]) => [px * s + ax, py]))
+        .fill(FUR_MAIN)
+        .stroke({ color: FUR_OUTLINE, width: 1.4 * s, join: 'round' });
+      g.ellipse(-5 * s + ax, bodyY - 4.8 * s, 2.4 * s, 5.0 * s).fill(FUR_STRIPE);
+      g.ellipse(-0.5 * s + ax, bodyY - 5.6 * s, 2.5 * s, 5.4 * s).fill(FUR_STRIPE);
+      g.ellipse(1.2 * s + ax, bodyY + 4.4 * s, 6.2 * s * fatBodyW, 3.6 * s).fill(FUR_LIGHT);
+    } else if (sitLike) {
       // Plump upright sitting / grooming body
       g.ellipse(0, bodyY + 1 * s, 10.5 * s * fatBodyW, 11.5 * s * (1 + fat * 0.1) + breath * 0.25)
         .fill(FUR_MAIN)
@@ -660,6 +706,39 @@ export class LobbyCatEntity {
       if (groomLift > 0.35) {
         g.circle(pawX + 2.4 * s, pawY + 1.8 * s, 1.3 * s).fill(PINK_EAR);
       }
+    } else if (isScratch) {
+      // Articulated alternating forelegs raking diagonally down across the cardboard scratcher!
+      const rakeA = Math.sin(timeSec * 20);
+      const rakeB = -rakeA;
+      const drawScratchArm = (shX: number, shY: number, phase: number, isFront: boolean) => {
+        const reach = (phase * 0.5 + 0.5); // 0 = raised back, 1 = extended down-forward on board
+        const lift = Math.max(0, -phase) * 5.2 * s;
+        const pawX = (13.5 + reach * 7.8 + (isFront ? 1.5 : -2.2)) * s;
+        const pawY = (-2.6 + reach * 2.2 - lift) * s + (isFront ? 0 : -0.6 * s);
+        const elbowX = (shX + pawX) * 0.5 - 1.5 * s;
+        const elbowY = (shY + pawY) * 0.5 - 2.4 * s;
+        // Ginger upper foreleg
+        g.moveTo(shX, shY)
+          .quadraticCurveTo(elbowX, elbowY, pawX, pawY)
+          .stroke({ color: FUR_OUTLINE, width: 6.4 * s, cap: 'round' });
+        g.moveTo(shX, shY)
+          .quadraticCurveTo(elbowX, elbowY, pawX, pawY)
+          .stroke({ color: isFront ? FUR_MAIN : 0xd97706, width: 4.0 * s, cap: 'round' });
+        // Rounded cream cat paw pressing onto corrugated cardboard
+        g.ellipse(pawX + 1.2 * s, pawY + 0.5 * s, 3.4 * s, 2.3 * s)
+          .fill(FUR_LIGHT)
+          .stroke({ color: FUR_OUTLINE, width: 1.15 * s });
+        // Cute tiny outstretched claws gripping/raking the ridge!
+        if (reach > 0.28) {
+          for (const cyOff of [-1.2, 0.0, 1.2]) {
+            g.moveTo(pawX + 3.6 * s, pawY + cyOff * s)
+              .lineTo(pawX + 5.6 * s, pawY + (cyOff + 0.9) * s)
+              .stroke({ color: 0xffffff, width: 1.1 * s, cap: 'round' });
+          }
+        }
+      };
+      drawScratchArm(5.5 * s, -9.8 * s + baseY, rakeB, false);
+      drawScratchArm(7.2 * s, -9.0 * s + baseY, rakeA, true);
     } else if (isSit) {
       g.roundRect(-2 * s, -3 * s + baseY, 5.2 * s, 6 * s, 2.5 * s)
         .fill(FUR_LIGHT)
@@ -698,29 +777,30 @@ export class LobbyCatEntity {
 
     // --- 5. Head, Ears, Eyes, Whiskers ---
     const eatChompBob = isEat ? Math.abs(Math.sin(timeSec * 11)) * 5.2 * s : 0;
-    const hx = (sitLike ? 2 : isEat ? 11.5 : isStretch ? 10 : isYarn ? 9.5 : 8.5) * s + (fat > 0 ? fat * 0.8 * s : 0);
-    const hy = (sitLike ? -20 : isEat ? -9.5 : isStretch ? -12 : isYarn ? -13.5 : -15) * s + baseY + breath * 0.55 + (isGroom ? groomLift * 1.4 * s : 0) + eatChompBob;
+    const hx = (sitLike ? 2 : isEat ? 11.5 : isScratch ? 10.6 : isStretch ? 10 : isYarn ? 9.5 : 8.5) * s + (fat > 0 ? fat * 0.8 * s : 0) + alertTrembleX;
+    const hy = (sitLike ? -20 : isEat ? -9.5 : isScratch ? -12.8 : isStretch ? -12 : isYarn ? -13.5 : isAlert ? -16.8 : -15) * s + baseY + breath * 0.55 + (isGroom ? groomLift * 1.4 * s : 0) + eatChompBob;
     const earTwitchOffset = Math.sin(this.earTwitch * Math.PI * 3) * 2.4 * s * this.earTwitch;
+    const earFlat = isAlert ? 4.2 * s : 0;
 
-    // Back ear
+    // Back ear (flattened airplane ears when alert/bristling!)
     g.moveTo(hx - 6.8 * s, hy - 4.2 * s)
-      .lineTo(hx - 5.2 * s, hy - 12.8 * s)
+      .lineTo(hx - (isAlert ? 10.5 : 5.2) * s, hy - 12.8 * s + earFlat)
       .lineTo(hx - 0.6 * s, hy - 7.5 * s)
       .fill(FUR_MAIN)
       .stroke({ color: FUR_OUTLINE, width: 1.3 * s });
     g.moveTo(hx - 5.4 * s, hy - 6.2 * s)
-      .lineTo(hx - 4.7 * s, hy - 10.6 * s)
+      .lineTo(hx - (isAlert ? 8.6 : 4.7) * s, hy - 10.6 * s + earFlat)
       .lineTo(hx - 1.9 * s, hy - 7.4 * s)
       .fill(PINK_EAR);
 
-    // Front ear (with cute twitch!)
+    // Front ear (with cute twitch, or pinned back when alert!)
     g.moveTo(hx + 1.2 * s, hy - 7.5 * s)
-      .lineTo(hx + 5.8 * s + earTwitchOffset, hy - 13 * s)
+      .lineTo(hx + (isAlert ? 9.6 : 5.8) * s + earTwitchOffset, hy - 13 * s + earFlat)
       .lineTo(hx + 7.6 * s, hy - 4.2 * s)
       .fill(FUR_MAIN)
       .stroke({ color: FUR_OUTLINE, width: 1.3 * s });
     g.moveTo(hx + 2.4 * s, hy - 7.4 * s)
-      .lineTo(hx + 5.2 * s + earTwitchOffset, hy - 10.8 * s)
+      .lineTo(hx + (isAlert ? 8.2 : 5.2) * s + earTwitchOffset, hy - 10.8 * s + earFlat)
       .lineTo(hx + 6.4 * s, hy - 5.8 * s)
       .fill(PINK_EAR);
 
@@ -752,6 +832,20 @@ export class LobbyCatEntity {
         .stroke({ color: FUR_OUTLINE, width: 1.8 * s, cap: 'round', join: 'round' });
       g.moveTo(hx + 6.4 * s, eyeY - 1.8 * s).lineTo(hx + 3.4 * s, eyeY).lineTo(hx + 6.4 * s, eyeY + 1.8 * s)
         .stroke({ color: FUR_OUTLINE, width: 1.8 * s, cap: 'round', join: 'round' });
+    } else if (isAlert) {
+      // Wide startled/defensive glaring eyes with vertical slit pupils + sharp brows!
+      g.ellipse(hx - 2.2 * s, eyeY, 2.7 * s, 2.9 * s)
+        .fill(0xfef08a)
+        .stroke({ color: FUR_OUTLINE, width: 1.1 * s });
+      g.ellipse(hx + 4.4 * s, eyeY, 2.7 * s, 2.9 * s)
+        .fill(0xfef08a)
+        .stroke({ color: FUR_OUTLINE, width: 1.1 * s });
+      g.ellipse(hx - 2.0 * s, eyeY, 0.85 * s, 2.1 * s).fill(0x0f172a);
+      g.ellipse(hx + 4.6 * s, eyeY, 0.85 * s, 2.1 * s).fill(0x0f172a);
+      // Angled defensive brow lines
+      g.moveTo(hx - 5.0 * s, eyeY - 3.6 * s).lineTo(hx + 0.1 * s, eyeY - 2.2 * s)
+        .moveTo(hx + 7.2 * s, eyeY - 3.6 * s).lineTo(hx + 2.2 * s, eyeY - 2.2 * s)
+        .stroke({ color: FUR_OUTLINE, width: 1.45 * s, cap: 'round' });
     } else if (isHappy || isWand || isEat) {
       // Happy ^ ^ arcs
       g.beginPath()
@@ -782,7 +876,7 @@ export class LobbyCatEntity {
 
     // Pink nose & mouth
     g.circle(hx + 1.6 * s, hy + 1.9 * s, 1.2 * s).fill(PINK_EAR);
-    if (isFight) {
+    if (isFight || isAlert) {
       // Open hissing mouth with tiny fang
       g.ellipse(hx + 2.2 * s, hy + 4.5 * s, 3.0 * s, 2.2 * s)
         .fill(0x9f123c)
@@ -989,9 +1083,19 @@ export class LobbyCatEntity {
       }
     }
 
-    // --- 9. Anger mark during fight ---
+    // --- 9. Anger mark during fight / Startled exclamation during alert ---
     if (isFight) {
       drawAngerMark(g, hx - 6 * s, hy - 14 * s, s, timeSec);
+    } else if (isAlert) {
+      const bobEx = Math.sin(timeSec * 14) * 1.4 * s;
+      const exX = hx + 2 * s;
+      const exY = hy - 20 * s + bobEx;
+      g.roundRect(exX - 2.2 * s, exY - 7.5 * s, 4.4 * s, 8.2 * s, 2.0 * s)
+        .fill(0xfef08a)
+        .stroke({ color: 0xb91c1c, width: 1.2 * s });
+      g.circle(exX, exY + 3.2 * s, 2.0 * s)
+        .fill(0xfef08a)
+        .stroke({ color: 0xb91c1c, width: 1.2 * s });
     }
   }
 

@@ -163,6 +163,8 @@ export interface RoomMeta {
   wardrobeLock?: WardrobeLock | null;
   gardenPlots?: Record<string, GardenPlotRecord | null> | null;
   kickEvent?: KickEvent | null;
+  /** When set in New Year mode, only these player IDs enter the active game while others remain in the plaza/garden */
+  playingPlayerIds?: string[] | null;
   settings: Record<string, unknown>;
 }
 

@@ -682,6 +682,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       actions: null,
       state: null,
       'meta/status': 'waiting',
+      'meta/playingPlayerIds': null,
       'meta/historyId': null,
       [`players/${room.meta.hostId}/pos/em`]: null,
     };
