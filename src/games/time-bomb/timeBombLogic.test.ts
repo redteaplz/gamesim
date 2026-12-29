@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import type { PlayerState } from '../../platform/types';
+import {
+  applyTimeBombAction,
+  buildInitialDeck,
+  buildRolePool,
+  createDefaultTimeBombSettings,
+  createInitialTimeBombGame,
+  getCardsPerPlayerForRound,
+  tickTimeBomb,
+} from './timeBombLogic';
+
+function makePlayers(count: number): PlayerState[] {
+  return Array.from({ length: count }, (_, i) => ({
+    id: `tb${i + 1}`,
+    name: `拆彈手${i + 1}`,
+    color: 'green',
+    hat: null,
+    score: 0,
+    online: true,
+    ready: true,
+    joinedAt: i + 1,
+    correctCount: 0,
+    streak: 0,
+    maxStreak: 0,
+    totalResponseMs: 0,
+  }));
+}
+
+describe('timeBombLogic', () => {
+  it('deals 5 -> 4 -> 3 -> 2 cards across rounds 1 to 4', () => {
+    expect([1, 2, 3, 4].map(getCardsPerPlayerForRound)).toEqual([5, 4, 3, 2]);
+  });
+
+  it('builds balanced role pools and deck sizes for 4-8 players', () => {
+    for (let count = 4; count <= 8; count += 1) {
+      const { roles } = buildRolePool(count, false);
+      expect(roles).toHaveLength(count);
+      const { roles: uncertainRoles } = buildRolePool(count, true);
+      expect(uncertainRoles.length).toBeGreaterThanOrEqual(count);
+      const deck = buildInitialDeck(count);
+      expect(deck).toHaveLength(count * 5);
+      expect(deck.filter((c) => c === 'bomb')).toHaveLength(1);
+      expect(deck.filter((c) => c === 'defuse')).toHaveLength(count);
+    }
+  });
+
+  it('rejects self-cutting and lets bombers win if bomb is cut', () => {
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialTimeBombGame(
+      players,
+      createDefaultTimeBombSettings(),
+      1000
+    );
+
+    // Move out of claim phase
+    state.phase = 'playing';
+    const cutter = state.activeCutterId;
+    expect(
+      applyTimeBombAction(state, hostSecret, privateStates, {
+        uid: cutter,
+        type: 'cut',
+        targetId: cutter,
+        slotIndex: 0,
+      }, 2000)
+    ).toBe(false);
+
+    // Plant bomb into another player's slot 0
+    const target = state.playerOrder.find((id) => id !== cutter)!;
+    hostSecret.hiddenHands[target][0] = 'bomb';
+    expect(
+      applyTimeBombAction(state, hostSecret, privateStates, {
+        uid: cutter,
+        type: 'cut',
+        targetId: target,
+        slotIndex: 0,
+      }, 2000)
+    ).toBe(true);
+    expect(state.phase).toBe('reveal');
+
+    // Finish reveal -> bomber wins
+    expect(tickTimeBomb(state, hostSecret, privateStates, state.phaseEndsAt + 1)).toBe(true);
+    expect(state.phase).toBe('finished');
+    expect(state.winnerTeam).toBe('bomber');
+    expect(state.winReason).toBe('bomb');
+  });
+
+  it('lets defusers win immediately once all defuse wires are found', () => {
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialTimeBombGame(
+      players,
+      createDefaultTimeBombSettings(),
+      1000
+    );
+    state.phase = 'playing';
+    state.defuseFound = state.defuseTotal - 1;
+
+    const cutter = state.activeCutterId;
+    const target = state.playerOrder.find((id) => id !== cutter)!;
+    hostSecret.hiddenHands[target][0] = 'defuse';
+
+    expect(
+      applyTimeBombAction(state, hostSecret, privateStates, {
+        uid: cutter,
+        type: 'cut',
+        targetId: target,
+        slotIndex: 0,
+      }, 2000)
+    ).toBe(true);
+    expect(tickTimeBomb(state, hostSecret, privateStates, state.phaseEndsAt + 1)).toBe(true);
+    expect(state.phase).toBe('finished');
+    expect(state.winnerTeam).toBe('defuser');
+    expect(state.winReason).toBe('defused');
+  });
+
+  it('lets bombers win when round 4 ends without finding all defuses', () => {
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialTimeBombGame(
+      players,
+      createDefaultTimeBombSettings(),
+      1000
+    );
+    state.round = state.maxRounds;
+    state.phase = 'playing';
+    state.cutsThisRound = state.cutsPerRound - 1;
+    state.defuseFound = 0;
+
+    const cutter = state.activeCutterId;
+    const target = state.playerOrder.find((id) => id !== cutter)!;
+    hostSecret.hiddenHands[target][0] = 'safe';
+
+    applyTimeBombAction(state, hostSecret, privateStates, {
+      uid: cutter,
+      type: 'cut',
+      targetId: target,
+      slotIndex: 0,
+    }, 2000);
+    tickTimeBomb(state, hostSecret, privateStates, state.phaseEndsAt + 1);
+    expect(state.phase).toBe('finished');
+    expect(state.winnerTeam).toBe('bomber');
+    expect(state.winReason).toBe('timeout');
+  });
+});

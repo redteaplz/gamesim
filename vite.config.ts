@@ -11,8 +11,20 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
-              name: 'index',
+              name: 'vendor-pixi',
               test: /node_modules[\\/]pixi\.js/,
+            },
+            {
+              name: 'vendor-firebase',
+              test: /node_modules[\\/](?:@?firebase|@grpc)/,
+            },
+            {
+              name: 'vendor-motion',
+              test: /node_modules[\\/](?:framer-motion|motion-dom|motion-utils)/,
+            },
+            {
+              name: 'vendor-icons',
+              test: /node_modules[\\/]lucide-react/,
             },
           ],
         },

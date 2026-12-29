@@ -12,12 +12,15 @@ import type { MusicQuizSettings, MusicTrack } from './games/music-quiz/types';
 import {
   buildBankQuestionIds,
   DEFAULT_BANK_ID,
+  ensureQuestionBanksLoaded,
   getBankById,
 } from './games/quick-quiz/questionBanks';
 import type { QuizQuestion, QuizSettings } from './games/quick-quiz/types';
-import { createDefaultNinjaSettings } from './games/night-of-the-ninja/cards';
-import { createDefaultTimeBombSettings } from './games/time-bomb/timeBombLogic';
-import { createDefaultDrawGuessSettings } from './games/draw-and-guess/wordBanks';
+import {
+  createDefaultDrawGuessSettings,
+  createDefaultNinjaSettings,
+  createDefaultTimeBombSettings,
+} from './platform/defaultGameSettings';
 import {
   DEFAULT_MAINTENANCE_MESSAGE,
   subscribeMaintenanceMode,
@@ -407,6 +410,7 @@ export function App({ adminBypass = false }: { adminBypass?: boolean }) {
       }
 
       // Default: Quick Quiz (compact IDs only — zero built-in question text synced!)
+      await ensureQuestionBanksLoaded([DEFAULT_BANK_ID]);
       const bank = getBankById(DEFAULT_BANK_ID);
       const questionIds = buildBankQuestionIds(DEFAULT_BANK_ID);
       const defaultSettings: QuizSettings = {

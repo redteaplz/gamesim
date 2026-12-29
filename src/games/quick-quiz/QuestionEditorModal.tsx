@@ -12,6 +12,7 @@ import type { QuizQuestion } from './types';
 import {
   BUILTIN_QUESTION_BANKS,
   cloneQuestions,
+  loadQuestionBank,
 } from './questionBanks';
 import { generateId } from '../../platform/utils';
 
@@ -79,8 +80,8 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
     setError('');
   };
 
-  const loadPresetBank = (bankId: string) => {
-    const bank = BUILTIN_QUESTION_BANKS.find((b) => b.id === bankId);
+  const loadPresetBank = async (bankId: string) => {
+    const bank = await loadQuestionBank(bankId);
     if (!bank) return;
     setDraft(cloneQuestions(bank.questions));
     setError('');

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Lock, Palette, Sparkles, X } from 'lucide-react';
 import type { PlayerState } from '../platform/types';
@@ -10,7 +10,7 @@ import {
   SUIT_COLOR_OPTIONS,
 } from '../platform/utils';
 import { CrewmateBody } from './CrewmateAvatar';
-import { HatThumbnail } from './HatGraphic';
+import { HatThumbnail } from './HatThumbnail';
 import { ANIME_OUTFITS, getAnimeOutfitById } from './animeOutfits';
 import { OutfitCardPreview } from './OutfitGraphic';
 
@@ -39,22 +39,32 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
   onSelectOutfit,
   onClose,
 }) => {
-  // Optimistic preview state so selecting colors/hats/outfits updates the mirror immediately
-  const [previewColor, setPreviewColor] = useState<string | undefined>(me?.color);
-  const [previewHat, setPreviewHat] = useState<string | null>(me?.hat ?? null);
-  const [previewOutfit, setPreviewOutfit] = useState<string | null>(me?.nyOutfit ?? null);
+  // Optimistic preview state keyed to current server values so we don't need prop-sync effects
+  const [colorDraft, setColorDraft] = useState<{ open: boolean; base?: string; val?: string } | null>(null);
+  const [hatDraft, setHatDraft] = useState<{ open: boolean; base: string | null; val: string | null } | null>(null);
+  const [outfitDraft, setOutfitDraft] = useState<{ open: boolean; base: string | null; val: string | null } | null>(null);
 
-  useEffect(() => {
-    setPreviewColor(me?.color);
-  }, [me?.color, open]);
+  const serverHat = me?.hat ?? null;
+  const serverOutfit = me?.nyOutfit ?? null;
+  const previewColor =
+    colorDraft && colorDraft.open === open && colorDraft.base === me?.color
+      ? colorDraft.val
+      : me?.color;
+  const previewHat =
+    hatDraft && hatDraft.open === open && hatDraft.base === serverHat
+      ? hatDraft.val
+      : serverHat;
+  const previewOutfit =
+    outfitDraft && outfitDraft.open === open && outfitDraft.base === serverOutfit
+      ? outfitDraft.val
+      : serverOutfit;
 
-  useEffect(() => {
-    setPreviewHat(me?.hat ?? null);
-  }, [me?.hat, open]);
-
-  useEffect(() => {
-    setPreviewOutfit(me?.nyOutfit ?? null);
-  }, [me?.nyOutfit, open]);
+  const setPreviewColor = (val: string | undefined) =>
+    setColorDraft({ open, base: me?.color, val });
+  const setPreviewHat = (val: string | null) =>
+    setHatDraft({ open, base: serverHat, val });
+  const setPreviewOutfit = (val: string | null) =>
+    setOutfitDraft({ open, base: serverOutfit, val });
 
   const myColor = previewColor ?? me?.color;
   const myHat = previewHat;

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Eye } from 'lucide-react';
 import { getGameModule } from '../platform/gameModules';
 import { getGameMeta } from '../platform/gameRegistry';
@@ -165,19 +165,27 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   const waitingHandlersRef = useRef<WaitingStageHandlers | null>(null);
   const nextActionRef = useRef<(() => void) | null>(null);
 
-  // Live audio/timer state pushed from active game views
-  const [isTurntableSpinning, setIsTurntableSpinning] = useState(false);
-  const [liveRemainingSec, setLiveRemainingSec] = useState<number | undefined>(
-    undefined
-  );
-  // Reset cached live timer & turntable when returning to waiting room
+  // Live audio/timer state pushed from active game views (scoped per playing session)
   const isPlayingMeta = room.meta.status === 'playing';
-  useEffect(() => {
-    if (!isPlayingMeta) {
-      setLiveRemainingSec(undefined);
-      setIsTurntableSpinning(false);
-    }
-  }, [isPlayingMeta]);
+  const liveSessionKey = isPlayingMeta
+    ? `${room.meta.gameId}:${room.meta.historyId ?? ''}`
+    : 'waiting';
+  const [turntableState, setTurntableState] = useState<{
+    session: string;
+    spinning: boolean;
+  }>({ session: 'waiting', spinning: false });
+  const [remainingState, setRemainingState] = useState<{
+    session: string;
+    sec: number | undefined;
+  }>({ session: 'waiting', sec: undefined });
+  const isTurntableSpinning =
+    isPlayingMeta && turntableState.session === liveSessionKey
+      ? turntableState.spinning
+      : false;
+  const liveRemainingSec =
+    isPlayingMeta && remainingState.session === liveSessionKey
+      ? remainingState.sec
+      : undefined;
   // Host-only shuffled question order for strictHost rooms (kept out of public RTDB settings)
   const [hostQuestionOrder, setHostQuestionOrder] = useState<string[]>([]);
 
@@ -279,13 +287,19 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
     []
   );
 
-  const handleTurntableSpinningChange = useCallback((spinning: boolean) => {
-    setIsTurntableSpinning(spinning);
-  }, []);
+  const handleTurntableSpinningChange = useCallback(
+    (spinning: boolean) => {
+      setTurntableState({ session: liveSessionKey, spinning });
+    },
+    [liveSessionKey]
+  );
 
-  const handleRemainingSecChange = useCallback((sec: number | undefined) => {
-    setLiveRemainingSec(sec);
-  }, []);
+  const handleRemainingSecChange = useCallback(
+    (sec: number | undefined) => {
+      setRemainingState({ session: liveSessionKey, sec });
+    },
+    [liveSessionKey]
+  );
 
   // Derive frame-0 playing stage props directly from RTDB room snapshot so there is ZERO flicker
   const musicState = isMusicQuiz
@@ -303,6 +317,10 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
     () => nonHostPlayers.filter((p) => p.ready).length,
     [nonHostPlayers]
   );
+
+  const autoNextRound =
+    (room.meta.settings as { autoNextRound?: boolean } | undefined)
+      ?.autoNextRound ?? true;
 
   const playingStageProps = useMemo(() => {
     if (!isPlaying) return null;
@@ -357,9 +375,6 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         hasTargetWinner ||
         (!isVersus && musicState.roundIndex + 1 >= musicState.totalRounds);
 
-      const autoNextRound =
-        (room.meta.settings as { autoNextRound?: boolean } | undefined)
-          ?.autoNextRound ?? true;
       const countdownSec =
         isReveal && autoNextRound && liveRemainingSec !== undefined
           ? liveRemainingSec
@@ -428,9 +443,6 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           : -1;
       const isReveal = stageMode === 'reveal';
       const isLastRound = quizState.roundIndex + 1 >= quizState.totalRounds;
-      const autoNextRound =
-        (room.meta.settings as { autoNextRound?: boolean } | undefined)
-          ?.autoNextRound ?? true;
       const countdownSec =
         isReveal && autoNextRound && liveRemainingSec !== undefined
           ? liveRemainingSec
@@ -497,6 +509,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
     adapter,
     liveRemainingSec,
     isTurntableSpinning,
+    autoNextRound,
   ]);
 
   // Stable ref-backed callback wrappers for waiting room & game table actions
@@ -697,32 +710,40 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           onOpenSpectator={() => setSpectatorOpen(true)}
         />
       ) : (
-        gameModule.renderGameView({
-          room: gameRoom,
-          currentUserId,
-          adapter,
-          onLeave,
-          onReturnToWaiting: async () => {
-            if (room.meta.hostId !== currentUserId) return;
-            if (gameModule.hasPrivateState && adapter.clearRoomPrivateData) {
-              await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
-            }
-            await adapter.patchRoom(
-              room.meta.code,
-              gameModule.buildReturnToWaitingPatch(gameRoom, adapter.getServerNow())
-            );
-          },
-          topBarEl,
-          customQuestions,
-          musicTracks,
-          onTurntableSpinningChange: handleTurntableSpinningChange,
-          onRemainingSecChange: handleRemainingSecChange,
-          onRegisterNextAction: handleRegisterNextAction,
-          secretBankQuestions,
-          secretBankEnabled,
-          hostQuestionOrder,
-          onHostQuestionOrderChange: setHostQuestionOrder,
-        })
+        <Suspense
+          fallback={
+            <div className="rounded-3xl border border-stone-200/80 bg-white/90 p-8 text-center text-sm font-black text-stone-600 shadow-lg">
+              正在載入 {gameMeta.icon} {gameMeta.title}...
+            </div>
+          }
+        >
+          {gameModule.renderGameView({
+            room: gameRoom,
+            currentUserId,
+            adapter,
+            onLeave,
+            onReturnToWaiting: async () => {
+              if (room.meta.hostId !== currentUserId) return;
+              if (gameModule.hasPrivateState && adapter.clearRoomPrivateData) {
+                await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
+              }
+              await adapter.patchRoom(
+                room.meta.code,
+                gameModule.buildReturnToWaitingPatch(gameRoom, adapter.getServerNow())
+              );
+            },
+            topBarEl,
+            customQuestions,
+            musicTracks,
+            onTurntableSpinningChange: handleTurntableSpinningChange,
+            onRemainingSecChange: handleRemainingSecChange,
+            onRegisterNextAction: handleRegisterNextAction,
+            secretBankQuestions,
+            secretBankEnabled,
+            hostQuestionOrder,
+            onHostQuestionOrderChange: setHostQuestionOrder,
+          })}
+        </Suspense>
       )}
 
       {/* Read-only Spectator Modal for New Year plaza players */}

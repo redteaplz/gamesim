@@ -1,18 +1,24 @@
 import React from 'react';
+import {
+  LazyDrawGuessSettingsPanel,
+  LazyDrawGuessView,
+  LazyMusicQuizView,
+  LazyNinjaSettingsPanel,
+  LazyNightOfTheNinjaView,
+  LazyOneNightWerewolfView,
+  LazyQuickQuizView,
+  LazyTimeBombSettingsPanel,
+  LazyTimeBombView,
+  LazyWerewolfSettingsPanel,
+} from './gameLazyViews';
 import { getGameMeta } from './gameRegistry';
 import {
   buildGameFeedClearPatch,
   buildReturnToWaitingPlayersPatch,
 } from './plazaRewards';
-import type { GameModuleMeta, RoomAdapter, RoomData } from './types';
+import type { GameModuleMeta, PlayerState, RoomAdapter, RoomData } from './types';
 import type { MusicTrack } from '../games/music-quiz/types';
-import { MusicQuizView } from '../games/music-quiz/MusicQuizView';
 import type { QuizQuestion } from '../games/quick-quiz/types';
-import { QuickQuizView } from '../games/quick-quiz/QuickQuizView';
-import { TimeBombView } from '../games/time-bomb/TimeBombView';
-import { NightOfTheNinjaView } from '../games/night-of-the-ninja/NightOfTheNinjaView';
-import { DrawGuessView } from '../games/draw-and-guess/DrawGuessView';
-import { OneNightWerewolfView } from '../games/one-night-werewolf/OneNightWerewolfView';
 
 export interface GameModuleRenderContext {
   /** Game-scoped room snapshot (players filtered to playingPlayerIds during partial-ready play) */
@@ -33,6 +39,26 @@ export interface GameModuleRenderContext {
   onHostQuestionOrderChange: (order: string[]) => void;
 }
 
+export interface GameSettingsPanelContext {
+  settings: Record<string, unknown>;
+  isHost: boolean;
+  playerCount: number;
+  onChange: (patch: Record<string, unknown>) => void;
+}
+
+export interface GameStartContext {
+  participants: PlayerState[];
+  settings: Record<string, unknown>;
+  startedAt: number;
+  serverTimestamp: unknown;
+}
+
+export interface PreparedStartResult {
+  gameState: Record<string, unknown>;
+  privateStates?: Record<string, Record<string, unknown>>;
+  clearDrawStrokes?: boolean;
+}
+
 export interface GameStartValidation {
   ok: boolean;
   reason: string | null;
@@ -40,9 +66,8 @@ export interface GameStartValidation {
 
 /**
  * Unified plugin interface for games registered in gamesim.
- * New games only need to add metadata in `gameRegistry.ts` and register one module entry here,
- * instead of scattering switch/if-else branches across RoomStageShell.
- * (Code splitting / React.lazy is intentionally deferred to the upcoming file-split refactor.)
+ * - Game views and settings panels are lazy-loaded into per-game chunks.
+ * - Start initializers dynamically import each game's pure logic module on demand.
  */
 export interface GameModule {
   id: string;
@@ -54,6 +79,10 @@ export interface GameModule {
   hasPrivateState: boolean;
   validateStart: (playerCount: number) => GameStartValidation;
   buildReturnToWaitingPatch: (room: RoomData, nowTs: number) => Record<string, unknown>;
+  /** Async initializer for board/draw modules (loads *Logic.ts dynamically on start) */
+  prepareStartPatch?: (ctx: GameStartContext) => Promise<PreparedStartResult>;
+  /** Optional lazy settings panel rendered inside WaitingRoomView's arcade modal */
+  renderSettingsPanel?: (ctx: GameSettingsPanelContext) => React.ReactNode;
   renderGameView: (ctx: GameModuleRenderContext) => React.ReactNode;
 }
 
@@ -94,6 +123,8 @@ function makeModule(
     hasPrivateState: opts.hasPrivateState,
     validateStart: opts.validateStart ?? ((count) => defaultValidateStart(meta, count)),
     buildReturnToWaitingPatch: opts.buildReturnToWaitingPatch ?? defaultReturnToWaitingPatch,
+    prepareStartPatch: opts.prepareStartPatch,
+    renderSettingsPanel: opts.renderSettingsPanel,
     renderGameView: opts.renderGameView,
   };
 }
@@ -104,7 +135,7 @@ export const GAME_MODULES: Record<string, GameModule> = {
     tableTheme: 'default',
     hasPrivateState: false,
     renderGameView: (ctx) => (
-      <QuickQuizView
+      <LazyQuickQuizView
         room={ctx.room}
         currentUserId={ctx.currentUserId}
         customQuestions={ctx.customQuestions}
@@ -126,7 +157,7 @@ export const GAME_MODULES: Record<string, GameModule> = {
     tableTheme: 'turntable',
     hasPrivateState: false,
     renderGameView: (ctx) => (
-      <MusicQuizView
+      <LazyMusicQuizView
         room={ctx.room}
         currentUserId={ctx.currentUserId}
         tracks={ctx.musicTracks}
@@ -144,8 +175,36 @@ export const GAME_MODULES: Record<string, GameModule> = {
     usesStage: false,
     tableTheme: 'default',
     hasPrivateState: true,
+    prepareStartPatch: async ({ participants, settings, startedAt }) => {
+      const { createInitialTimeBombGame, TIME_BOMB_HOST_KEY } = await import(
+        '../games/time-bomb/timeBombLogic'
+      );
+      const { state, hostSecret, privateStates } = createInitialTimeBombGame(
+        participants,
+        settings as unknown as Parameters<typeof createInitialTimeBombGame>[1],
+        startedAt
+      );
+      const privPatch: Record<string, Record<string, unknown>> = {
+        [TIME_BOMB_HOST_KEY]: hostSecret as unknown as Record<string, unknown>,
+      };
+      for (const [uid, ps] of Object.entries(privateStates)) {
+        privPatch[uid] = ps as unknown as Record<string, unknown>;
+      }
+      return {
+        gameState: state as unknown as Record<string, unknown>,
+        privateStates: privPatch,
+      };
+    },
+    renderSettingsPanel: (ctx) => (
+      <LazyTimeBombSettingsPanel
+        settings={ctx.settings as unknown as Parameters<typeof LazyTimeBombSettingsPanel>[0]['settings']}
+        isHost={ctx.isHost}
+        playerCount={ctx.playerCount}
+        onChange={(patch) => ctx.onChange(patch as unknown as Record<string, unknown>)}
+      />
+    ),
     renderGameView: (ctx) => (
-      <TimeBombView
+      <LazyTimeBombView
         room={ctx.room}
         currentUserId={ctx.currentUserId}
         adapter={ctx.adapter}
@@ -157,8 +216,37 @@ export const GAME_MODULES: Record<string, GameModule> = {
     usesStage: false,
     tableTheme: 'default',
     hasPrivateState: true,
+    prepareStartPatch: async ({ participants, settings, startedAt }) => {
+      const [{ createInitialNinjaGame }, { NINJA_HOST_KEY }] = await Promise.all([
+        import('../games/night-of-the-ninja/ninjaLogic'),
+        import('../games/night-of-the-ninja/cards'),
+      ]);
+      const { state, hostSecret, privateStates } = createInitialNinjaGame(
+        participants,
+        settings as unknown as Parameters<typeof createInitialNinjaGame>[1],
+        startedAt
+      );
+      const privPatch: Record<string, Record<string, unknown>> = {
+        [NINJA_HOST_KEY]: hostSecret as unknown as Record<string, unknown>,
+      };
+      for (const [uid, ps] of Object.entries(privateStates)) {
+        privPatch[uid] = ps as unknown as Record<string, unknown>;
+      }
+      return {
+        gameState: state as unknown as Record<string, unknown>,
+        privateStates: privPatch,
+      };
+    },
+    renderSettingsPanel: (ctx) => (
+      <LazyNinjaSettingsPanel
+        settings={ctx.settings as unknown as Parameters<typeof LazyNinjaSettingsPanel>[0]['settings']}
+        isHost={ctx.isHost}
+        playerCount={ctx.playerCount}
+        onChange={(patch) => ctx.onChange(patch as unknown as Record<string, unknown>)}
+      />
+    ),
     renderGameView: (ctx) => (
-      <NightOfTheNinjaView
+      <LazyNightOfTheNinjaView
         room={ctx.room}
         currentUserId={ctx.currentUserId}
         adapter={ctx.adapter}
@@ -170,8 +258,39 @@ export const GAME_MODULES: Record<string, GameModule> = {
     usesStage: false,
     tableTheme: 'default',
     hasPrivateState: true,
+    prepareStartPatch: async ({ participants, settings, startedAt, serverTimestamp }) => {
+      const [{ createInitialDrawGuessRound }, { DRAW_HOST_KEY }] = await Promise.all([
+        import('../games/draw-and-guess/drawLogic'),
+        import('../games/draw-and-guess/types'),
+      ]);
+      const { state, drawerState, hostSecret } = createInitialDrawGuessRound({
+        players: participants,
+        settings: settings as unknown as Parameters<typeof createInitialDrawGuessRound>[0]['settings'],
+        now: startedAt,
+        roundIndex: 0,
+      });
+      return {
+        clearDrawStrokes: true,
+        gameState: {
+          ...state,
+          roundStartedAt: serverTimestamp as number,
+        } as unknown as Record<string, unknown>,
+        privateStates: {
+          [state.drawerId]: drawerState as unknown as Record<string, unknown>,
+          [DRAW_HOST_KEY]: hostSecret as unknown as Record<string, unknown>,
+        },
+      };
+    },
+    renderSettingsPanel: (ctx) => (
+      <LazyDrawGuessSettingsPanel
+        settings={ctx.settings as unknown as Parameters<typeof LazyDrawGuessSettingsPanel>[0]['settings']}
+        isHost={ctx.isHost}
+        playerCount={ctx.playerCount}
+        onChange={(patch) => ctx.onChange(patch as unknown as Record<string, unknown>)}
+      />
+    ),
     renderGameView: (ctx) => (
-      <DrawGuessView
+      <LazyDrawGuessView
         room={ctx.room}
         currentUserId={ctx.currentUserId}
         adapter={ctx.adapter}
@@ -184,8 +303,36 @@ export const GAME_MODULES: Record<string, GameModule> = {
     usesStage: false,
     tableTheme: 'default',
     hasPrivateState: true,
+    prepareStartPatch: async ({ participants, settings, startedAt }) => {
+      const { createInitialWerewolfGame, WEREWOLF_HOST_KEY } = await import(
+        '../games/one-night-werewolf/werewolfLogic'
+      );
+      const { state, hostSecret, privateStates } = createInitialWerewolfGame(
+        participants,
+        settings as unknown as Parameters<typeof createInitialWerewolfGame>[1],
+        startedAt
+      );
+      const privPatch: Record<string, Record<string, unknown>> = {
+        [WEREWOLF_HOST_KEY]: hostSecret as unknown as Record<string, unknown>,
+      };
+      for (const [uid, ps] of Object.entries(privateStates)) {
+        privPatch[uid] = ps as unknown as Record<string, unknown>;
+      }
+      return {
+        gameState: state as unknown as Record<string, unknown>,
+        privateStates: privPatch,
+      };
+    },
+    renderSettingsPanel: (ctx) => (
+      <LazyWerewolfSettingsPanel
+        settings={ctx.settings as unknown as Parameters<typeof LazyWerewolfSettingsPanel>[0]['settings']}
+        isHost={ctx.isHost}
+        playerCount={ctx.playerCount}
+        onChange={(patch) => ctx.onChange(patch as unknown as Record<string, unknown>)}
+      />
+    ),
     renderGameView: (ctx) => (
-      <OneNightWerewolfView
+      <LazyOneNightWerewolfView
         room={ctx.room}
         currentUserId={ctx.currentUserId}
         adapter={ctx.adapter}

@@ -1,15 +1,28 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Eye, Timer, Trophy, X } from 'lucide-react';
 import { getGameMeta } from '../platform/gameRegistry';
 import type { RoomAdapter, RoomData } from '../platform/types';
 import { CrewmateBody } from './CrewmateAvatar';
-import { OneNightWerewolfView } from '../games/one-night-werewolf/OneNightWerewolfView';
-import { DrawCanvas } from '../games/draw-and-guess/DrawCanvas';
 import type { TimeBombGameState } from '../games/time-bomb/types';
+
+const LazyOneNightWerewolfView = lazy(() =>
+  import('../games/one-night-werewolf/OneNightWerewolfView').then((m) => ({
+    default: m.OneNightWerewolfView,
+  }))
+);
+const LazyDrawCanvas = lazy(() =>
+  import('../games/draw-and-guess/DrawCanvas').then((m) => ({
+    default: m.DrawCanvas,
+  }))
+);
 import type { NinjaGameState } from '../games/night-of-the-ninja/types';
 import type { DrawGuessGameState, DrawStroke } from '../games/draw-and-guess/types';
 import type { MusicGameState } from '../games/music-quiz/types';
-import { resolveQuestionById } from '../games/quick-quiz/questionBanks';
+import {
+  ensureQuestionBanksLoaded,
+  resolveQuestionById,
+  resolveSelectedBankIds,
+} from '../games/quick-quiz/questionBanks';
 import type { QuizGameState, QuizQuestion } from '../games/quick-quiz/types';
 
 interface GameSpectatorModalProps {
@@ -39,12 +52,24 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
   const gameMeta = getGameMeta(gameId);
   const status = room.meta.status;
   const [drawStrokes, setDrawStrokes] = useState<DrawStroke[]>([]);
+  const [, setQuizBanksTick] = useState(0);
 
   useEffect(() => {
-    if (!open || gameId !== 'draw-and-guess' || !adapter.subscribeDrawStrokes) {
-      setDrawStrokes([]);
-      return;
-    }
+    if (!open || gameId !== 'quick-quiz') return;
+    const settings = (room.meta.settings ?? {}) as { bankId?: string; bankIds?: string[] };
+    const bankIds = resolveSelectedBankIds(settings);
+    let cancelled = false;
+    void ensureQuestionBanksLoaded(bankIds).then(() => {
+      if (!cancelled) setQuizBanksTick((n) => n + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, gameId, room.meta.settings]);
+
+  const canSubDraw = open && gameId === 'draw-and-guess' && Boolean(adapter.subscribeDrawStrokes);
+  useEffect(() => {
+    if (!canSubDraw || !adapter.subscribeDrawStrokes) return;
     return adapter.subscribeDrawStrokes(room.meta.code, (map) => {
       if (!map) {
         setDrawStrokes([]);
@@ -56,7 +81,7 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
         .sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
       setDrawStrokes(list);
     });
-  }, [open, gameId, adapter, room.meta.code]);
+  }, [canSubDraw, adapter, room.meta.code]);
 
   const rankedPlayers = useMemo(() => {
     return Object.values(room.players || {})
@@ -77,13 +102,21 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
 
     if (gameId === 'one-night-werewolf') {
       return (
-        <OneNightWerewolfView
-          room={room}
-          currentUserId={currentUserId}
-          adapter={adapter}
-          onBackToLobby={onClose}
-          readOnly
-        />
+        <Suspense
+          fallback={
+            <div className="rounded-2xl border border-indigo-300/30 bg-slate-950 p-6 text-center text-xs font-bold text-indigo-100">
+              正在載入狼人盤面...
+            </div>
+          }
+        >
+          <LazyOneNightWerewolfView
+            room={room}
+            currentUserId={currentUserId}
+            adapter={adapter}
+            onBackToLobby={onClose}
+            readOnly
+          />
+        </Suspense>
       );
     }
 
@@ -243,15 +276,23 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
             </div>
           )}
           <div className="overflow-hidden rounded-2xl border border-sky-200 bg-white shadow-inner">
-            <DrawCanvas
-              canDraw={false}
-              strokes={drawStrokes}
-              drawVersion={dg.drawVersion ?? 0}
-              currentUserId={currentUserId}
-              onEmitStroke={() => {}}
-              onUndo={() => {}}
-              onClear={() => {}}
-            />
+            <Suspense
+              fallback={
+                <div className="flex h-48 items-center justify-center text-xs font-bold text-sky-700">
+                  正在載入畫板...
+                </div>
+              }
+            >
+              <LazyDrawCanvas
+                canDraw={false}
+                strokes={canSubDraw ? drawStrokes : []}
+                drawVersion={dg.drawVersion ?? 0}
+                currentUserId={currentUserId}
+                onEmitStroke={() => {}}
+                onUndo={() => {}}
+                onClear={() => {}}
+              />
+            </Suspense>
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {rankedPlayers.map((p, idx) => (

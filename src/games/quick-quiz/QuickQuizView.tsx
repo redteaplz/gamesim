@@ -31,6 +31,7 @@ import { formatScore, formatSeconds, sfx } from '../../platform/utils';
 import {
   buildMultiBankQuestionIds,
   buildPcshBank,
+  ensureQuestionBanksLoaded,
   formatSelectedBankNames,
   MIXED_BANK_ID,
   resolveQuestionById,
@@ -143,13 +144,29 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       secretBankQuestions.length > 0 &&
       !resolveSelectedBankIds(settings, extraBanks).includes('pcsh')
   );
+  const [banksTick, setBanksTick] = useState(0);
+  useEffect(() => {
+    const ids = resolveSelectedBankIds(settings, extraBanks);
+    let cancelled = false;
+    void ensureQuestionBanksLoaded(ids).then(() => {
+      if (!cancelled) setBanksTick((n) => n + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings, extraBanks]);
+
   const resolvedAllQuestions = useMemo(
-    () => resolveQuestionsFromSettings(settings, mergedExtraQuestions),
-    [settings, mergedExtraQuestions]
+    () => {
+      void banksTick;
+      return resolveQuestionsFromSettings(settings, mergedExtraQuestions);
+    },
+    [settings, mergedExtraQuestions, banksTick]
   );
 
   // Authoritative copy with correctIndex & explanation (used by host for scoring/reveal)
   const fullQuestion = useMemo<QuizQuestion | null>(() => {
+    void banksTick;
     if (!gameState) return null;
     const hostQId =
       isHost && isStrictHost && hostQuestionOrder?.[gameState.roundIndex]
@@ -175,10 +192,12 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     hostQuestionOrder,
     mergedExtraQuestions,
     resolvedAllQuestions,
+    banksTick,
   ]);
 
   // Display question (prefers sanitized currentQuestion so guests never receive answers early)
   const currentQuestion = useMemo<SanitizedQuizQuestion | QuizQuestion | null>(() => {
+    void banksTick;
     if (!gameState) return null;
     if (gameState.currentQuestion) return gameState.currentQuestion;
     if (fullQuestion) return fullQuestion;
@@ -187,7 +206,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       if (byId) return byId;
     }
     return isStrictHost ? null : resolvedAllQuestions[gameState.roundIndex] || null;
-  }, [gameState, fullQuestion, mergedExtraQuestions, isStrictHost, resolvedAllQuestions]);
+  }, [gameState, fullQuestion, mergedExtraQuestions, isStrictHost, resolvedAllQuestions, banksTick]);
 
   const [now, setNow] = useState(() => adapter.getServerNow());
   const [autoNextRemainSec, setAutoNextRemainSec] = useState<number>(3);
@@ -570,6 +589,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
       selectedBankIds.length === 1 ? selectedBankIds[0] : MIXED_BANK_ID;
     const bankName = formatSelectedBankNames(selectedBankIds, extraBanks);
     const requestedCount = settings.questionCount || 10;
+    await ensureQuestionBanksLoaded(selectedBankIds);
     const orderedIds = buildMultiBankQuestionIds(
       selectedBankIds,
       useSecret ? secretBankQuestions : null,

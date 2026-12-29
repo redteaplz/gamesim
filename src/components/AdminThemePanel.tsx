@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Check, ExternalLink, Gift, Loader2, Palette, Sparkles, Wrench } from 'lucide-react';
 import { APP_THEMES, type AppThemeId } from '../platform/theme';
 import type { MaintenanceConfig } from '../platform/maintenance';
-import { CHRISTMAS_GIFTS } from './ChristmasDecor';
-import { NEWYEAR_FORTUNES } from './NewYearDecor';
+import { CHRISTMAS_GIFTS } from './christmasDecorData';
+import { NEWYEAR_FORTUNES } from './newYearDecorData';
 
 interface AdminThemePanelProps {
   activeTheme: AppThemeId;
@@ -32,10 +32,8 @@ export const AdminThemePanel: React.FC<AdminThemePanelProps> = ({
   onSelectTheme,
   onSaveMaintenance,
 }) => {
-  const [draftMsg, setDraftMsg] = useState(maintenance.message);
-  useEffect(() => {
-    setDraftMsg(maintenance.message);
-  }, [maintenance.message]);
+  const [draftMsg, setDraftMsg] = useState<string | null>(null);
+  const shownMsg = draftMsg ?? maintenance.message;
 
   return (
     <div className="space-y-4">
@@ -99,7 +97,7 @@ export const AdminThemePanel: React.FC<AdminThemePanelProps> = ({
             </label>
             <input
               type="text"
-              value={draftMsg}
+              value={shownMsg}
               onChange={(e) => setDraftMsg(e.target.value)}
               placeholder="我們正在進行系統更新與優化，請稍後再回來玩～"
               className="w-full rounded-2xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-900 outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-200"
@@ -109,7 +107,10 @@ export const AdminThemePanel: React.FC<AdminThemePanelProps> = ({
             <button
               type="button"
               disabled={maintenanceSaving}
-              onClick={() => onSaveMaintenance(maintenance.enabled, draftMsg)}
+              onClick={() => {
+                onSaveMaintenance(maintenance.enabled, shownMsg);
+                setDraftMsg(null);
+              }}
               className="cursor-pointer rounded-2xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-black text-stone-700 transition hover:bg-stone-50 disabled:cursor-wait"
             >
               儲存公告
@@ -117,7 +118,10 @@ export const AdminThemePanel: React.FC<AdminThemePanelProps> = ({
             <button
               type="button"
               disabled={maintenanceSaving}
-              onClick={() => onSaveMaintenance(!maintenance.enabled, draftMsg)}
+              onClick={() => {
+                onSaveMaintenance(!maintenance.enabled, shownMsg);
+                setDraftMsg(null);
+              }}
               className={`cursor-pointer rounded-2xl px-4 py-2 text-xs font-black text-white shadow-sm transition active:scale-[0.98] disabled:cursor-wait ${
                 maintenance.enabled
                   ? 'bg-emerald-600 hover:bg-emerald-700'
