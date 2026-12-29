@@ -84,7 +84,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
   const roomPlayersRef = useRef(room.players);
   const finishedHistoryRef = useRef(false);
   const lastSoundKeyRef = useRef<string>('');
-  const botClaimedRoundRef = useRef<string>('');
+  const botClaimedIdsRef = useRef<Set<string>>(new Set());
   const botCutKeyRef = useRef<string>('');
 
   useEffect(() => {
@@ -307,22 +307,23 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
   // Host: Bot AI for bluffing claims at start of each round
   const currentRound = gameState?.round ?? 0;
   useEffect(() => {
-    if (!isHost || !gameState || (gameState.phase !== 'claim' && gameState.phase !== 'playing')) {
+    if (!isHost || (gamePhase !== 'claim' && gamePhase !== 'playing')) {
       return;
     }
-    const roundKey = `r${currentRound}`;
-    if (botClaimedRoundRef.current === roundKey) return;
-    botClaimedRoundRef.current = roundKey;
+    const curState = latestStateRef.current;
+    if (!curState) return;
 
-    const bots = gameState.playerOrder
-      .map((id) => gameState.players[id])
-      .filter((p) => p?.isBot);
+    const bots = curState.playerOrder
+      .map((id) => curState.players[id])
+      .filter((p) => p?.isBot && !botClaimedIdsRef.current.has(`r${currentRound}_${p.id}`));
     if (bots.length === 0) return;
 
-    const timers = bots.map((bot, idx) =>
-      window.setTimeout(() => {
+    const timers = bots.map((bot, idx) => {
+      const claimKey = `r${currentRound}_${bot.id}`;
+      return window.setTimeout(() => {
         const priv = hostPrivatesRef.current[bot.id];
         if (!priv || !adapter.submitPrivateAction) return;
+        botClaimedIdsRef.current.add(claimKey);
         const claim = buildBotClaim(priv.role, priv.handSummary);
         void adapter
           .submitPrivateAction(roomCode, generateId('tbb'), {
@@ -331,32 +332,41 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
             claimText: claim.text,
             claimTone: claim.tone,
           })
-          .catch(() => {});
-      }, 900 + idx * 850 + Math.random() * 500)
-    );
+          .catch(() => {
+            botClaimedIdsRef.current.delete(claimKey);
+          });
+      }, 900 + idx * 850 + Math.random() * 500);
+    });
 
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [isHost, currentRound, gameState?.phase, gameState, adapter, roomCode]);
+  }, [isHost, currentRound, gamePhase, adapter, roomCode]);
 
   // Host: Bot AI cuts a valid opponent card when it's a bot's turn
   const activeCutterId = gameState?.activeCutterId ?? '';
   const cutsThisRound = gameState?.cutsThisRound ?? 0;
   useEffect(() => {
-    if (!isHost || !gameState || gameState.phase !== 'playing') return;
-    const cutter = gameState.players[activeCutterId];
+    if (!isHost || gamePhase !== 'playing' || !activeCutterId) return;
+    const curState = latestStateRef.current;
+    const cutter = curState?.players?.[activeCutterId];
     if (!cutter?.isBot) return;
 
     const turnKey = `r${currentRound}_c${cutsThisRound}_${activeCutterId}`;
     if (botCutKeyRef.current === turnKey) return;
     botCutKeyRef.current = turnKey;
+    let fired = false;
 
     const timer = window.setTimeout(() => {
+      fired = true;
       const latest = latestStateRef.current;
       if (!latest || latest.phase !== 'playing' || latest.activeCutterId !== activeCutterId) {
+        if (botCutKeyRef.current === turnKey) botCutKeyRef.current = '';
         return;
       }
       const valid = getValidCutTargets(latest, activeCutterId);
-      if (valid.length === 0 || !adapter.submitPrivateAction) return;
+      if (valid.length === 0 || !adapter.submitPrivateAction) {
+        if (botCutKeyRef.current === turnKey) botCutKeyRef.current = '';
+        return;
+      }
       const pick = valid[Math.floor(Math.random() * valid.length)];
       void adapter
         .submitPrivateAction(roomCode, generateId('tbc'), {
@@ -365,11 +375,18 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
           targetId: pick.targetId,
           slotIndex: pick.slotIndex,
         })
-        .catch(() => {});
+        .catch(() => {
+          if (botCutKeyRef.current === turnKey) botCutKeyRef.current = '';
+        });
     }, 1700 + Math.random() * 1400);
 
-    return () => window.clearTimeout(timer);
-  }, [isHost, currentRound, cutsThisRound, activeCutterId, gameState?.phase, gameState, adapter, roomCode]);
+    return () => {
+      window.clearTimeout(timer);
+      if (!fired && botCutKeyRef.current === turnKey) {
+        botCutKeyRef.current = '';
+      }
+    };
+  }, [isHost, currentRound, cutsThisRound, activeCutterId, gamePhase, adapter, roomCode]);
 
   const orderedOpponents = useMemo(() => {
     if (!gameState) return [];
