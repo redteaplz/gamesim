@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, Bomb, Check, Sparkles, X } from 'lucide-react';
+import { Bomb, Check, Sparkles, X } from 'lucide-react';
+import { renderExtraIngredientSvg } from './IngredientSvgIcons';
 import type {
   GardenPlotActionResult,
   GardenPlotRecord,
@@ -398,6 +399,8 @@ export const IngredientIcon: React.FC<{
       </svg>
     );
   }
+  const extraSvg = renderExtraIngredientSvg(id, className);
+  if (extraSvg) return extraSvg;
   return <>{emoji}</>;
 };
 
@@ -624,10 +627,23 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
     return () => window.clearTimeout(timer);
   }, [dropSource]);
 
-  // Normal warm broth by default; turns radiant GOLDEN once all 8 dream ingredients are collected
-  const soupPalette = isGoldenPot
-    ? { top: '#fde047', mid: '#f59e0b', deep: '#b45309', highlight: '#fefce8' }
-    : { top: '#fdba74', mid: '#ea580c', deep: '#9a3412', highlight: '#ffedd5' };
+  // Dynamic broth evolution: clear (清湯) -> amber (暖香高湯) -> creamy white (濃白龍骨湯) -> boiling gold (滾沸金湯)
+  const hasDragonBone = collectedSet.has('dragon_bone_broth');
+  const brothStage: 0 | 1 | 2 | 3 = isGoldenPot
+    ? 3
+    : hasDragonBone || dreamCount >= 4 || commonCount >= 10
+      ? 2
+      : dreamCount >= 1 || commonCount >= 3
+        ? 1
+        : 0;
+  const soupPalette =
+    brothStage === 3
+      ? { top: '#fde047', mid: '#f59e0b', deep: '#b45309', highlight: '#fefce8', steamClass: 'bg-yellow-200/95', steamCount: 6, steamDur: 1.55, bubbleDur: 0.95 }
+      : brothStage === 2
+        ? { top: '#fef3c7', mid: '#f5e1b8', deep: '#b89460', highlight: '#fffdf7', steamClass: 'bg-white/90', steamCount: 5, steamDur: 1.85, bubbleDur: 1.2 }
+        : brothStage === 1
+          ? { top: '#fdba74', mid: '#ea580c', deep: '#9a3412', highlight: '#ffedd5', steamClass: 'bg-amber-50/80', steamCount: 4, steamDur: 2.1, bubbleDur: 1.4 }
+          : { top: '#fef9c3', mid: '#e9c88a', deep: '#a47e45', highlight: '#fffef5', steamClass: 'bg-amber-50/55', steamCount: 3, steamDur: 2.55, bubbleDur: 1.85 };
 
   const handlePotClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -693,26 +709,24 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
             }`}
           />
 
-          {/* Curved Rising Steam Plumes */}
-          <div className="pointer-events-none absolute -top-4 inset-x-0 flex justify-center gap-2 sm:-top-5">
-            {[0, 1, 2, 3].map((idx) => (
+          {/* Curved Rising Steam Plumes (density scales with broth stage) */}
+          <div className="pointer-events-none absolute -top-4 inset-x-0 flex justify-center gap-1.5 sm:-top-5 sm:gap-2">
+            {Array.from({ length: soupPalette.steamCount }).map((_, idx) => (
               <motion.span
-                key={idx}
+                key={`${brothStage}-${idx}`}
                 animate={{
-                  y: [6, -14],
+                  y: brothStage === 3 ? [6, -20] : brothStage === 2 ? [6, -17] : [6, -13],
                   x: [0, idx % 2 === 0 ? 3.5 : -3.5, 0],
-                  opacity: [0, activeDrop ? 0.85 : 0.62, 0],
-                  scale: [0.7, activeDrop ? 1.35 : 1.15],
+                  opacity: [0, activeDrop ? 0.92 : brothStage >= 2 ? 0.8 : 0.56, 0],
+                  scale: [0.7, activeDrop ? 1.4 : brothStage === 3 ? 1.32 : brothStage === 2 ? 1.2 : 1.05],
                 }}
                 transition={{
                   repeat: Infinity,
-                  duration: 2.2 + idx * 0.3,
-                  delay: idx * 0.45,
+                  duration: soupPalette.steamDur + (idx % 3) * 0.25,
+                  delay: idx * 0.32,
                   ease: 'easeOut',
                 }}
-                className={`block h-5 w-2 rounded-full blur-[2px] sm:h-6 sm:w-2.5 ${
-                  isGoldenPot ? 'bg-yellow-200/90' : 'bg-amber-50/75'
-                }`}
+                className={`block h-5 w-2 rounded-full blur-[2px] sm:h-6 sm:w-2.5 ${soupPalette.steamClass}`}
               />
             ))}
           </div>
@@ -854,21 +868,29 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
             {/* Simmer Bubbles Positioned Inside Soup Surface */}
             <div className="pointer-events-none absolute left-1/2 top-[39.5%] flex h-[34%] w-[64%] -translate-x-1/2 -translate-y-1/2 items-center justify-center">
               {[
-                { left: '16%', top: '34%', d: 0 },
-                { left: '78%', top: '28%', d: 0.45 },
-                { left: '54%', top: '76%', d: 0.9 },
-                { left: '28%', top: '72%', d: 1.25 },
-              ].map((b, i) => (
-                <motion.span
-                  key={i}
-                  animate={{ scale: [0.5, 1.35, 0.5], opacity: [0.3, 0.92, 0.3] }}
-                  transition={{ repeat: Infinity, duration: 1.45, delay: b.d }}
-                  className={`pointer-events-none absolute h-2 w-2 rounded-full shadow-xs ${
-                    isGoldenPot ? 'bg-yellow-100' : 'bg-amber-50/85'
-                  }`}
-                  style={{ left: b.left, top: b.top }}
-                />
-              ))}
+                { left: '16%', top: '34%', d: 0, minStage: 0 },
+                { left: '78%', top: '28%', d: 0.45, minStage: 0 },
+                { left: '54%', top: '76%', d: 0.9, minStage: 0 },
+                { left: '28%', top: '72%', d: 1.25, minStage: 1 },
+                { left: '46%', top: '26%', d: 0.65, minStage: 2 },
+                { left: '68%', top: '58%', d: 1.05, minStage: 2 },
+              ]
+                .filter((b) => brothStage >= b.minStage)
+                .map((b, i) => (
+                  <motion.span
+                    key={i}
+                    animate={{ scale: [0.5, 1.35, 0.5], opacity: [0.3, 0.92, 0.3] }}
+                    transition={{ repeat: Infinity, duration: soupPalette.bubbleDur, delay: b.d }}
+                    className={`pointer-events-none absolute h-2 w-2 rounded-full shadow-xs ${
+                      brothStage === 3
+                        ? 'bg-yellow-100'
+                        : brothStage === 2
+                          ? 'bg-white/95'
+                          : 'bg-amber-50/85'
+                    }`}
+                    style={{ left: b.left, top: b.top }}
+                  />
+                ))}
             </div>
 
             {/* Active Ingredient Drop-In Splash Animation */}
@@ -1303,7 +1325,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   onGardenPlotAction,
   onAcquireIngredient,
   onDiscardIngredient,
-  onReturnToPlaza,
+  onReturnToPlaza: _onReturnToPlaza,
   onWalkTo,
   getLivePlayerPos,
   walkCancelTick = 0,
@@ -1822,9 +1844,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   };
 
   const activeBuff = nyBuff && nyBuff.until > nowMs ? nyBuff : null;
-  const buffRemainSec = activeBuff
-    ? Math.max(1, Math.ceil((activeBuff.until - nowMs) / 1000))
-    : 0;
+  void activeBuff;
 
   return (
     <div
@@ -1988,50 +2008,6 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         {carriedIngredient ? '🗑️ 丟棄' : '🗑️ 垃圾桶'}
       </span>
 
-      {/* Compact Floating Bottom Bar */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-2.5 flex flex-wrap items-center justify-center gap-2 px-3">
-        <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-emerald-200/40 bg-stone-950/75 px-3 py-1 text-[11px] font-black text-emerald-100 shadow-lg backdrop-blur-xs">
-          <span>🌿 後院 {playersInGarden.length} 人</span>
-          <span className="h-3 w-px bg-white/20" />
-          {carriedIngredient ? (
-            <span className="inline-flex items-center gap-1 text-amber-200">
-              <span>拿著</span>
-              <IngredientIcon id={carriedIngredient.id} emoji={carriedIngredient.emoji} />
-              <span>{carriedIngredient.name}</span>
-              <Check className="h-3.5 w-3.5 text-emerald-400" />
-            </span>
-          ) : (
-            <span className="text-white/80">空手（可拿 1 樣）</span>
-          )}
-        </div>
-
-        {activeBuff && (
-          <div
-            className={`pointer-events-auto inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black shadow-lg backdrop-blur-xs ${
-              activeBuff.kind === 'bad'
-                ? 'border-rose-300/70 bg-rose-950/85 text-rose-200'
-                : 'border-amber-300/70 bg-amber-950/85 text-amber-200'
-            }`}
-          >
-            <span>{activeBuff.kind === 'bad' ? '💀' : '✨'}</span>
-            <span>{activeBuff.label}</span>
-            <span className="font-mono tabular-nums opacity-90">{buffRemainSec}s</span>
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            sfx.click();
-            onReturnToPlaza();
-          }}
-          className="pointer-events-auto inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-300/80 bg-amber-500/95 px-3 py-1 text-[11px] font-black text-stone-950 shadow-lg transition hover:bg-amber-400 active:scale-95"
-        >
-          <ArrowLeft className="h-3.5 w-3.5 stroke-[2.5]" />
-          <span>{carriedIngredient ? '帶回廣場下鍋' : '回廣場'}</span>
-        </button>
-      </div>
     </div>
   );
 };

@@ -695,6 +695,28 @@ export class RoomStageEngine {
     }
   }
 
+  public triggerCatScratch(): void {
+    if (!this.ready || this.destroyed || this.petsFighting) return;
+    const res = this.cat.interactScratch();
+    sfx.click();
+    const cx = (res.xPct / 100) * this.width;
+    const cy = (res.yPct / 100) * this.height - 14;
+    for (let i = 0; i < 6; i++) {
+      this.particles.emit({
+        kind: i % 2 === 0 ? 'dust' : 'sparkle',
+        x: cx + (Math.random() - 0.5) * 26,
+        y: cy + (Math.random() - 0.5) * 10,
+        vx: (Math.random() - 0.5) * 40,
+        vy: -20 - Math.random() * 22,
+        size: 3 + Math.random() * 1.4,
+        endSize: 0.4,
+        maxLife: 0.55 + Math.random() * 0.2,
+        color: i % 2 === 0 ? 0xd9b382 : 0xfef08a,
+        alpha: 0.9,
+      });
+    }
+  }
+
   public triggerDogInteract(reaction?: string): void {
     if (!this.ready || this.destroyed || this.petsFighting) return;
     const res = this.dog.interact(reaction);
@@ -1237,12 +1259,14 @@ export class RoomStageEngine {
             }
           : null;
 
-      // Follow nearest online non-dead player carrying cat_food / dog_food (when not fighting)
+      // Follow nearest online non-dead player carrying cat_food / dog_food, or chase active bubble_machine!
       let catFollowTarget: { xPct: number; yPct: number } | null = null;
       let dogFollowTarget: { xPct: number; yPct: number } | null = null;
+      let bubbleSource: { xPct: number; yPct: number } | null = null;
       if (!meetup.isFighting) {
         let bestCatDist = Infinity;
         let bestDogDist = Infinity;
+        let bestBubbleDist = Infinity;
         for (const p of snap.players) {
           if (p.isOffline || p.isDead) continue;
           const live = this.playerStates.get(p.id);
@@ -1259,6 +1283,18 @@ export class RoomStageEngine {
             if (d < bestDogDist) {
               bestDogDist = d;
               dogFollowTarget = { xPct: px, yPct: py };
+            }
+          }
+          if (
+            p.heldToy === 'bubble_machine' &&
+            typeof p.heldToyAt === 'number' &&
+            nowMs >= p.heldToyAt &&
+            nowMs - p.heldToyAt < 10_000
+          ) {
+            const d = Math.hypot(px - this.dog.xPct, py - this.dog.yPct);
+            if (d < bestBubbleDist) {
+              bestBubbleDist = d;
+              bubbleSource = { xPct: px, yPct: py };
             }
           }
         }
@@ -1286,7 +1322,8 @@ export class RoomStageEngine {
         nowMs,
         seed,
         dogOverride,
-        dogFollowTarget
+        dogFollowTarget,
+        bubbleSource
       );
       this.dog.container.zIndex = Math.round(this.dog.yPct * 10);
 
@@ -1927,7 +1964,57 @@ export class RoomStageEngine {
           nowMs < p.cheersUntil
             ? Math.max(0, Math.min(1, (nowMs - p.cheersStartAt) / Math.max(1, p.cheersUntil - p.cheersStartAt)))
             : -1,
+        isMe: p.isMe,
+        heldToy: p.heldToy ?? null,
+        heldToyProgress:
+          p.heldToy && typeof p.heldToyAt === 'number' && nowMs >= p.heldToyAt && nowMs - p.heldToyAt < 10_000
+            ? (nowMs - p.heldToyAt) / 10_000
+            : -1,
+        heldToyFloatOff:
+          p.heldToy === 'balloon' &&
+          typeof p.heldToyAt === 'number' &&
+          nowMs - p.heldToyAt >= 10_000 &&
+          nowMs - p.heldToyAt < 12_400
+            ? (nowMs - p.heldToyAt - 10_000) / 2_400
+            : -1,
       });
+
+      // Emit active 10-second handheld toy particles (bubbles & golden sparkler sparks)
+      if (
+        !p.isDead &&
+        !p.isOffline &&
+        p.heldToy &&
+        typeof p.heldToyAt === 'number' &&
+        nowMs >= p.heldToyAt &&
+        nowMs - p.heldToyAt < 10_000
+      ) {
+        const toyFaceSign = st.walkAnim.facing === 'right' ? 1 : -1;
+        if (p.heldToy === 'bubble_machine' && Math.random() < dtSec * 8.5) {
+          this.particles.emitBubble(
+            px + toyFaceSign * 22 * charScaleBase,
+            py - 16 * charScaleBase,
+            toyFaceSign
+          );
+        } else if (p.heldToy === 'sparkler' && Math.random() < dtSec * 16) {
+          const sx = px + toyFaceSign * 22 * charScaleBase;
+          const sy = py - 30 * charScaleBase;
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 22 + Math.random() * 44;
+          this.particles.emit({
+            kind: 'sparkle',
+            x: sx,
+            y: sy,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd + 8,
+            gravity: 65,
+            size: 1.8 + Math.random() * 1.4,
+            endSize: 0.2,
+            maxLife: 0.32 + Math.random() * 0.22,
+            color: Math.random() > 0.35 ? 0xfef08a : 0xfb923c,
+            alpha: 0.98,
+          });
+        }
+      }
 
       st.pet.update(
         dtSec,

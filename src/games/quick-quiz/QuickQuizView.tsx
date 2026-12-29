@@ -990,6 +990,16 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
             <Users className="h-3 w-3" />
             {answeredCount}/{players.length} 已答
           </span>
+          {(room.players?.[currentUserId]?.streak ?? 0) >= 3 && (
+            <motion.span
+              initial={{ scale: 0.75, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="inline-flex animate-pulse items-center gap-0.5 rounded-lg bg-gradient-to-r from-orange-500 to-rose-500 px-2 py-0.5 text-[10px] font-black text-white shadow-sm sm:text-[11px]"
+            >
+              <Flame className="h-3 w-3 fill-amber-200 text-amber-100" />
+              {room.players?.[currentUserId]?.streak} 連勝！
+            </motion.span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">

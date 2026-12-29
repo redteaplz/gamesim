@@ -6,6 +6,8 @@ import {
   Check,
   Copy,
   Crown,
+  Eye,
+  EyeOff,
   Link2,
   Loader2,
   Lock,
@@ -312,6 +314,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
   // New Year shared hotpot & backyard garden state
   const [localRoom, setLocalRoom] = useState<'plaza' | 'garden'>('plaza');
+  const [hideOtherNames, setHideOtherNames] = useState(false);
   const localRoomRef = useRef<'plaza' | 'garden'>('plaza');
   useEffect(() => {
     localRoomRef.current = localRoom;
@@ -717,24 +720,72 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       return;
     }
 
+    const newDreamEntries = newEntries.filter(
+      (entry) => entry.ingredient.tier === 'dream'
+    );
+    if (newDreamEntries.length > 0) {
+      let bonusCount = 0;
+      const storageKey = `gamesim_dream_bonus_${roomCode}`;
+      let savedIds: string[] = [];
+      try {
+        const raw = window.localStorage.getItem(storageKey);
+        if (raw) savedIds = JSON.parse(raw) as string[];
+      } catch {
+        savedIds = [];
+      }
+      const seenSet = new Set(savedIds);
+      for (const entry of newDreamEntries) {
+        if (!seenSet.has(entry.id)) {
+          seenSet.add(entry.id);
+          bonusCount += 1;
+        }
+      }
+      if (bonusCount > 0) {
+        try {
+          const trimmed = Array.from(seenSet).slice(-120);
+          window.localStorage.setItem(storageKey, JSON.stringify(trimmed));
+        } catch {
+          // ignore storage quota
+        }
+        onUpdatePlazaPlayer?.({}, { plazaPtsDelta: bonusCount * 20 });
+      }
+    }
+
     const hasNewUniqueDream = newEntries.some(
       (entry) =>
         entry.ingredient.tier === 'dream' &&
         specialLogs.some((logged) => logged.id === entry.id)
     );
     if (hasNewUniqueDream) {
+      const sample = newDreamEntries[0];
       if (collectedDreamIds.length >= DREAM_INGREDIENT_COUNT) {
         sfx.newyearFanfare();
-        engineRef.current?.emitFireworkShow();
-        showPlazaNotice('✨ 集齊全部 8 種夢幻食材！火鍋變身金色夢幻鍋！');
+        if (localRoomRef.current === 'plaza') {
+          engineRef.current?.emitFireworkShow();
+        }
+        showPlazaNotice('✨ 集齊全部 8 種夢幻食材！火鍋變身金色夢幻鍋！全員 +20 積分！');
       } else {
-        sfx.firework();
-        engineRef.current?.emitFireworkAt(50, 34);
+        if (localRoomRef.current === 'plaza') {
+          sfx.firework();
+          engineRef.current?.emitFireworkAt(50, 34);
+        } else {
+          sfx.powerup();
+        }
+        if (sample) {
+          showPlazaNotice(
+            `✨ ${sample.playerName} 投入夢幻食材「${sample.ingredient.name}」，全員獲得 +20 積分！`
+          );
+        }
       }
+    } else if (newDreamEntries.length > 0 && newDreamEntries[0]) {
+      sfx.powerup();
+      showPlazaNotice(
+        `✨ ${newDreamEntries[0].playerName} 投入夢幻食材「${newDreamEntries[0].ingredient.name}」，全員獲得 +20 積分！`
+      );
     } else {
       sfx.hotpot();
     }
-  }, [openPlaza, hotpotAllDrops, collectedDreamIds.length, specialLogs]);
+  }, [openPlaza, hotpotAllDrops, collectedDreamIds.length, specialLogs, roomCode, onUpdatePlazaPlayer]);
 
   const playersInGarden = useMemo(
     () =>
@@ -874,25 +925,35 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           }
         };
 
+        const senderRoom: 'plaza' | 'garden' =
+          openPlaza && p.pos?.r === 'garden' ? 'garden' : 'plaza';
+        const isSameMap = !openPlaza || senderRoom === localRoomRef.current;
+
         if (hasNewChat && chatMsg?.t && seenChatBurstRef.current.get(p.id) !== chatMsg.t) {
           const text = chatMsg.text;
           const burstX = existing.x;
           const burstY = existing.y;
-          if (text.startsWith('🎆')) {
+          if (
+            text.startsWith('🎆') ||
+            text.startsWith('🥂') ||
+            text.startsWith('🏮') ||
+            text.startsWith('🌸')
+          ) {
             seenChatBurstRef.current.set(p.id, chatMsg.t);
-            engineRef.current?.emitFireworkAt(burstX, Math.max(10, burstY - 28));
-            sfx.firework();
-          } else if (text.startsWith('🥂')) {
-            seenChatBurstRef.current.set(p.id, chatMsg.t);
-            recordCheersFever(p.id, burstX, burstY);
-          } else if (text.startsWith('🏮')) {
-            seenChatBurstRef.current.set(p.id, chatMsg.t);
-            engineRef.current?.emitSkyLanternAt(burstX, burstY);
-            sfx.powerup();
-          } else if (text.startsWith('🌸')) {
-            seenChatBurstRef.current.set(p.id, chatMsg.t);
-            engineRef.current?.emitFlowerShowerAt(burstX, burstY);
-            sfx.ready();
+            if (isSameMap) {
+              if (text.startsWith('🎆')) {
+                engineRef.current?.emitFireworkAt(burstX, Math.max(10, burstY - 28));
+                sfx.firework();
+              } else if (text.startsWith('🥂')) {
+                recordCheersFever(p.id, burstX, burstY);
+              } else if (text.startsWith('🏮')) {
+                engineRef.current?.emitSkyLanternAt(burstX, burstY);
+                sfx.powerup();
+              } else if (text.startsWith('🌸')) {
+                engineRef.current?.emitFlowerShowerAt(burstX, burstY);
+                sfx.ready();
+              }
+            }
           }
         }
 
@@ -940,37 +1001,49 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             const em = p.pos?.em ?? '';
             if (em.startsWith('🎆')) {
               seenFireworkPoseRef.current.set(p.id, poseTs);
-              engineRef.current?.emitFireworkAt(targetX, Math.max(10, targetY - 28));
-              sfx.firework();
+              if (isSameMap) {
+                engineRef.current?.emitFireworkAt(targetX, Math.max(10, targetY - 26));
+                sfx.firework();
+              }
             } else if (em.startsWith('🥂')) {
               seenFireworkPoseRef.current.set(p.id, poseTs);
-              recordCheersFever(p.id, targetX, targetY);
+              if (isSameMap) {
+                recordCheersFever(p.id, targetX, targetY);
+              }
             } else if (em.startsWith('🍲')) {
               seenFireworkPoseRef.current.set(p.id, poseTs);
-              sfx.hotpot();
+              if (isSameMap) {
+                sfx.hotpot();
+              }
             } else if (em.startsWith('🐱') && p.id !== currentUserId && seenCatPoseRef.current.get(p.id) !== poseTs) {
               seenCatPoseRef.current.set(p.id, poseTs);
-              if (em.includes('逗貓棒')) {
-                engineRef.current?.triggerCatWand();
-              } else if (em.includes('鯛魚') || em.includes('送了你')) {
-                engineRef.current?.triggerCatFeed('sea_bream');
-              } else if (em.includes('罐頭') || em.includes('飼料')) {
-                engineRef.current?.triggerCatFeed('cat_food');
-              } else {
-                engineRef.current?.triggerCatInteract();
+              if (isSameMap) {
+                if (em.includes('逗貓棒')) {
+                  engineRef.current?.triggerCatWand();
+                } else if (em.includes('貓抓板')) {
+                  engineRef.current?.triggerCatScratch();
+                } else if (em.includes('鯛魚') || em.includes('送了你')) {
+                  engineRef.current?.triggerCatFeed('sea_bream');
+                } else if (em.includes('罐頭') || em.includes('飼料')) {
+                  engineRef.current?.triggerCatFeed('cat_food');
+                } else {
+                  engineRef.current?.triggerCatInteract();
+                }
               }
             } else if (em.startsWith('🐶') && p.id !== currentUserId && seenDogPoseRef.current.get(p.id) !== poseTs) {
               seenDogPoseRef.current.set(p.id, poseTs);
-              if (em.includes('飛盤')) {
-                engineRef.current?.triggerDogPlay('frisbee');
-              } else if (em.includes('球')) {
-                engineRef.current?.triggerDogPlay('ball');
-              } else if (em.includes('溫體牛肉') || em.includes('送了你')) {
-                engineRef.current?.triggerDogFeed('fresh_beef');
-              } else if (em.includes('狗骨頭') || em.includes('狗飼料')) {
-                engineRef.current?.triggerDogFeed('dog_food');
-              } else {
-                engineRef.current?.triggerDogInteract();
+              if (isSameMap) {
+                if (em.includes('飛盤')) {
+                  engineRef.current?.triggerDogPlay('frisbee');
+                } else if (em.includes('球')) {
+                  engineRef.current?.triggerDogPlay('ball');
+                } else if (em.includes('溫體牛肉') || em.includes('送了你')) {
+                  engineRef.current?.triggerDogFeed('fresh_beef');
+                } else if (em.includes('狗骨頭') || em.includes('狗飼料')) {
+                  engineRef.current?.triggerDogFeed('dog_food');
+                } else {
+                  engineRef.current?.triggerDogInteract();
+                }
               }
             }
           }
@@ -2482,13 +2555,39 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     }, waitMs);
   };
 
-  const handleCatMenuAction = (action: 'pet' | 'wand') => {
+  const handleCatMenuAction = (action: 'pet' | 'wand' | 'scratch') => {
     walkToPetAndAct(
       'cat',
-      action === 'wand' ? '🚶 拿著逗貓棒去找貓咪...' : '🚶 走去找貓咪...',
+      action === 'wand'
+        ? '🚶 拿著逗貓棒去找貓咪...'
+        : action === 'scratch'
+          ? '🚶 帶貓抓板去找貓咪...'
+          : '🚶 走去找貓咪...',
       (spotX, spotY) => {
         const now = getNowRef.current();
         const liveMe = latestMeRef.current;
+        if (action === 'scratch') {
+          engineRef.current?.triggerCatScratch();
+          lastMoveSentAtRef.current = Date.now();
+          onMovePose?.({
+            x: spotX,
+            y: spotY,
+            c: null,
+            pr: null,
+            em: '🐱 玩貓抓板～',
+            ef: null,
+            ...(openPlaza
+              ? {
+                  r: 'plaza' as const,
+                  carry: liveMe?.pos?.carry ?? null,
+                  hp: liveMe?.pos?.hp ?? null,
+                }
+              : {}),
+            t: now,
+          });
+          showPlazaNotice('🪵 貓咪開心地磨起爪子，抓得超起勁喵～');
+          return;
+        }
         if (action === 'wand') {
           engineRef.current?.triggerCatWand();
           sfx.click();
@@ -3019,6 +3118,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         hasAnswered,
         outfitId: player.nyOutfit ?? null,
         carryItemId: player.pos?.carry ?? null,
+        heldToy: player.toy ?? null,
+        heldToyAt: player.toyAt ?? null,
         soupEffects: activeSoupEffects,
         isCatForm: activeSoupEffects.includes('cat_form'),
         isAcHappy: activeSoupEffects.includes('ac_happy'),
@@ -3168,9 +3269,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         : '點擊桌子旁的椅子坐下即準備完成！點「衣櫥」換裝、「遊戲機」看設定';
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5 sm:space-y-2">
       <AnimatePresence initial={false}>
-        {isWaiting && (
+        {isWaiting && (!isNewYear || (canAddBot && onAddBot && players.length < maxPlayers)) && (
           <motion.div
             key="waiting-stage-header"
             initial={{ opacity: 0, height: 0 }}
@@ -3180,33 +3281,31 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             className="overflow-hidden"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-0.5">
-              <div className="flex items-center gap-2 text-xs font-extrabold text-stone-700">
-                <span>
-                  {isNewYear
-                    ? localRoom === 'garden'
-                      ? '🌿 跨年後院菜園・魚池'
-                      : '🎆 跨年圍爐廣場'
-                    : isXmas
-                      ? '🎄 聖誕休息室大廳'
-                      : '🛋️ 休息室大廳'}
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-black tabular-nums ${
-                    isNewYear
-                      ? 'bg-amber-100 text-amber-900 ring-1 ring-amber-300/60'
-                      : isXmas
+              {!isNewYear ? (
+                <div className="flex items-center gap-2 text-xs font-extrabold text-stone-700">
+                  <span>
+                    {isXmas ? '🎄 聖誕休息室大廳' : '🛋️ 休息室大廳'}
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-black tabular-nums ${
+                      isXmas
                         ? 'bg-emerald-100 text-emerald-800'
                         : 'bg-rose-100 text-rose-700'
-                  }`}
-                >
-                  {players.length} / {maxPlayers} 人
-                </span>
-              </div>
+                    }`}
+                  >
+                    {players.length} / {maxPlayers} 人
+                  </span>
+                </div>
+              ) : (
+                <div />
+              )}
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500">
-                  <MousePointerClick className="h-3 w-3 shrink-0 text-stone-400" />
-                  {waitingHintText}
-                </span>
+                {!isNewYear && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500">
+                    <MousePointerClick className="h-3 w-3 shrink-0 text-stone-400" />
+                    {waitingHintText}
+                  </span>
+                )}
                 {canAddBot && onAddBot && players.length < maxPlayers && (
                   <button
                     type="button"
@@ -4117,6 +4216,35 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         </div>
         )}
 
+        {/* Compact toggle button to hide/show other players' nameplates in crowded rooms */}
+        {isWaiting && players.length > 1 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              sfx.click();
+              setHideOtherNames((prev) => !prev);
+            }}
+            title={hideOtherNames ? '顯示其他玩家名牌' : '隱藏其他玩家名牌'}
+            aria-label={hideOtherNames ? '顯示其他玩家名牌' : '隱藏其他玩家名牌'}
+            className={`absolute bottom-2.5 left-2.5 inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-black shadow-sm backdrop-blur-xs transition active:scale-95 ${
+              hideOtherNames
+                ? 'border-amber-300/80 bg-amber-500/90 text-stone-950'
+                : 'border-white/30 bg-stone-950/60 text-white/90 hover:bg-stone-950/80'
+            }`}
+            style={{ zIndex: 42 }}
+          >
+            {hideOtherNames ? (
+              <EyeOff className="h-3 w-3 shrink-0" />
+            ) : (
+              <Eye className="h-3 w-3 shrink-0" />
+            )}
+            <span className="hidden sm:inline">
+              {hideOtherNames ? '只看自己' : '隱藏名牌'}
+            </span>
+          </button>
+        )}
+
         {/* Crisp HTML Nameplates & Speech/Status Bubbles — locked to PixiJS at 60fps via direct DOM transform */}
         {playerRenderList.map(({ player, isHost, isMe, isOffline, compactBody, statusChip }) => (
           <React.Fragment key={`ov-${player.id}`}>
@@ -4125,11 +4253,24 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 if (el) nameplateRefs.current.set(player.id, el);
                 else nameplateRefs.current.delete(player.id);
               }}
-              className="pointer-events-none absolute left-0 top-0 will-change-transform"
+              className={`pointer-events-none absolute left-0 top-0 will-change-transform transition-opacity duration-150 ${
+                !isMe && hideOtherNames
+                  ? 'opacity-0'
+                  : !isMe && isLargeRoom
+                    ? 'opacity-80'
+                    : 'opacity-100'
+              }`}
               style={{
                 transform: 'translate3d(-999px, -999px, 0)',
               }}
             >
+              {isMe && isWaiting && (
+                <div className="mb-0.5 flex justify-center">
+                  <span className="inline-block animate-bounce text-[9px] leading-none text-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                    ▼
+                  </span>
+                </div>
+              )}
               <div
                 className={`flex items-center gap-0.5 whitespace-nowrap rounded-full font-black shadow-sm ${
                   isLargeRoom
@@ -4139,7 +4280,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       : 'px-1 py-0 text-[9px] leading-tight sm:px-1.5 sm:py-0.5 sm:text-[10px]'
                 } ${
                   isMe
-                    ? 'bg-stone-900 text-white ring-1 ring-rose-400/80 sm:ring-2'
+                    ? 'bg-stone-900 text-white ring-1 ring-amber-300 sm:ring-2'
                     : 'bg-white/95 text-stone-800 ring-1 ring-stone-300/80'
                 }`}
               >
@@ -4315,6 +4456,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         className="cursor-pointer whitespace-nowrap rounded-xl bg-gradient-to-r from-amber-400 to-rose-400 px-2 py-1 text-[10px] font-black text-stone-950 shadow-sm transition hover:brightness-110 active:scale-95 sm:px-2.5 sm:text-[11px]"
                       >
                         🪶 玩逗貓棒
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCatMenuAction('scratch')}
+                        className="cursor-pointer whitespace-nowrap rounded-xl bg-gradient-to-r from-orange-300 to-amber-300 px-2 py-1 text-[10px] font-black text-stone-950 shadow-sm transition hover:brightness-110 active:scale-95 sm:px-2.5 sm:text-[11px]"
+                      >
+                        🪵 貓抓板
                       </button>
                     </>
                   ) : (
@@ -4538,6 +4686,21 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               foodId === 'cat_food' ? '快去餵橘貓吧～' : '快去餵邊牧吧～'
             }`
           );
+        }}
+        onBuyToy={(toyId, costPts) => {
+          const now = getNowRef.current();
+          onUpdatePlazaPlayer?.(
+            { toy: toyId, toyAt: now },
+            { plazaPtsDelta: -costPts }
+          );
+          setGachaponOpen(false);
+          const meta =
+            toyId === 'bubble_machine'
+              ? '🫧 已啟動泡泡機！持續噴射泡泡 10 秒，快看狗狗會不會跳起來抓！'
+              : toyId === 'sparkler'
+                ? '🎇 已點燃仙女棒！金色火花將持續 10 秒～'
+                : '🎈 已拿到氣球！10 秒後氣球會飄向天空飛走喔～';
+          showPlazaNotice(meta);
         }}
         onEquipOutfit={(outfitId: string | null) => {
           onUpdatePlazaPlayer?.({ nyOutfit: outfitId });

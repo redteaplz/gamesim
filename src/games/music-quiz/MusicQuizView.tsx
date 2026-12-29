@@ -1996,6 +1996,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
               <Volume2 className="h-3.5 w-3.5 text-violet-600" />
             )}
           </button>
+          {(room.players?.[currentUserId]?.streak ?? 0) >= 3 && (
+            <span className="inline-flex animate-pulse items-center gap-0.5 rounded-lg bg-gradient-to-r from-orange-500 to-rose-500 px-2 py-0.5 text-[10px] font-black text-white shadow-sm sm:text-[11px]">
+              🔥 {room.players?.[currentUserId]?.streak} 連勝！
+            </span>
+          )}
           {!isReveal && (
             <div
               className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-black tabular-nums transition sm:px-2.5 sm:text-sm ${

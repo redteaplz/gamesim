@@ -17,6 +17,7 @@ import { buildReturnToWaitingPlayersPatch } from '../../platform/plazaRewards';
 import type { RoomAdapter, RoomData } from '../../platform/types';
 import { generateId, sfx } from '../../platform/utils';
 import { computeOpponentArcSeats } from '../card-core/tableLayout';
+import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
 import { RolePill, TimeBombCardSlot, WireCardFace } from './TimeBombCard';
 import {
   applyTimeBombAction,
@@ -68,6 +69,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
   const [privateState, setPrivateState] = useState<TimeBombPrivateState | null>(null);
   const [revealSecret, setRevealSecret] = useState(true);
   const [claimPanelOpen, setClaimPanelOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [nowTick, setNowTick] = useState(() => adapter.getServerNow());
 
   // Host-only refs
@@ -567,10 +569,42 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
           )}
         </div>
 
-        <div className="text-[11px] font-bold text-stone-500">
-          {gameState.rolePoolHint}
+        <div className="flex items-center gap-2 text-[11px] font-bold text-stone-500">
+          <span>{gameState.rolePoolHint}</span>
+          <RuleGuideButton onClick={() => setRulesOpen(true)} />
         </div>
       </div>
+
+      <RuleGuideModal
+        open={rulesOpen}
+        onClose={() => setRulesOpen(false)}
+        title="拆彈危機・規則速查卡"
+        accentClass="from-emerald-700 to-teal-700"
+      >
+        <div className="space-y-3">
+          <div>
+            <h4 className="mb-1 font-black text-stone-900">🎭 隱藏陣營</h4>
+            <p><strong>拆彈小組（好人）</strong>：想辦法找齊場上所有「解除線」。</p>
+            <p><strong>爆破客（壞人）</strong>：想辦法誤導好人剪中「炸彈線」，或拖完 4 輪不讓好人找齊解除線。</p>
+          </div>
+          <div>
+            <h4 className="mb-1 font-black text-stone-900">🔁 每一輪流程</h4>
+            <ul className="list-disc space-y-1 pl-4">
+              <li>每輪每人面朝下發放引線牌（第 1→4 輪依序為 <strong>5 → 4 → 3 → 2 張</strong>）。</li>
+              <li>大家先查看自己手牌（再蓋牌打亂），自由報牌喊出自己手上有幾條解除線與炸彈。</li>
+              <li>輪流選擇剪斷<strong>其他玩家</strong>面前的 1 張引線牌；每輪總共剪掉等於玩家人數的刀數。</li>
+              <li>被剪到的人成為下一位負責剪線的人！</li>
+            </ul>
+          </div>
+          <div>
+            <h4 className="mb-1 font-black text-stone-900">🏆 勝利條件</h4>
+            <ul className="list-disc space-y-1 pl-4">
+              <li>🛡️ <strong>拆彈小組勝</strong>：集齊全部 <strong>{gameState.defuseTotal} 條解除線</strong>。</li>
+              <li>💥 <strong>爆破客勝</strong>：任何時候剪中「炸彈線」，或 4 輪結束仍未集齊解除線。</li>
+            </ul>
+          </div>
+        </div>
+      </RuleGuideModal>
 
       {/* Main Circular Felt Card Table */}
       <div className="relative min-h-[380px] overflow-hidden rounded-[32px] border-4 border-amber-700/80 bg-radial from-[#1b4d46] via-[#123632] to-[#0a211f] px-3 py-4 shadow-xl sm:min-h-[410px] sm:px-6">

@@ -39,6 +39,10 @@ export interface CrewmateRigExtras {
   isCatForm?: boolean;
   isAcHappy?: boolean;
   cheersProgress?: number; // 0..1 while clinking glasses overhead
+  isMe?: boolean;
+  heldToy?: 'bubble_machine' | 'sparkler' | 'balloon' | null;
+  heldToyProgress?: number; // 0..1 active (10s duration)
+  heldToyFloatOff?: number; // 0..1 balloon drifting skyward after 10s
 }
 
 /**
@@ -49,6 +53,7 @@ export interface CrewmateRigExtras {
 export class CrewmateRig {
   public readonly root = new Container();
 
+  private readonly selfRingG = new Graphics();
   private readonly shadowG = new Graphics();
   private readonly auraG = new Graphics();
   private readonly bodyPivot = new Container();
@@ -72,6 +77,7 @@ export class CrewmateRig {
   private readonly chestLobsterG = new Graphics();
   private readonly acHappyFlowersG = new Graphics();
   private readonly cheersGlassesG = new Graphics();
+  private readonly heldToyG = new Graphics();
   private readonly catFormG = new Graphics();
   private readonly deadG = new Graphics();
   private readonly deadHatG = new Graphics();
@@ -87,6 +93,8 @@ export class CrewmateRig {
   private tentaclesHaveContent = false;
   private acFlowersHaveContent = false;
   private cheersHaveContent = false;
+  private selfRingHasContent = false;
+  private heldToyHasContent = false;
   private lobsterDrawn = false;
   private catFormDrawnForColor = '';
   private bodyColor = 0xf43f5e;
@@ -96,6 +104,7 @@ export class CrewmateRig {
   private glintProgress = -1;
 
   constructor() {
+    this.root.addChild(this.selfRingG);
     this.root.addChild(this.shadowG);
     this.root.addChild(this.auraG);
     this.root.addChild(this.bodyPivot);
@@ -124,6 +133,9 @@ export class CrewmateRig {
 
     this.cheersGlassesG.visible = false;
     this.bodyPivot.addChild(this.cheersGlassesG);
+
+    this.heldToyG.visible = false;
+    this.bodyPivot.addChild(this.heldToyG);
 
     this.catFormG.visible = false;
     this.bodyPivot.addChild(this.catFormG);
@@ -203,6 +215,30 @@ export class CrewmateRig {
       (extras.isOffline ? 0.45 : 1);
     this.shadowG.position.set(0, 3 * totalScale);
 
+    // 1b. Pulsing spotlight ring under local player's feet for instant self-locating in 30-player crowds
+    if (extras.isMe && !extras.isDead) {
+      this.selfRingHasContent = true;
+      this.selfRingG.visible = true;
+      this.selfRingG.position.set(0, 3.5 * totalScale);
+      const pulse = 1 + Math.sin(extras.timeSec * 4.2) * 0.1;
+      const rx = 20 * totalScale * extras.giantScale * pulse;
+      const ry = 7.8 * totalScale * extras.giantScale * pulse;
+      this.selfRingG.clear();
+      this.selfRingG
+        .ellipse(0, 0, rx + 3.5 * totalScale, ry + 1.5 * totalScale)
+        .fill({ color: 0xfde047, alpha: 0.2 + Math.sin(extras.timeSec * 4.2) * 0.08 });
+      this.selfRingG
+        .ellipse(0, 0, rx, ry)
+        .stroke({ color: 0xfef08a, width: 2.2 * totalScale, alpha: 0.92 });
+      this.selfRingG
+        .ellipse(0, 0, rx - 2.6 * totalScale, ry - 1.1 * totalScale)
+        .stroke({ color: 0xf43f5e, width: 1.1 * totalScale, alpha: 0.72 });
+    } else if (this.selfRingHasContent) {
+      this.selfRingG.clear();
+      this.selfRingG.visible = false;
+      this.selfRingHasContent = false;
+    }
+
     // 2. Aura layer (coffee glow / Christmas gift effects)
     this.drawAura(extras.timeSec, totalScale * extras.giantScale, extras.isGlowing, extras.activeGiftEffect);
 
@@ -254,6 +290,24 @@ export class CrewmateRig {
     } else if (this.cheersHaveContent) {
       this.cheersGlassesG.clear();
       this.cheersHaveContent = false;
+    }
+
+    const showHeldToy =
+      !extras.isDead &&
+      Boolean(extras.heldToy) &&
+      ((extras.heldToyProgress ?? -1) >= 0 || (extras.heldToyFloatOff ?? -1) >= 0);
+    this.heldToyG.visible = showHeldToy;
+    if (showHeldToy && extras.heldToy) {
+      this.drawHeldToy(
+        extras.heldToy,
+        extras.heldToyProgress ?? 1,
+        extras.heldToyFloatOff ?? -1,
+        extras.timeSec,
+        faceSign
+      );
+    } else if (this.heldToyHasContent) {
+      this.heldToyG.clear();
+      this.heldToyHasContent = false;
     }
 
     if (extras.isDead) {
@@ -957,6 +1011,108 @@ export class CrewmateRig {
       const br = 1.2 + (1 - bt) * 1.1;
       g.circle(bx, by, br).fill({ color: i % 2 === 0 ? 0xfef08a : 0xffffff, alpha: (1 - bt) * 0.9 });
     }
+  }
+
+  private drawHeldToy(
+    toy: 'bubble_machine' | 'sparkler' | 'balloon',
+    progress: number,
+    floatOff: number,
+    timeSec: number,
+    faceSign: number
+  ): void {
+    const g = this.heldToyG;
+    g.clear();
+    this.heldToyHasContent = true;
+
+    if (toy === 'bubble_machine') {
+      const gx = faceSign * 16;
+      const gy = -15 + Math.sin(timeSec * 8) * 1.2;
+      g.scale.set(faceSign, 1);
+      // Cute turquoise & yellow bubble gun
+      g.roundRect(10, gy - 5, 13, 8.5, 3)
+        .fill(0x38bdf8)
+        .stroke({ color: 0x0c4a6e, width: 1.4 });
+      g.roundRect(12, gy + 2, 5.5, 7, 2)
+        .fill(0xfbbf24)
+        .stroke({ color: 0x78350f, width: 1.2 });
+      // Bubble ring nozzle
+      g.ellipse(23.8, gy - 0.8, 2.2, 4.2)
+        .fill(0xfde047)
+        .stroke({ color: 0x0c4a6e, width: 1.2 });
+      g.ellipse(23.8, gy - 0.8, 1.0, 2.4).fill(0xe0f2fe);
+      // Soapy reservoir tank underneath
+      g.circle(19.5, gy + 5.8, 3.6)
+        .fill({ color: 0xf472b6, alpha: 0.9 })
+        .stroke({ color: 0x831843, width: 1.1 });
+      void gx;
+      return;
+    }
+
+    if (toy === 'sparkler') {
+      g.scale.set(1, 1);
+      const sx = faceSign * 15;
+      const sy = -14;
+      const tipX = faceSign * (22 + Math.sin(timeSec * 6) * 1.5);
+      const tipY = -30 + Math.cos(timeSec * 5) * 1.2;
+      // Slim wire handle
+      g.moveTo(sx, sy).lineTo(tipX, tipY).stroke({
+        color: 0x78716c,
+        width: 2.1,
+        cap: 'round',
+      });
+      // Active golden sizzling core & star sparks while < 10s
+      if (progress >= 0 && progress < 1) {
+        const fizz = 0.85 + Math.sin(timeSec * 36) * 0.2;
+        g.circle(tipX, tipY, 7.2 * fizz).fill({ color: 0xfef08a, alpha: 0.32 });
+        g.circle(tipX, tipY, 3.4 * fizz).fill(0xffffff);
+        g.circle(tipX, tipY, 4.8 * fizz).fill({ color: 0xfacc15, alpha: 0.72 });
+        for (let i = 0; i < 6; i++) {
+          const ang = (i * Math.PI) / 3 + timeSec * 14;
+          const len = (5.5 + ((i * 19 + Math.floor(timeSec * 24)) % 5)) * fizz;
+          g.moveTo(tipX + Math.cos(ang) * 2, tipY + Math.sin(ang) * 2)
+            .lineTo(tipX + Math.cos(ang) * len, tipY + Math.sin(ang) * len)
+            .stroke({ color: i % 2 === 0 ? 0xfef9c3 : 0xfb923c, width: 1.35, cap: 'round' });
+        }
+      }
+      return;
+    }
+
+    // toy === 'balloon': tethered bobbing balloon for 10s, then drifts off skyward!
+    g.scale.set(1, 1);
+    const handX = faceSign * 14;
+    const handY = -12;
+    const isFloatingAway = floatOff >= 0;
+    const lift = isFloatingAway ? floatOff * 165 : 0;
+    const driftX = isFloatingAway ? floatOff * faceSign * 28 + Math.sin(floatOff * 10) * 8 : 0;
+    const bx = faceSign * 19 + Math.sin(timeSec * 3.1) * 3.2 + driftX;
+    const by = -46 + Math.cos(timeSec * 2.7) * 2.8 - lift;
+    const alpha = isFloatingAway ? Math.max(0, 1 - Math.max(0, (floatOff - 0.55) / 0.45)) : 1;
+
+    // Curved balloon string
+    const strStartX = isFloatingAway ? bx - driftX * 0.15 : handX;
+    const strStartY = isFloatingAway ? by + 30 : handY;
+    g.moveTo(strStartX, strStartY)
+      .quadraticCurveTo(
+        (strStartX + bx) * 0.5 + Math.sin(timeSec * 4) * 3,
+        (strStartY + by + 11) * 0.5,
+        bx,
+        by + 11.5
+      )
+      .stroke({ color: 0xfef3c7, width: 1.25, alpha: alpha * 0.9 });
+    // Knot
+    g.poly([bx, by + 9.2, bx - 2.3, by + 12.2, bx + 2.3, by + 12.2]).fill({
+      color: 0xe11d48,
+      alpha,
+    });
+    // Glossy coral-rose balloon body
+    g.ellipse(bx, by, 9.5, 11)
+      .fill({ color: 0xf43f5e, alpha })
+      .stroke({ color: 0x881337, width: 1.4, alpha });
+    // Highlight crescent
+    g.ellipse(bx - 3.2, by - 4.2, 2.5, 4.2).fill({
+      color: 0xffe4e6,
+      alpha: alpha * 0.78,
+    });
   }
 
   private drawCatForm(): void {

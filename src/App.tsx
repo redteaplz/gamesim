@@ -500,11 +500,11 @@ export function App({ adminBypass = false }: { adminBypass?: boolean }) {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col px-3 py-2.5 sm:px-6 sm:py-5">
+    <div className="flex min-h-dvh flex-col px-2.5 py-1.5 sm:px-6 sm:py-5">
       {/* Top Bar: only show Leave Room when inside a room/game, and connection alert only when Firebase has issues */}
       {(inRoom || showConnectionIssue) && (
         <header
-          className={`mx-auto mb-2.5 flex w-full max-w-5xl items-center sm:mb-4 ${
+          className={`mx-auto mb-1.5 flex w-full max-w-5xl items-center sm:mb-3 ${
             inRoom ? 'justify-between' : 'justify-center'
           }`}
         >
@@ -512,9 +512,9 @@ export function App({ adminBypass = false }: { adminBypass?: boolean }) {
             <button
               type="button"
               onClick={() => setHeaderLeaveOpen(true)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/95 px-4 py-2 text-sm font-black text-stone-900 shadow-sm ring-1 ring-stone-200/80 backdrop-blur transition hover:bg-white active:scale-95"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-black text-stone-900 shadow-sm ring-1 ring-stone-200/80 backdrop-blur transition hover:bg-white active:scale-95 sm:gap-1.5 sm:px-4 sm:py-2 sm:text-sm"
             >
-              <ArrowLeft className="h-4 w-4 stroke-[2.5]" />
+              <ArrowLeft className="h-3.5 w-3.5 stroke-[2.5] sm:h-4 sm:w-4" />
               <span>離開房間</span>
             </button>
           )}

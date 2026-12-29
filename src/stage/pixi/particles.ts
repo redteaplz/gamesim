@@ -13,7 +13,8 @@ export type ParticleKind =
   | 'heart'
   | 'footprint'
   | 'pawPrint'
-  | 'petal';
+  | 'petal'
+  | 'bubble';
 
 interface Particle {
   active: boolean;
@@ -201,6 +202,13 @@ export class ParticleSystem {
           .bezierCurveTo(-1.0, 0.55, -0.95, -0.8, 0, -1.0)
           .closePath()
           .fill({ color: p.color, alpha: 0.95 });
+        break;
+      case 'bubble':
+        // Glossy iridescent soap bubble with soft highlight
+        g.circle(0, 0, 1)
+          .fill({ color: p.color, alpha: 0.22 })
+          .stroke({ color: p.color, width: 0.16, alpha: 0.9 });
+        g.circle(-0.34, -0.34, 0.24).fill({ color: 0xffffff, alpha: 0.88 });
         break;
     }
 
@@ -519,6 +527,25 @@ export class ParticleSystem {
       vRot: (Math.random() - 0.5) * 5,
       swayAmp: 8 + Math.random() * 6,
       swayFreq: 3.2,
+    });
+  }
+
+  public emitBubble(x: number, y: number, faceSign: number): void {
+    const colors = [0xbae6fd, 0xfbcfe8, 0xddd6fe, 0xfef08a, 0xa7f3d0];
+    this.emit({
+      kind: 'bubble',
+      x,
+      y,
+      vx: faceSign * (24 + Math.random() * 28) + (Math.random() - 0.5) * 14,
+      vy: -22 - Math.random() * 24,
+      gravity: -8,
+      size: 4 + Math.random() * 3.8,
+      endSize: 6.5 + Math.random() * 4.5,
+      maxLife: 1.8 + Math.random() * 0.9,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      alpha: 0.92,
+      swayAmp: 7 + Math.random() * 6,
+      swayFreq: 2.2 + Math.random() * 1.4,
     });
   }
 
