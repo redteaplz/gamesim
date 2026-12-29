@@ -411,12 +411,12 @@ export function applyTimeBombAction(
     }
     const targetPub = state.players[targetId];
     const cutterPub = state.players[action.uid];
-    const targetHidden = hostSecret.hiddenHands[targetId];
+    const targetHidden = (hostSecret.hiddenHands || {})[targetId];
     if (
       !targetPub ||
       !cutterPub ||
       !targetHidden ||
-      !targetPub.slots[slotIndex] ||
+      !targetPub.slots?.[slotIndex] ||
       targetPub.slots[slotIndex].revealed
     ) {
       return false;
@@ -446,7 +446,7 @@ export function applyTimeBombAction(
       at: now,
     };
     state.history = [
-      ...state.history,
+      ...(Array.isArray(state.history) ? state.history : []),
       {
         id: `cut_${now}_${Math.floor(Math.random() * 1000)}`,
         round: state.round,

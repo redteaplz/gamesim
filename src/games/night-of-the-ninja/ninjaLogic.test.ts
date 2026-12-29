@@ -92,4 +92,33 @@ describe('ninjaLogic', () => {
       applyNinjaAction(state, hostSecret, privateStates, { uid: p1.id, type: 'draft_pick', cardId: card1 }, 1600)
     ).toBe(false);
   });
+
+  it('handles Firebase RTDB stripped empty arrays/objects without crashing', () => {
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialNinjaGame(
+      players,
+      { targetScore: 10, actionTimeSec: 25, autoNextRound: true },
+      1000
+    );
+    // Simulate RTDB removing empty arrays/objects
+    state.playQueue = undefined as unknown as typeof state.playQueue;
+    state.winnerIds = undefined as unknown as typeof state.winnerIds;
+    state.logs = undefined as unknown as typeof state.logs;
+    for (const uid of state.playerOrder) {
+      state.players[uid].playedCards = undefined as unknown as typeof state.players[string]['playedCards'];
+    }
+    hostSecret.draftKept = undefined as unknown as typeof hostSecret.draftKept;
+    hostSecret.draftPicks = undefined as unknown as typeof hostSecret.draftPicks;
+    hostSecret.callChoices = undefined as unknown as typeof hostSecret.callChoices;
+    hostSecret.discards = undefined as unknown as typeof hostSecret.discards;
+
+    const p1 = players[0];
+    const card0 = privateStates[p1.id].draftPack[0].id;
+    expect(() =>
+      applyNinjaAction(state, hostSecret, privateStates, { uid: p1.id, type: 'draft_pick', cardId: card0 }, 1500)
+    ).not.toThrow();
+    expect(state.playQueue).toEqual([]);
+    expect(state.players[p1.id].playedCards).toEqual([]);
+    expect(hostSecret.discards).toEqual([]);
+  });
 });

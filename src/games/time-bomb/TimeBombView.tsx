@@ -680,7 +680,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
 
                 {/* Opponent Wire Cards */}
                 <div className="mt-1.5 flex items-center justify-center gap-1">
-                  {opp.slots.map((slot, sIdx) => (
+                  {(opp.slots || []).map((slot, sIdx) => (
                     <TimeBombCardSlot
                       key={`${opp.id}-${gameState.round}-${sIdx}`}
                       index={sIdx}
@@ -732,9 +732,9 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
           </div>
 
           {/* Mini cut log */}
-          {gameState.history.length > 0 && (
+          {(gameState.history || []).length > 0 && (
             <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
-              {gameState.history.slice(-3).map((item) => (
+              {(gameState.history || []).slice(-3).map((item) => (
                 <span
                   key={item.id}
                   className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -892,7 +892,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
             )}
           </div>
           <div className="flex items-center justify-center gap-1.5">
-            {me?.slots.map((slot, sIdx) => (
+            {(me?.slots || []).map((slot, sIdx) => (
               <TimeBombCardSlot
                 key={`me-${gameState.round}-${sIdx}`}
                 index={sIdx}
