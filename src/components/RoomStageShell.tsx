@@ -1,10 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Eye } from 'lucide-react';
+import { getGameModule } from '../platform/gameModules';
 import { getGameMeta } from '../platform/gameRegistry';
-import {
-  buildGameFeedClearPatch,
-  buildReturnToWaitingPlayersPatch,
-} from '../platform/plazaRewards';
 import type { ChairDef, RoomPropDef } from '../platform/roomGeometry';
 import type { AppThemeId } from '../platform/theme';
 import type {
@@ -15,13 +12,7 @@ import type {
   RoomData,
 } from '../platform/types';
 import type { MusicGameState, MusicTrack } from '../games/music-quiz/types';
-import { MusicQuizView } from '../games/music-quiz/MusicQuizView';
 import type { QuizGameState, QuizQuestion } from '../games/quick-quiz/types';
-import { QuickQuizView } from '../games/quick-quiz/QuickQuizView';
-import { TimeBombView } from '../games/time-bomb/TimeBombView';
-import { NightOfTheNinjaView } from '../games/night-of-the-ninja/NightOfTheNinjaView';
-import { DrawGuessView } from '../games/draw-and-guess/DrawGuessView';
-import { OneNightWerewolfView } from '../games/one-night-werewolf/OneNightWerewolfView';
 import { GameSpectatorModal } from './GameSpectatorModal';
 import { LobbyRoomStage } from './LobbyRoomStage';
 import { WaitingRoomView } from './WaitingRoomView';
@@ -118,12 +109,9 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   theme = 'default',
 }) => {
   const gameId = room.meta.gameId;
+  const gameModule = getGameModule(gameId);
   const isMusicQuiz = gameId === 'music-quiz';
-  const isTimeBomb = gameId === 'time-bomb';
-  const isNinja = gameId === 'night-of-the-ninja';
-  const isDrawGuess = gameId === 'draw-and-guess';
-  const isWerewolf = gameId === 'one-night-werewolf';
-  const isCardGame = isTimeBomb || isNinja || isDrawGuess || isWerewolf;
+  const isCardGame = !gameModule.usesStage;
   const [spectatorOpen, setSpectatorOpen] = useState(false);
   const status = room.meta.status;
   const isWaiting = status === 'waiting';
@@ -200,11 +188,17 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
     (!hostPlayer || hostPlayer.online === false);
   const nextHostCandidate = useMemo(() => {
     if (isStrictHost) return null;
+    if (playingIdSet !== null) {
+      const onlineInGame = gamePlayers.filter(
+        (p) => !p.isBot && p.online !== false && p.id !== room.meta.hostId
+      );
+      if (onlineInGame.length > 0) return onlineInGame[0];
+    }
     const onlineReal = players.filter(
       (p) => !p.isBot && p.online !== false && p.id !== room.meta.hostId
     );
     return onlineReal[0] || null;
-  }, [players, room.meta.hostId, isStrictHost]);
+  }, [players, gamePlayers, playingIdSet, room.meta.hostId, isStrictHost]);
 
   const nextHostCandidateId = nextHostCandidate?.id ?? null;
 
@@ -653,7 +647,11 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           nextWaitingText={playingStageProps?.nextWaitingText ?? null}
           onNextAction={stageCallbacks.onNextAction}
           theme={theme}
-          playingPlayerIds={isPlaying ? room.meta.playingPlayerIds ?? null : null}
+          playingPlayerIds={
+            isPlaying && isSpectatingInWaiting
+              ? room.meta.playingPlayerIds ?? null
+              : null
+          }
           isCurrentReady={waitingState?.isCurrentReady ?? false}
           onToggleReady={
             isSpectatingInWaiting ? undefined : stageCallbacks.onToggleReady
@@ -699,93 +697,32 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           onOpenSpectator={() => setSpectatorOpen(true)}
         />
       ) : (
-        (() => {
-          switch (gameId) {
-            case 'one-night-werewolf':
-              return (
-                <OneNightWerewolfView
-                  room={gameRoom}
-                  currentUserId={currentUserId}
-                  adapter={adapter}
-                  onBackToLobby={() => void onLeave()}
-                />
-              );
-            case 'time-bomb':
-              return (
-                <TimeBombView
-                  room={gameRoom}
-                  currentUserId={currentUserId}
-                  adapter={adapter}
-                  onBackToLobby={() => void onLeave()}
-                />
-              );
-            case 'night-of-the-ninja':
-              return (
-                <NightOfTheNinjaView
-                  room={gameRoom}
-                  currentUserId={currentUserId}
-                  adapter={adapter}
-                  onBackToLobby={() => void onLeave()}
-                />
-              );
-            case 'draw-and-guess':
-              return (
-                <DrawGuessView
-                  room={gameRoom}
-                  currentUserId={currentUserId}
-                  adapter={adapter}
-                  onBackToLobby={async () => {
-                    if (room.meta.hostId === currentUserId) {
-                      if (adapter.clearRoomPrivateData) {
-                        await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
-                      }
-                      await adapter.patchRoom(room.meta.code, {
-                        'meta/status': 'waiting',
-                        state: null,
-                        ...buildGameFeedClearPatch(room.feed),
-                        ...buildReturnToWaitingPlayersPatch(room, adapter.getServerNow()),
-                        actions: null,
-                      });
-                    }
-                  }}
-                  onLeave={onLeave}
-                />
-              );
-            case 'music-quiz':
-              return (
-                <MusicQuizView
-                  room={gameRoom}
-                  currentUserId={currentUserId}
-                  tracks={musicTracks}
-                  adapter={adapter}
-                  onBackToLobby={() => void onLeave()}
-                  hideStage
-                  topBarTarget={topBarEl}
-                  onTurntableSpinningChange={handleTurntableSpinningChange}
-                  onRemainingSecChange={handleRemainingSecChange}
-                  onRegisterNextAction={handleRegisterNextAction}
-                />
-              );
-            default:
-              return (
-                <QuickQuizView
-                  room={gameRoom}
-                  currentUserId={currentUserId}
-                  customQuestions={customQuestions}
-                  adapter={adapter}
-                  onBackToLobby={() => void onLeave()}
-                  hideStage
-                  topBarTarget={topBarEl}
-                  onRemainingSecChange={handleRemainingSecChange}
-                  onRegisterNextAction={handleRegisterNextAction}
-                  secretBankQuestions={secretBankQuestions}
-                  secretBankEnabled={secretBankEnabled}
-                  hostQuestionOrder={hostQuestionOrder}
-                  onHostQuestionOrderChange={setHostQuestionOrder}
-                />
-              );
-          }
-        })()
+        gameModule.renderGameView({
+          room: gameRoom,
+          currentUserId,
+          adapter,
+          onLeave,
+          onReturnToWaiting: async () => {
+            if (room.meta.hostId !== currentUserId) return;
+            if (gameModule.hasPrivateState && adapter.clearRoomPrivateData) {
+              await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
+            }
+            await adapter.patchRoom(
+              room.meta.code,
+              gameModule.buildReturnToWaitingPatch(gameRoom, adapter.getServerNow())
+            );
+          },
+          topBarEl,
+          customQuestions,
+          musicTracks,
+          onTurntableSpinningChange: handleTurntableSpinningChange,
+          onRemainingSecChange: handleRemainingSecChange,
+          onRegisterNextAction: handleRegisterNextAction,
+          secretBankQuestions,
+          secretBankEnabled,
+          hostQuestionOrder,
+          onHostQuestionOrderChange: setHostQuestionOrder,
+        })
       )}
 
       {/* Read-only Spectator Modal for New Year plaza players */}
@@ -795,6 +732,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         room={gameRoom}
         currentUserId={currentUserId}
         adapter={adapter}
+        customQuestions={customQuestions}
       />
     </div>
   );

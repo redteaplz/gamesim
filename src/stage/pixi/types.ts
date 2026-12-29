@@ -75,6 +75,8 @@ export interface PixiPlayerSnapshot {
   heldToyAt?: number | null;
   /** True while this player is actively inside a running game (renders VR headset for plaza spectators) */
   isInGame?: boolean;
+  /** Consecutive correct-answer streak during Quick Quiz / Music Quiz (renders burning flame aura at 3+) */
+  streak?: number;
 }
 
 export interface PixiKickSnapshot {

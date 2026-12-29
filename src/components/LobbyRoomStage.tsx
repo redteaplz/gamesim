@@ -3127,6 +3127,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         outfitId: player.nyOutfit ?? null,
         carryItemId: player.pos?.carry ?? null,
         isInGame: Boolean(playingIdSet?.has(player.id)),
+        streak: isPlayingStage ? (player.streak ?? 0) : 0,
         heldToy: player.toy ?? null,
         heldToyAt: player.toyAt ?? null,
         soupEffects: activeSoupEffects,
@@ -3590,7 +3591,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 {openPlaza && isWaiting ? (
                   <>
                     <span
-                      className={`mb-0.5 inline-flex items-center gap-0.5 whitespace-nowrap rounded-full border px-1.5 py-[1px] text-[7px] font-black leading-none tracking-wide shadow-sm transition-all duration-300 sm:px-2 sm:py-[2px] sm:text-[8px] ${
+                      className={`mb-[1px] inline-flex items-center gap-0.5 whitespace-nowrap rounded-full border px-1.5 py-[1px] text-[7px] font-black leading-none tracking-wide shadow-sm transition-all duration-300 sm:px-2 sm:py-[1.5px] sm:text-[8px] ${
                         localRoom === 'garden'
                           ? 'border-amber-200/90 bg-gradient-to-r from-amber-500 to-orange-500 text-stone-950 shadow-[0_0_10px_rgba(251,191,36,0.65)] group-hover:brightness-110'
                           : 'border-lime-200/90 bg-gradient-to-r from-emerald-600 to-lime-600 text-white shadow-[0_0_10px_rgba(132,204,22,0.65)] group-hover:brightness-110'
@@ -3601,7 +3602,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                     </span>
 
                     <div
-                      className={`relative h-12 w-11 overflow-hidden rounded-t-[20px] border-[3px] border-b-0 shadow-[0_-2px_10px_rgba(0,0,0,0.45)] transition-all duration-300 group-hover:scale-[1.04] sm:h-16 sm:w-14 sm:rounded-t-[24px] md:h-[72px] md:w-16 ${
+                      className={`relative h-9 w-10 overflow-hidden rounded-t-[18px] border-[2.5px] border-b-0 shadow-[0_-2px_10px_rgba(0,0,0,0.45)] transition-all duration-300 group-hover:scale-[1.04] sm:h-12 sm:w-12 sm:rounded-t-[20px] sm:border-[3px] md:h-[58px] md:w-14 ${
                         localRoom === 'garden'
                           ? 'border-[#b45309] bg-[#1e1033] shadow-[0_0_14px_rgba(251,191,36,0.35)] group-hover:border-amber-300 group-hover:shadow-[0_0_18px_rgba(251,191,36,0.6)]'
                           : 'border-[#7c4a21] bg-[#38bdf8] shadow-[0_0_14px_rgba(132,204,22,0.35)] group-hover:border-lime-200 group-hover:shadow-[0_0_18px_rgba(163,230,53,0.6)]'

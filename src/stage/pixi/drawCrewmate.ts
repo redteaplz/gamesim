@@ -45,6 +45,8 @@ export interface CrewmateRigExtras {
   heldToyFloatOff?: number; // 0..1 balloon drifting skyward after 10s
   /** True when the player is actively inside a game (renders sleek glowing VR headset) */
   isInGame?: boolean;
+  /** Consecutive correct-answer streak (renders animated burning flame aura at 3+) */
+  streak?: number;
 }
 
 /**
@@ -58,6 +60,8 @@ export class CrewmateRig {
   private readonly selfRingG = new Graphics();
   private readonly shadowG = new Graphics();
   private readonly auraG = new Graphics();
+  private readonly streakFireG = new Graphics();
+  private readonly streakSparkG = new Graphics();
   private readonly bodyPivot = new Container();
   private readonly sideBackpackG = new Graphics();
   private readonly legsContainer = new Container();
@@ -92,6 +96,7 @@ export class CrewmateRig {
   private hasSyncedAppearance = false;
   private lastLegGeoKey = '';
   private auraHasContent = false;
+  private streakFireHasContent = false;
   private glintHasContent = false;
   private tentaclesHaveContent = false;
   private acFlowersHaveContent = false;
@@ -110,7 +115,11 @@ export class CrewmateRig {
     this.root.addChild(this.selfRingG);
     this.root.addChild(this.shadowG);
     this.root.addChild(this.auraG);
+    this.streakFireG.visible = false;
+    this.root.addChild(this.streakFireG);
     this.root.addChild(this.bodyPivot);
+    this.streakSparkG.visible = false;
+    this.root.addChild(this.streakSparkG);
 
     this.bodyPivot.addChild(this.tentaclesG);
     this.bodyPivot.addChild(this.rareOutfitBackG);
@@ -246,6 +255,13 @@ export class CrewmateRig {
 
     // 2. Aura layer (coffee glow / Christmas gift effects)
     this.drawAura(extras.timeSec, totalScale * extras.giantScale, extras.isGlowing, extras.activeGiftEffect);
+
+    // 2b. Animated 3+ correct-answer streak burning flame aura
+    this.drawStreakFire(
+      extras.timeSec,
+      totalScale * extras.giantScale,
+      extras.isDead ? 0 : (extras.streak ?? 0)
+    );
 
     // 3. Dead half-body + bone + knocked-off hat / Cat transformation
     const hasHat = Boolean(this.lastHatKey && this.lastHatKey !== 'none');
@@ -674,6 +690,125 @@ export class CrewmateRig {
       .bezierCurveTo(10.5, -3.5, 10.5, 3.5, 6.5, 3.5)
       .stroke({ color: 0xfffbeb, width: 2.2 });
     this.mugG.visible = false;
+  }
+
+  private drawStreakFire(timeSec: number, s: number, streak: number): void {
+    if (streak < 3) {
+      if (this.streakFireHasContent) {
+        this.streakFireG.clear();
+        this.streakSparkG.clear();
+        this.streakFireG.visible = false;
+        this.streakSparkG.visible = false;
+        this.streakFireHasContent = false;
+      }
+      return;
+    }
+
+    this.streakFireHasContent = true;
+    this.streakFireG.visible = true;
+    this.streakSparkG.visible = true;
+
+    const fg = this.streakFireG;
+    const sg = this.streakSparkG;
+    fg.clear();
+    sg.clear();
+
+    const tier = streak >= 7 ? 3 : streak >= 5 ? 2 : 1;
+    const intensity = tier === 3 ? 1.38 : tier === 2 ? 1.18 : 1.0;
+    const speed = tier === 3 ? 11.5 : tier === 2 ? 9.5 : 8.0;
+    const outerColor = tier === 3 ? 0xe11d48 : tier === 2 ? 0xea580c : 0xdc2626;
+    const midColor = tier === 3 ? 0xf97316 : 0xfb923c;
+    const coreColor = tier === 3 ? 0xfef9c3 : 0xfde047;
+    const pulse = 1 + Math.sin(timeSec * speed) * 0.09;
+
+    // 1. Hot radial glow & fiery base ring around the feet
+    fg.ellipse(0, -17 * s, 26 * s * intensity * pulse, 29 * s * intensity * pulse).fill({
+      color: midColor,
+      alpha: 0.24 + Math.sin(timeSec * 6.5) * 0.07,
+    });
+    fg.ellipse(0, 1.5 * s, 22 * s * intensity * pulse, 8.5 * s * intensity * pulse).stroke({
+      color: coreColor,
+      width: (tier >= 2 ? 2.6 : 2.0) * s,
+      alpha: 0.72,
+    });
+
+    // 2. Layered undulating flame tongues rising behind shoulders & crown
+    const drawTongue = (
+      xBase: number,
+      wHalf: number,
+      h: number,
+      phase: number,
+      color: number,
+      alpha: number
+    ) => {
+      const sway = Math.sin(timeSec * speed + phase) * 4.5 * s * intensity;
+      const tipH = h * (0.88 + 0.2 * Math.sin(timeSec * (speed * 1.25) + phase * 1.7));
+      fg.moveTo(xBase - wHalf, 2 * s)
+        .bezierCurveTo(
+          xBase - wHalf * 1.25,
+          -tipH * 0.45,
+          xBase - wHalf * 0.4 + sway * 0.6,
+          -tipH * 0.82,
+          xBase + sway,
+          -tipH
+        )
+        .bezierCurveTo(
+          xBase + wHalf * 0.45 + sway * 0.5,
+          -tipH * 0.76,
+          xBase + wHalf * 1.2,
+          -tipH * 0.42,
+          xBase + wHalf,
+          2 * s
+        )
+        .closePath()
+        .fill({ color, alpha });
+    };
+
+    // Outer crimson-orange tongues
+    drawTongue(-14 * s, 10 * s * intensity, 42 * s * intensity, 0.2, outerColor, 0.82);
+    drawTongue(14 * s, 10 * s * intensity, 44 * s * intensity, 2.1, outerColor, 0.82);
+    drawTongue(0, 16 * s * intensity, 54 * s * intensity, 1.1, outerColor, 0.88);
+    if (tier >= 2) {
+      drawTongue(-20 * s, 7.5 * s * intensity, 34 * s * intensity, 3.4, outerColor, 0.7);
+      drawTongue(20 * s, 7.5 * s * intensity, 36 * s * intensity, 4.7, outerColor, 0.7);
+    }
+
+    // Mid bright orange-amber flames
+    drawTongue(-11 * s, 7.5 * s * intensity, 35 * s * intensity, 1.4, midColor, 0.9);
+    drawTongue(11 * s, 7.5 * s * intensity, 37 * s * intensity, 3.1, midColor, 0.9);
+    drawTongue(0, 11.5 * s * intensity, 46 * s * intensity, 2.4, midColor, 0.94);
+
+    // Hot golden-yellow inner tongues
+    drawTongue(-6 * s, 4.8 * s * intensity, 27 * s * intensity, 0.8, coreColor, 0.85);
+    drawTongue(6 * s, 4.8 * s * intensity, 28 * s * intensity, 2.7, coreColor, 0.85);
+    drawTongue(0, 7.5 * s * intensity, 36 * s * intensity, 1.9, coreColor, 0.9);
+
+    // 3. Foreground flickering side wisps + rising bright embers (so player truly looks engulfed!)
+    const sparkCount = tier === 3 ? 8 : tier === 2 ? 6 : 4;
+    for (let i = 0; i < sparkCount; i += 1) {
+      const cycle = ((timeSec * (1.25 + (i % 3) * 0.28) + i * 0.37) % 1);
+      const sx =
+        Math.sin(i * 2.4 + timeSec * 3.8) * (13 + (i % 3) * 5) * s * intensity;
+      const sy = (-4 - cycle * 56 * intensity) * s;
+      const alpha = Math.sin(cycle * Math.PI) * 0.95;
+      const r = (1.6 + (1 - cycle) * (tier === 3 ? 2.4 : 1.8)) * s;
+      sg.circle(sx, sy, r).fill({
+        color: i % 2 === 0 ? coreColor : midColor,
+        alpha,
+      });
+    }
+    // Small flickering front rim wisps around the boots
+    const wispLift = Math.sin(timeSec * (speed * 1.1)) * 3.5 * s;
+    sg.moveTo(-18 * s, 3 * s)
+      .quadraticCurveTo(-21 * s, -7 * s + wispLift, -13 * s, -12 * s + wispLift)
+      .quadraticCurveTo(-15 * s, -4 * s, -10 * s, 3 * s)
+      .closePath()
+      .fill({ color: coreColor, alpha: 0.55 });
+    sg.moveTo(18 * s, 3 * s)
+      .quadraticCurveTo(21 * s, -7 * s - wispLift, 13 * s, -12 * s - wispLift)
+      .quadraticCurveTo(15 * s, -4 * s, 10 * s, 3 * s)
+      .closePath()
+      .fill({ color: coreColor, alpha: 0.55 });
   }
 
   private drawAura(

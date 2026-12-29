@@ -1,14 +1,16 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Eye, Timer, Trophy, X } from 'lucide-react';
 import { getGameMeta } from '../platform/gameRegistry';
 import type { RoomAdapter, RoomData } from '../platform/types';
 import { CrewmateBody } from './CrewmateAvatar';
 import { OneNightWerewolfView } from '../games/one-night-werewolf/OneNightWerewolfView';
+import { DrawCanvas } from '../games/draw-and-guess/DrawCanvas';
 import type { TimeBombGameState } from '../games/time-bomb/types';
 import type { NinjaGameState } from '../games/night-of-the-ninja/types';
-import type { DrawGuessGameState } from '../games/draw-and-guess/types';
+import type { DrawGuessGameState, DrawStroke } from '../games/draw-and-guess/types';
 import type { MusicGameState } from '../games/music-quiz/types';
-import type { QuizGameState } from '../games/quick-quiz/types';
+import { resolveQuestionById } from '../games/quick-quiz/questionBanks';
+import type { QuizGameState, QuizQuestion } from '../games/quick-quiz/types';
 
 interface GameSpectatorModalProps {
   open: boolean;
@@ -17,6 +19,7 @@ interface GameSpectatorModalProps {
   room: RoomData;
   currentUserId: string;
   adapter: RoomAdapter;
+  customQuestions?: QuizQuestion[] | null;
 }
 
 /**
@@ -30,10 +33,30 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
   room,
   currentUserId,
   adapter,
+  customQuestions = null,
 }) => {
   const gameId = room.meta.gameId;
   const gameMeta = getGameMeta(gameId);
   const status = room.meta.status;
+  const [drawStrokes, setDrawStrokes] = useState<DrawStroke[]>([]);
+
+  useEffect(() => {
+    if (!open || gameId !== 'draw-and-guess' || !adapter.subscribeDrawStrokes) {
+      setDrawStrokes([]);
+      return;
+    }
+    return adapter.subscribeDrawStrokes(room.meta.code, (map) => {
+      if (!map) {
+        setDrawStrokes([]);
+        return;
+      }
+      const list = Object.values(map)
+        .filter((s) => Boolean(s && typeof s.id === 'string' && Array.isArray(s.points)))
+        .map((s) => s as unknown as DrawStroke)
+        .sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+      setDrawStrokes(list);
+    });
+  }, [open, gameId, adapter, room.meta.code]);
 
   const rankedPlayers = useMemo(() => {
     return Object.values(room.players || {})
@@ -219,6 +242,17 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
               提示：{dg.revealedHint}
             </div>
           )}
+          <div className="overflow-hidden rounded-2xl border border-sky-200 bg-white shadow-inner">
+            <DrawCanvas
+              canDraw={false}
+              strokes={drawStrokes}
+              drawVersion={dg.drawVersion ?? 0}
+              currentUserId={currentUserId}
+              onEmitStroke={() => {}}
+              onUndo={() => {}}
+              onClear={() => {}}
+            />
+          </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {rankedPlayers.map((p, idx) => (
               <div
@@ -280,6 +314,9 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
     const qz = room.state as unknown as QuizGameState;
     const roundActions = (room.actions?.[`r${qz.roundIndex}`] as Record<string, unknown> | undefined) ?? {};
     const answeredCount = Object.keys(roundActions).length;
+    const activeQuestion =
+      qz.currentQuestion ??
+      (qz.questionId ? resolveQuestionById(qz.questionId, customQuestions) : null);
     return (
       <div className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/60 p-4 text-stone-900">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -290,11 +327,11 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
             <Timer className="h-3 w-3" /> 已答 {answeredCount}/{rankedPlayers.length}
           </span>
         </div>
-        {qz.currentQuestion && (
+        {activeQuestion && (
           <div className="rounded-xl border border-rose-200 bg-white p-3">
-            <div className="text-sm font-black text-stone-900">{qz.currentQuestion.prompt}</div>
+            <div className="text-sm font-black text-stone-900">{activeQuestion.prompt}</div>
             <div className="mt-2 grid grid-cols-2 gap-1.5">
-              {qz.currentQuestion.options.map((opt, idx) => {
+              {activeQuestion.options.map((opt, idx) => {
                 const isCorrect = qz.phase === 'reveal' && qz.lastCorrectIndex === idx;
                 return (
                   <div

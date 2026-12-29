@@ -83,6 +83,7 @@ export const OneNightWerewolfView: React.FC<OneNightWerewolfViewProps> = ({
   const roomPlayersRef = useRef(room.players);
   const finishedHistoryRef = useRef(false);
   const botVotedRef = useRef(false);
+  const voteGraceArmedRef = useRef(false);
 
   useEffect(() => {
     roomPlayersRef.current = room.players;
@@ -115,6 +116,9 @@ export const OneNightWerewolfView: React.FC<OneNightWerewolfViewProps> = ({
       setSelectedCenters([]);
       finishedHistoryRef.current = false;
       botVotedRef.current = false;
+      voteGraceArmedRef.current = false;
+    } else if (phase === 'day') {
+      voteGraceArmedRef.current = false;
     }
   }, [phase]);
 
@@ -286,7 +290,12 @@ type WerewolfActionInput =
         stateChanged = true;
       } else if (nextState.phase === 'voting') {
         const allVoted = nextState.playerOrder.every((id) => nextState.players[id]?.voted);
-        if (allVoted || now >= nextState.phaseEndsAt) {
+        if (allVoted && !voteGraceArmedRef.current && nextState.phaseEndsAt - now > 3000) {
+          voteGraceArmedRef.current = true;
+          nextState.phaseEndsAt = now + 3000;
+          stateChanged = true;
+        }
+        if (now >= nextState.phaseEndsAt) {
           const outcome = resolveWerewolfVotes(nextState, nextSecret);
           nextState.phase = 'finished';
           nextState.centerCards = outcome.finalCenter;
@@ -757,6 +766,21 @@ type WerewolfActionInput =
             </div>
           )}
 
+          {!readOnly && !nightDone && !canDoNightAction && (
+            <div className="space-y-2 rounded-xl border border-white/15 bg-white/5 p-3 text-center">
+              <p className="text-xs font-bold text-indigo-100/90">
+                你的角色今晚沒有額外操作，確認完身分資訊後即可按下準備天亮。
+              </p>
+              <button
+                type="button"
+                onClick={() => handleConfirmNightAction(true)}
+                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-5 py-2 text-xs font-black text-stone-950 shadow-sm transition hover:bg-amber-300"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" /> 確認身分／準備天亮
+              </button>
+            </div>
+          )}
+
           {isHost && (
             <div className="pt-1 text-right">
               <button
@@ -802,15 +826,15 @@ type WerewolfActionInput =
                 <div className="max-w-full truncate text-xs font-black">
                   {pl.name} {isMe && <span className="text-amber-300">(你)</span>}
                 </div>
-                {phase === 'night' && (
+                {phase === 'night' && isMe && (
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      pl.nightReady
+                      nightDone
                         ? 'bg-emerald-500/25 text-emerald-200'
-                        : 'bg-white/10 text-white/60'
+                        : 'bg-amber-400/20 text-amber-200'
                     }`}
                   >
-                    {pl.nightReady ? '✓ 已完成' : '行動中...'}
+                    {nightDone ? '✓ 你已確認' : '請確認身分'}
                   </span>
                 )}
                 {phase === 'voting' && (
@@ -890,9 +914,13 @@ type WerewolfActionInput =
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-400/35 bg-rose-950/35 px-3.5 py-2.5 text-xs font-bold">
           <span className="text-rose-100">
             {readOnly
-              ? `投票進行中（${votedCount}/${totalPlayers} 已投票）`
+              ? votedCount >= totalPlayers
+                ? `全員已投票！倒數 ${remainingSec} 秒開票`
+                : `投票進行中（${votedCount}/${totalPlayers} 已投票）`
               : myLocalVote
-                ? `已投給「${gameState.players[myLocalVote]?.name ?? ''}」（可改票）— ${votedCount}/${totalPlayers}`
+                ? votedCount >= totalPlayers
+                  ? `已投票，點擊其他人可改票（倒數 ${remainingSec} 秒開票）`
+                  : `已投給「${gameState.players[myLocalVote]?.name ?? ''}」（可改票）— ${votedCount}/${totalPlayers}`
                 : `請點擊一位你懷疑的玩家進行投票！（${votedCount}/${totalPlayers} 已投票）`}
           </span>
           {isHost && (
