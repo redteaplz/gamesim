@@ -7,6 +7,8 @@ import {
   LazyNightOfTheNinjaView,
   LazyOneNightWerewolfView,
   LazyQuickQuizView,
+  LazyTakeFiveSettingsPanel,
+  LazyTakeFiveView,
   LazyTimeBombSettingsPanel,
   LazyTimeBombView,
   LazyWerewolfSettingsPanel,
@@ -333,6 +335,47 @@ export const GAME_MODULES: Record<string, GameModule> = {
     ),
     renderGameView: (ctx) => (
       <LazyOneNightWerewolfView
+        room={ctx.room}
+        currentUserId={ctx.currentUserId}
+        adapter={ctx.adapter}
+        onBackToLobby={() => void ctx.onLeave()}
+      />
+    ),
+  }),
+  'take-five': makeModule('take-five', {
+    usesStage: false,
+    tableTheme: 'default',
+    hasPrivateState: true,
+    prepareStartPatch: async ({ participants, settings, startedAt }) => {
+      const { createInitialTakeFiveGame, TAKE_FIVE_HOST_KEY } = await import(
+        '../games/take-five/takeFiveLogic'
+      );
+      const { state, hostSecret, privateStates } = createInitialTakeFiveGame(
+        participants,
+        settings as unknown as Parameters<typeof createInitialTakeFiveGame>[1],
+        startedAt
+      );
+      const privPatch: Record<string, Record<string, unknown>> = {
+        [TAKE_FIVE_HOST_KEY]: hostSecret as unknown as Record<string, unknown>,
+      };
+      for (const [uid, ps] of Object.entries(privateStates)) {
+        privPatch[uid] = ps as unknown as Record<string, unknown>;
+      }
+      return {
+        gameState: state as unknown as Record<string, unknown>,
+        privateStates: privPatch,
+      };
+    },
+    renderSettingsPanel: (ctx) => (
+      <LazyTakeFiveSettingsPanel
+        settings={ctx.settings as unknown as Parameters<typeof LazyTakeFiveSettingsPanel>[0]['settings']}
+        isHost={ctx.isHost}
+        playerCount={ctx.playerCount}
+        onChange={(patch) => ctx.onChange(patch as unknown as Record<string, unknown>)}
+      />
+    ),
+    renderGameView: (ctx) => (
+      <LazyTakeFiveView
         room={ctx.room}
         currentUserId={ctx.currentUserId}
         adapter={ctx.adapter}

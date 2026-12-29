@@ -66,9 +66,11 @@ import type { TimeBombSettings } from '../games/time-bomb/types';
 import type { NinjaSettings } from '../games/night-of-the-ninja/types';
 import type { DrawGuessSettings } from '../games/draw-and-guess/types';
 import type { WerewolfSettings } from '../games/one-night-werewolf/types';
+import type { TakeFiveSettings } from '../games/take-five/types';
 import {
   createDefaultDrawGuessSettings,
   createDefaultNinjaSettings,
+  createDefaultTakeFiveSettings,
   createDefaultTimeBombSettings,
   createDefaultWerewolfSettings,
   resolveDrawBankIds,
@@ -196,6 +198,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const isNinja = gameId === 'night-of-the-ninja';
   const isDrawGuess = gameId === 'draw-and-guess';
   const isWerewolf = gameId === 'one-night-werewolf';
+  const isTakeFive = gameId === 'take-five';
   const gameMeta = getGameMeta(gameId);
   const maxPlayers = room.meta.maxPlayers || 8;
   const players = Object.values(room.players || {})
@@ -226,6 +229,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const werewolfSettings: WerewolfSettings = {
     ...createDefaultWerewolfSettings(),
     ...(isWerewolf ? ((room.meta.settings || {}) as Partial<WerewolfSettings>) : {}),
+  };
+  const takeFiveSettings: TakeFiveSettings = {
+    ...createDefaultTakeFiveSettings(),
+    ...(isTakeFive ? ((room.meta.settings || {}) as Partial<TakeFiveSettings>) : {}),
   };
 
   const activePlayers = players.filter((p) => p.online !== false);
@@ -270,6 +277,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     useState<DrawGuessSettings | null>(null);
   const [draftWerewolfSettings, setDraftWerewolfSettings] =
     useState<WerewolfSettings | null>(null);
+  const [draftTakeFiveSettings, setDraftTakeFiveSettings] =
+    useState<TakeFiveSettings | null>(null);
   const [draftMusicTracks, setDraftMusicTracks] = useState<MusicTrack[] | null>(
     null
   );
@@ -768,6 +777,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const modalIsNinja = modalGameId === 'night-of-the-ninja';
   const modalIsDrawGuess = modalGameId === 'draw-and-guess';
   const modalIsWerewolf = modalGameId === 'one-night-werewolf';
+  const modalIsTakeFive = modalGameId === 'take-five';
   const modalGameMeta = getGameMeta(modalGameId);
   const modalTimeBombSettings: TimeBombSettings =
     isHost && draftTimeBombSettings ? draftTimeBombSettings : timeBombSettings;
@@ -777,6 +787,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     isHost && draftDrawGuessSettings ? draftDrawGuessSettings : drawGuessSettings;
   const modalWerewolfSettings: WerewolfSettings =
     isHost && draftWerewolfSettings ? draftWerewolfSettings : werewolfSettings;
+  const modalTakeFiveSettings: TakeFiveSettings =
+    isHost && draftTakeFiveSettings ? draftTakeFiveSettings : takeFiveSettings;
   const modalQuizSettings = isHost && draftQuizSettings ? draftQuizSettings : quizSettings;
   const modalBankIds = useMemo(
     () => resolveSelectedBankIds(modalQuizSettings, extraBanks),
@@ -1180,6 +1192,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       if (!draftWerewolfSettings) {
         setDraftWerewolfSettings({ ...werewolfSettings });
       }
+    } else if (nextGameId === 'take-five') {
+      if (!draftTakeFiveSettings) {
+        setDraftTakeFiveSettings({ ...takeFiveSettings });
+      }
     } else if (nextGameId === 'music-quiz') {
       const nextMusic = draftMusicSettings ?? buildDefaultMusicSettings();
       if (!draftMusicSettings) setDraftMusicSettings(nextMusic);
@@ -1313,6 +1329,14 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         draftWerewolfSettings.nightTimeSec !== werewolfSettings.nightTimeSec ||
         draftWerewolfSettings.discussionTimeSec !== werewolfSettings.discussionTimeSec ||
         draftWerewolfSettings.voteTimeSec !== werewolfSettings.voteTimeSec
+      );
+    }
+    if (modalIsTakeFive) {
+      if (!draftTakeFiveSettings) return false;
+      return (
+        draftTakeFiveSettings.mode !== takeFiveSettings.mode ||
+        draftTakeFiveSettings.turnTimeSec !== takeFiveSettings.turnTimeSec ||
+        draftTakeFiveSettings.targetPenalty !== takeFiveSettings.targetPenalty
       );
     }
     if (modalIsMusicQuiz) {
@@ -1477,6 +1501,33 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
               gameId: 'one-night-werewolf',
               settings: sanitizeHistorySettings(
                 nextWw as unknown as Record<string, unknown>
+              ),
+              updatedAt: adapter.getServerNow(),
+            })
+            .catch(() => {});
+        }
+      } else if (targetGameId === 'take-five') {
+        const nextTf: TakeFiveSettings = {
+          ...createDefaultTakeFiveSettings(),
+          ...(draftTakeFiveSettings ?? takeFiveSettings),
+        };
+        if (switchingGame) {
+          await adapter.updateMeta(room.meta.code, {
+            gameId: 'take-five',
+            settings: nextTf as unknown as Record<string, unknown>,
+          });
+        } else {
+          await adapter.updateSettings(
+            room.meta.code,
+            nextTf as unknown as Record<string, unknown>
+          );
+        }
+        if (room.meta.historyId && adapter.updateHistory) {
+          void adapter
+            .updateHistory(room.meta.historyId, {
+              gameId: 'take-five',
+              settings: sanitizeHistorySettings(
+                nextTf as unknown as Record<string, unknown>
               ),
               updatedAt: adapter.getServerNow(),
             })
@@ -1898,17 +1949,18 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     }, 1600);
   };
 
-  // --- Start Game (supports Quick Quiz, Music Quiz, Time Bomb, Night of the Ninja, Draw & Guess & One Night Werewolf) ---
+  // --- Start Game (supports Quick Quiz, Music Quiz, Time Bomb, Night of the Ninja, Draw & Guess, One Night Werewolf & Take Five) ---
   const participantCount = isNewYear ? readyParticipants.length : players.length;
   const cardNeedsMorePlayers =
     ((isTimeBomb || isNinja) && participantCount < 4) ||
-    (isWerewolf && participantCount < 3);
+    (isWerewolf && participantCount < 3) ||
+    (isTakeFive && participantCount < 2);
   const cardTooManyPlayers =
     (isTimeBomb && participantCount > 8) ||
     (isNinja && participantCount > 11) ||
-    (isWerewolf && participantCount > 10);
+    ((isWerewolf || isTakeFive) && participantCount > 10);
   const drawNeedsMorePlayers = isDrawGuess && participantCount < 2;
-  const canStartContent = isTimeBomb || isNinja || isDrawGuess || isWerewolf
+  const canStartContent = isTimeBomb || isNinja || isDrawGuess || isWerewolf || isTakeFive
     ? true
     : isMusicQuiz
       ? musicMode === 'versus' || maxMusicCount > 0
@@ -1941,18 +1993,30 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         ? isNewYear
           ? '已準備人數超過上限（一夜終極狼人最多 10 人）'
           : '人數超過上限（一夜終極狼人最多 10 人）'
-        : isNewYear
-          ? '已準備人數超過上限（忍者之夜最多 11 人）'
-          : '人數超過上限（忍者之夜最多 11 人）'
+        : isTakeFive
+          ? isNewYear
+            ? '已準備人數超過上限（誰是牛頭王最多 10 人）'
+            : '人數超過上限（誰是牛頭王最多 10 人）'
+          : isNewYear
+            ? '已準備人數超過上限（忍者之夜最多 11 人）'
+            : '人數超過上限（忍者之夜最多 11 人）'
     : cardNeedsMorePlayers
-      ? isWerewolf
+      ? isTakeFive
         ? adapter.mode === 'local'
           ? isNewYear
-            ? '已準備至少需 3 人（含房主，可投放模擬玩家）'
-            : '至少需 3 人（可投放模擬玩家）'
+            ? '已準備至少需 2 人（含房主，可投放模擬玩家）'
+            : '至少需 2 人（可投放模擬玩家）'
           : isNewYear
-            ? '已準備至少需 3 人（含房主）'
-            : '至少需 3 人'
+            ? '已準備至少需 2 人（含房主）'
+            : '至少需 2 人'
+        : isWerewolf
+          ? adapter.mode === 'local'
+            ? isNewYear
+              ? '已準備至少需 3 人（含房主，可投放模擬玩家）'
+              : '至少需 3 人（可投放模擬玩家）'
+            : isNewYear
+              ? '已準備至少需 3 人（含房主）'
+              : '至少需 3 人'
         : adapter.mode === 'local'
           ? isNewYear
             ? '已準備至少需 4 人（含房主，可投放模擬玩家）'
@@ -3099,7 +3163,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                         ? modalTimeBombSettings
                         : modalIsNinja
                           ? modalNinjaSettings
-                          : modalWerewolfSettings
+                          : modalIsTakeFive
+                            ? modalTakeFiveSettings
+                            : modalWerewolfSettings
                   ) as unknown as Record<string, unknown>;
                   const handlePanelChange = (patch: Record<string, unknown>) => {
                     if (modalIsDrawGuess) {
@@ -3116,6 +3182,11 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                       setDraftNinjaSettings((prev) => ({
                         ...(prev ?? ninjaSettings),
                         ...(patch as Partial<NinjaSettings>),
+                      }));
+                    } else if (modalIsTakeFive) {
+                      setDraftTakeFiveSettings((prev) => ({
+                        ...(prev ?? takeFiveSettings),
+                        ...(patch as Partial<TakeFiveSettings>),
                       }));
                     } else if (modalIsWerewolf) {
                       setDraftWerewolfSettings((prev) => ({

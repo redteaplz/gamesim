@@ -82,6 +82,20 @@ export const GAME_REGISTRY: GameModuleMeta[] = [
     beta: true,
     accent: 'from-indigo-900 to-purple-700',
   },
+  {
+    id: 'take-five',
+    title: '誰是牛頭王',
+    subtitle: '同時蓋牌・逐張落牌・閃避爆列吃牛頭',
+    description:
+      '經典 104 張數字牌！全員同時暗出一張，依小到大逐張排進 4 列；不小心排到第 6 張或比所有列都小，就準備吃掉整列牛頭吧！（BETA）',
+    icon: '🐮',
+    minPlayers: 2,
+    maxPlayers: 10,
+    durationLabel: '約 5–10 分鐘',
+    status: 'available',
+    beta: true,
+    accent: 'from-amber-600 to-rose-600',
+  },
 ];
 
 export function getGameMeta(gameId: string): GameModuleMeta {
