@@ -87,7 +87,25 @@ export function normalizeNinjaHostSecret(secret: NinjaHostSecret): NinjaHostSecr
   secret.draftPicks = secret.draftPicks || {};
   secret.callChoices = secret.callChoices || {};
   secret.discards = Array.isArray(secret.discards) ? secret.discards : [];
+  secret.tokenBag = Array.isArray(secret.tokenBag) ? secret.tokenBag : [];
+  secret.tokensByPlayer = secret.tokensByPlayer || {};
   return secret;
+}
+
+export function normalizeNinjaPrivateState(priv: NinjaPrivateState): NinjaPrivateState {
+  priv.draftPack = Array.isArray(priv.draftPack) ? priv.draftPack : [];
+  priv.hand = Array.isArray(priv.hand) ? priv.hand : [];
+  priv.honorTokens = Array.isArray(priv.honorTokens) ? priv.honorTokens : [];
+  priv.intelNotes = Array.isArray(priv.intelNotes) ? priv.intelNotes : [];
+  if (priv.activePrompt) {
+    priv.activePrompt.targetIds = Array.isArray(priv.activePrompt.targetIds)
+      ? priv.activePrompt.targetIds
+      : [];
+    priv.activePrompt.peekedHouses = Array.isArray(priv.activePrompt.peekedHouses)
+      ? priv.activePrompt.peekedHouses
+      : [];
+  }
+  return priv;
 }
 
 function sumTokens(tokens: number[] | undefined): number {
@@ -139,6 +157,7 @@ function syncHandPublic(
     }
     const priv = privateStates[uid];
     if (priv) {
+      normalizeNinjaPrivateState(priv);
       priv.hand = [...(hostSecret.hands[uid] || [])];
       priv.draftPack = [...(hostSecret.draftPacks[uid] || [])];
       priv.house = hostSecret.houses[uid];

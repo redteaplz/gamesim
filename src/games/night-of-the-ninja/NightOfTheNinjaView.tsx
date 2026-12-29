@@ -31,6 +31,7 @@ import {
   applyNinjaAction,
   chooseBotAction,
   normalizeNinjaHostSecret,
+  normalizeNinjaPrivateState,
   normalizeNinjaState,
   tickNinjaSimulation,
 } from './ninjaLogic';
@@ -142,8 +143,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
   useEffect(() => {
     if (!adapter.subscribePrivateState) return;
     return adapter.subscribePrivateState(roomCode, currentUserId, (val) => {
-      const next = val as unknown as NinjaPrivateState | null;
-      if (!next) return;
+      const raw = val as unknown as NinjaPrivateState | null;
+      if (!raw) return;
+      const next = normalizeNinjaPrivateState({ ...raw });
       setPrivateState(next);
       if (next.toast?.id && next.toast.id !== lastToastIdRef.current) {
         lastToastIdRef.current = next.toast.id;
@@ -175,14 +177,16 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
     if (adapter.subscribePrivateState) {
       unsubs.push(
         adapter.subscribePrivateState(roomCode, NINJA_HOST_KEY, (val) => {
-          if (val) hostSecretRef.current = val as unknown as NinjaHostSecret;
+          if (val) hostSecretRef.current = normalizeNinjaHostSecret(val as unknown as NinjaHostSecret);
         })
       );
       for (const uid of Object.keys(room.players || {})) {
         unsubs.push(
           adapter.subscribePrivateState(roomCode, uid, (val) => {
             if (val) {
-              hostPrivatesRef.current[uid] = val as unknown as NinjaPrivateState;
+              hostPrivatesRef.current[uid] = normalizeNinjaPrivateState(
+                val as unknown as NinjaPrivateState
+              );
             }
           })
         );
@@ -222,6 +226,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
       const privCopy = JSON.parse(
         JSON.stringify(hostPrivatesRef.current)
       ) as Record<string, NinjaPrivateState>;
+      for (const p of Object.values(privCopy)) {
+        if (p) normalizeNinjaPrivateState(p);
+      }
       const prevPrivSnap = hostPrivatesRef.current;
 
       let dirty = false;
@@ -930,7 +937,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                             type="button"
                             disabled={
                               !activePrompt.peekedTokenCount ||
-                              (privateState?.honorTokens.length ?? 0) === 0
+                              (privateState?.honorTokens?.length ?? 0) === 0
                             }
                             onClick={() =>
                               sendAction({ type: 'resolve_decision', confirm: true })
@@ -1125,7 +1132,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                   榮譽總分：{privateState.totalScore} / {gameState.targetScore}
                 </div>
                 <div className="mt-1 flex flex-wrap gap-1">
-                  {privateState.honorTokens.map((v, i) => (
+                  {(privateState.honorTokens || []).map((v, i) => (
                     <span
                       key={i}
                       className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-900"
@@ -1133,7 +1140,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                       {v}
                     </span>
                   ))}
-                  {privateState.honorTokens.length === 0 && (
+                  {(privateState.honorTokens || []).length === 0 && (
                     <span className="text-[10px] text-stone-400">尚無標記</span>
                   )}
                 </div>
@@ -1149,7 +1156,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
         {/* My Kept Ninja Hand */}
         <div className="flex flex-col items-center justify-center rounded-2xl border border-indigo-200 bg-white/95 px-3 py-2.5 shadow-xs">
           <div className="mb-1.5 text-[11px] font-black text-stone-700">
-            我的忍者手牌（{privateState?.hand.length ?? 0} 張）
+            我的忍者手牌（{privateState?.hand?.length ?? 0} 張）
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">
             {(privateState?.hand || []).map((c) => (
