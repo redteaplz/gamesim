@@ -14,6 +14,7 @@ export type CatMode =
   | 'groom'
   | 'yarn'
   | 'wand'
+  | 'scratch'
   | 'eat'
   | 'fight';
 
@@ -116,6 +117,7 @@ export class LobbyCatEntity {
   private mode: CatMode = 'sit';
   private happyTimer = 0;
   private wandTimer = 0;
+  private scratchTimer = 0;
   private eatTimer = 0;
   private eatDuration = 2.8;
   private eatFood: CatFoodKind | null = null;
@@ -177,6 +179,18 @@ export class LobbyCatEntity {
     this.wandTimer = 0;
     this.happyTimer = 1.2;
     this.mode = 'eat';
+    this.hopElapsed = 0;
+    this.clearBubble();
+    return { xPct: this.xPct, yPct: this.yPct };
+  }
+
+  public interactScratch(): { xPct: number; yPct: number } {
+    this.mode = 'scratch';
+    this.scratchTimer = 4.2;
+    this.wandTimer = 0;
+    this.happyTimer = 0;
+    this.eatTimer = 0;
+    this.eatFood = null;
     this.hopElapsed = 0;
     this.clearBubble();
     return { xPct: this.xPct, yPct: this.yPct };
@@ -378,6 +392,9 @@ export class LobbyCatEntity {
       if (this.wandTimer > 0) {
         this.wandTimer -= dtSec;
         this.mode = 'wand';
+      } else if (this.scratchTimer > 0) {
+        this.scratchTimer -= dtSec;
+        this.mode = 'scratch';
       } else if (this.happyTimer > 0) {
         this.happyTimer -= dtSec;
         this.mode = 'happy';
@@ -449,15 +466,19 @@ export class LobbyCatEntity {
     const isGroom = this.mode === 'groom';
     const isYarn = this.mode === 'yarn';
     const isWand = this.mode === 'wand';
+    const isScratch = this.mode === 'scratch';
     const isEat = this.mode === 'eat';
     const isFight = this.mode === 'fight';
 
     const breath = Math.sin(timeSec * (isSleep ? 2.2 : 3.4)) * 0.9 * s;
     const walkBob = isWalk ? -Math.abs(Math.sin(this.walkPhase)) * 2.2 * s : 0;
     const wandLeapY = isWand ? -Math.max(0, Math.sin(timeSec * 6.5)) * 12 * s : 0;
+    const scratchBobY = isScratch ? -Math.abs(Math.sin(timeSec * 16)) * 2.2 * s : 0;
     const fightBounceY = isFight ? -Math.abs(Math.sin(timeSec * 14)) * 5 * s : 0;
-    const tailFreq = isFight ? 18 : isHappy || isWand || isEat ? 12 : isYarn ? 9.5 : isSleep ? 1.5 : 3.2;
-    const tailAmp = isFight ? 11 : isHappy || isWand || isEat ? 8.5 : isYarn ? 7.2 : isSleep ? 2.5 : 5.2;
+    const tailFreq = isFight ? 18 : isHappy || isWand || isEat || isScratch ? 12 : isYarn ? 9.5 : isSleep ? 1.5 : 3.2;
+    const tailAmp = isFight ? 11 : isHappy || isWand || isEat || isScratch ? 8.5 : isYarn ? 7.2 : isSleep ? 2.5 : 5.2;
+
+    void scratchBobY;
 
     // Ground soft contact shadow (scales wider as cat gets chonkier!)
     g.ellipse(0, 3 * s, ((isSleep ? 18 : 16) + fat * 3.2) * s, (5.5 + fat * 0.7) * s)
@@ -471,7 +492,7 @@ export class LobbyCatEntity {
     const PINK_EAR = 0xfda4af;
 
     const baseX = 0;
-    const baseY = hopY + walkBob + wandLeapY + fightBounceY;
+    const baseY = hopY + walkBob + wandLeapY + scratchBobY + fightBounceY;
 
     g.scale.set(dir * squashX, squashY);
 
@@ -929,6 +950,42 @@ export class LobbyCatEntity {
       // Flying happy crumbs
       if (Math.sin(timeSec * 15) > 0.25) {
         g.circle(bx - 4 * s, by - 8 * s - Math.abs(Math.sin(timeSec * 12)) * 5 * s, 1.4 * s).fill(0xfde047);
+      }
+    }
+
+    // --- 8b. Corrugated cardboard cat scratching board (when mode === 'scratch') ---
+    if (isScratch) {
+      const sx = 20 * s;
+      const sy = 2 * s;
+      // Soft ground shadow
+      g.ellipse(sx, sy + 2.8 * s, 12.5 * s, 3.2 * s).fill({ color: 0x0f172a, alpha: 0.24 });
+      // Slanted corrugated cardboard scratcher base
+      g.roundRect(sx - 12 * s, sy - 4.2 * s, 24 * s, 7.6 * s, 2 * s)
+        .fill(0xd9b382)
+        .stroke({ color: 0x78350f, width: 1.3 * s });
+      // Diagonal corrugated ridge lines
+      for (let rx = -9; rx <= 9; rx += 3.5) {
+        g.moveTo(sx + rx * s, sy - 3.6 * s)
+          .lineTo(sx + (rx + 1.5) * s, sy + 2.6 * s)
+          .stroke({ color: 0x92400e, width: 0.85 * s, alpha: 0.55 });
+      }
+      // Cute side tape accent
+      g.roundRect(sx - 12 * s, sy - 0.5 * s, 24 * s, 3.2 * s, 1 * s).fill({ color: 0xb45309, alpha: 0.35 });
+      // Rapid alternating paw-swipe scratch arcs + flying cardboard specks
+      const swipe = Math.sin(timeSec * 22);
+      g.moveTo(sx - 7 * s, sy - 6 * s + swipe * 2.5 * s)
+        .lineTo(sx - 1 * s, sy - 2 * s + swipe * 2.5 * s)
+        .stroke({ color: 0xfef3c7, width: 1.5 * s, cap: 'round', alpha: 0.9 });
+      g.moveTo(sx - 4 * s, sy - 7 * s - swipe * 2.5 * s)
+        .lineTo(sx + 2 * s, sy - 2.5 * s - swipe * 2.5 * s)
+        .stroke({ color: 0xfef3c7, width: 1.5 * s, cap: 'round', alpha: 0.9 });
+      for (let k = 0; k < 3; k++) {
+        const ft = (timeSec * 5 + k * 0.37) % 1;
+        g.circle(
+          sx + (-4 + k * 4.5 + ft * 5) * s,
+          sy - (4 + Math.sin(ft * Math.PI) * 10) * s,
+          1.2 * s
+        ).fill({ color: k === 1 ? 0xfef08a : 0xd9b382, alpha: 1 - ft });
       }
     }
 

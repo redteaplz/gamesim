@@ -46,6 +46,7 @@ interface NewYearGachaponModalProps {
   collectedDreamIds?: string[];
   onPullResult: (reward: GachaponReward, costPts: number) => void;
   onBuyPetFood?: (foodId: 'cat_food' | 'dog_food', costPts: number) => void;
+  onBuyToy?: (toyId: 'bubble_machine' | 'sparkler' | 'balloon', costPts: number) => void;
   onEquipOutfit: (outfitId: string | null) => void;
   onBuyOrEquipTrail?: (trailId: NyTrailId, costPts: number, isBuy: boolean) => void;
   onUnequipTrail?: () => void;
@@ -77,6 +78,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
   collectedDreamIds = [],
   onPullResult,
   onBuyPetFood,
+  onBuyToy,
   onEquipOutfit,
   onBuyOrEquipTrail,
   onUnequipTrail,
@@ -520,11 +522,49 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                             : 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400'
                         }`}
                       >
-                        <span>🦴</span>
+                        <IngredientIcon id="dog_food" emoji="🦴" className="inline-block h-4 w-4" />
                         <span>狗骨頭 {PET_FOOD_COST_PTS}</span>
                       </button>
                     </div>
                   </div>
+
+                  {/* Direct 10-Point 10s Handheld Plaza Toys */}
+                  {onBuyToy && (
+                    <div className="w-full rounded-2xl border border-stone-200 bg-stone-50 p-2.5">
+                      <div className="mb-1.5 text-left text-[11px] font-black text-stone-700">
+                        🎪 趣味手持小物（各 {PET_FOOD_COST_PTS} 積分・持續 10 秒）
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(
+                          [
+                            { id: 'bubble_machine', icon: '🫧', label: '泡泡機', cls: 'border-sky-300 bg-sky-50 text-sky-950 hover:bg-sky-100' },
+                            { id: 'sparkler', icon: '🎇', label: '仙女棒', cls: 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100' },
+                            { id: 'balloon', icon: '🎈', label: '氣球', cls: 'border-rose-300 bg-rose-50 text-rose-950 hover:bg-rose-100' },
+                          ] as const
+                        ).map((toy) => (
+                          <button
+                            key={toy.id}
+                            type="button"
+                            disabled={busy || !canAffordFood}
+                            onClick={() => {
+                              if (!canAffordFood || busy) return;
+                              sfx.powerup();
+                              onBuyToy(toy.id, PET_FOOD_COST_PTS);
+                            }}
+                            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-2 text-[10px] font-black transition active:scale-95 sm:text-[11px] ${
+                              canAffordFood && !busy
+                                ? `cursor-pointer ${toy.cls}`
+                                : 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400'
+                            }`}
+                          >
+                            <span className="text-base leading-none">{toy.icon}</span>
+                            <span>{toy.label}</span>
+                            <span className="text-[9px] font-bold opacity-75">{PET_FOOD_COST_PTS}分</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Compact catalog link (no probability hints) */}
                   <button

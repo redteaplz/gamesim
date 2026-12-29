@@ -47,7 +47,7 @@ function getGameVisual(game: GameModuleMeta): GameVisualMeta {
       return {
         gradient: 'bg-gradient-to-br from-rose-500 via-orange-500 to-amber-400',
         tagline: '越快答對分越高',
-        playerRangeLabel: '2–16 人',
+        playerRangeLabel: '1–30 人',
         renderIcon: () => (
           <Zap className="h-6 w-6 fill-amber-200 text-amber-100 drop-shadow-xs" strokeWidth={2.2} />
         ),
@@ -56,7 +56,7 @@ function getGameVisual(game: GameModuleMeta): GameVisualMeta {
       return {
         gradient: 'bg-gradient-to-br from-violet-600 via-purple-500 to-fuchsia-500',
         tagline: '聽片段搶猜歌名',
-        playerRangeLabel: '2–16 人',
+        playerRangeLabel: '1–30 人',
         renderIcon: () => (
           <Music className="h-6 w-6 text-white drop-shadow-xs" strokeWidth={2.4} />
         ),

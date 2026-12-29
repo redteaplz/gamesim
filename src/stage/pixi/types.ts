@@ -70,6 +70,9 @@ export interface PixiPlayerSnapshot {
   /** Synced cheers clinking-glasses overhead animation timestamps */
   cheersStartAt?: number;
   cheersUntil?: number;
+  /** Active 10s handheld plaza toy */
+  heldToy?: 'bubble_machine' | 'sparkler' | 'balloon' | null;
+  heldToyAt?: number | null;
 }
 
 export interface PixiKickSnapshot {

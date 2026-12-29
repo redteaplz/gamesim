@@ -19,6 +19,7 @@ import { buildReturnToWaitingPlayersPatch } from '../../platform/plazaRewards';
 import type { RoomAdapter, RoomData } from '../../platform/types';
 import { generateId, sfx } from '../../platform/utils';
 import { computeOpponentArcSeats } from '../card-core/tableLayout';
+import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
 import {
   NIGHT_PHASES,
   NINJA_CARD_DEFS,
@@ -81,6 +82,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
     ids: [],
   });
   const [chatOpen, setChatOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [nowTick, setNowTick] = useState(() => adapter.getServerNow());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -550,8 +552,54 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
               <Timer className="h-3 w-3" /> {remainSec}s
             </span>
           )}
+          <RuleGuideButton onClick={() => setRulesOpen(true)} title="規則與職業牌速查卡" />
         </div>
       </div>
+
+      <RuleGuideModal
+        open={rulesOpen}
+        onClose={() => setRulesOpen(false)}
+        title="忍者之夜・規則與全牌庫速查"
+        accentClass="from-indigo-900 to-slate-800"
+      >
+        <div className="space-y-3">
+          <div>
+            <h4 className="mb-1 font-black text-stone-900">🌙 遊戲流程</h4>
+            <ul className="list-disc space-y-0.5 pl-4">
+              <li>每夜發派秘密流派（<strong>蓮花派</strong> vs <strong>仙鶴派</strong>，奇數加入<strong>浪人</strong>）。</li>
+              <li>輪抽挑選 2 張忍者牌保留，其餘傳給旁人。</li>
+              <li>依夜晚階段結算：<strong>密探 → 隱士 → 騙徒（1→6）→ 盲眼刺客 → 上忍</strong>。</li>
+              <li>存活者中最高階級所屬流派獲得榮譽標記；先達 <strong>{gameState.targetScore} 分</strong> 奪冠！</li>
+            </ul>
+          </div>
+          <div>
+            <h4 className="mb-1.5 font-black text-stone-900">🃏 忍者牌效果一覽</h4>
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              {Object.values(NINJA_CARD_DEFS).map((card) => (
+                <div
+                  key={card.type}
+                  className="flex items-start gap-2 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2"
+                >
+                  <span className="mt-0.5 text-base leading-none">{card.emoji}</span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] font-black text-stone-900">
+                      <span>{card.name}</span>
+                      {card.priority > 0 && (
+                        <span className="rounded bg-amber-100 px-1 text-[9px] text-amber-800">
+                          順位 {card.priority}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10.5px] leading-snug text-stone-600">
+                      {card.shortDesc}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </RuleGuideModal>
 
       {/* Moonlit Indigo Tabletop */}
       <div className="relative min-h-[310px] overflow-hidden rounded-[32px] border-4 border-amber-600/70 bg-radial from-[#1e2654] via-[#121636] to-[#080a1c] px-3 py-3 text-white shadow-xl sm:min-h-[330px] sm:px-6">

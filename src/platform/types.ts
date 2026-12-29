@@ -145,6 +145,9 @@ export interface PlayerState extends PlayerProfile {
   nyPets?: string[];
   nyPet?: string | null;
   soupBuff?: SoupBuffState | null;
+  /** Ephemeral 10-second handheld plaza toy (bubble_machine, sparkler, balloon) */
+  toy?: 'bubble_machine' | 'sparkler' | 'balloon' | null;
+  toyAt?: number | null;
 }
 
 export interface RoomMeta {

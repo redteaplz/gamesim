@@ -4,7 +4,7 @@ import { drawAngerMark } from './petInteraction';
 
 export type DogFoodKind = 'dog_food' | 'fresh_beef';
 
-export type DogMode = 'idle' | 'walk' | 'sit' | 'sleep' | 'happy' | 'frisbee' | 'ball' | 'eat' | 'fight';
+export type DogMode = 'idle' | 'walk' | 'sit' | 'sleep' | 'happy' | 'frisbee' | 'ball' | 'bubble' | 'eat' | 'fight';
 
 const DOG_PET_REACTIONS = [
   '汪汪！♡',
@@ -213,7 +213,8 @@ export class LobbyDogEntity {
     nowMs = Date.now(),
     roomSeed = 'lobby',
     override?: { xPct: number; yPct: number; facing: 1 | -1; mode: DogMode } | null,
-    followTarget?: { xPct: number; yPct: number } | null
+    followTarget?: { xPct: number; yPct: number } | null,
+    bubbleSource?: { xPct: number; yPct: number } | null
   ): void {
     this.scalePx = Math.min(1.12, Math.max(0.84, stageW / 860));
 
@@ -308,6 +309,27 @@ export class LobbyDogEntity {
       } else {
         this.facing = followTarget.xPct >= this.xPct ? 1 : -1;
         this.mode = 'happy';
+      }
+      if (this.happyTimer > 0) this.happyTimer -= dtSec;
+    } else if (bubbleSource && this.playTimer <= 0 && !override) {
+      // Rush over to the bubble stream and leap joyfully to pop bubbles!
+      const side = this.xPct <= bubbleSource.xPct ? -6.5 : 6.5;
+      const desiredX = Math.max(10, Math.min(90, bubbleSource.xPct + side));
+      const desiredY = Math.max(24, Math.min(88, bubbleSource.yPct + 1.0));
+      const bdx = desiredX - this.xPct;
+      const bdy = desiredY - this.yPct;
+      const bdist = Math.hypot(bdx, bdy);
+      this.offSchedulePos = true;
+      if (bdist > 4.2) {
+        const step = Math.min(bdist, 18.0 * dtSec);
+        this.xPct += (bdx / bdist) * step;
+        this.yPct += (bdy / bdist) * step;
+        if (Math.abs(bdx) > 0.15) this.facing = bdx >= 0 ? 1 : -1;
+        this.walkPhase = (nowMs / 1000) * 14.5;
+        this.mode = 'walk';
+      } else {
+        this.facing = bubbleSource.xPct >= this.xPct ? 1 : -1;
+        this.mode = 'bubble';
       }
       if (this.happyTimer > 0) this.happyTimer -= dtSec;
     } else {
@@ -419,13 +441,18 @@ export class LobbyDogEntity {
     const isBall = this.mode === 'ball';
     const isEat = this.mode === 'eat';
     const isFight = this.mode === 'fight';
+    const isBubble = this.mode === 'bubble';
 
     const breath = Math.sin(timeSec * (isSleep ? 2.2 : 4.2)) * 0.9 * s;
     const walkBob = isWalk ? -Math.abs(Math.sin(this.walkPhase)) * 2.8 * s : 0;
-    const leapY = isFrisbee ? -Math.abs(Math.sin(timeSec * 6.5)) * 13 * s : 0;
+    const leapY = isFrisbee
+      ? -Math.abs(Math.sin(timeSec * 6.5)) * 13 * s
+      : isBubble
+        ? -Math.abs(Math.sin(timeSec * 7.8)) * 16.5 * s
+        : 0;
     const fightBounceY = isFight ? -Math.abs(Math.sin(timeSec * 15)) * 5.5 * s : 0;
-    const tailFreq = isFight ? 20 : isHappy || isFrisbee || isBall || isEat ? 15 : isSleep ? 1.4 : 7.5;
-    const tailAmp = isFight ? 11.5 : isHappy || isFrisbee || isBall || isEat ? 10 : isSleep ? 2 : 6.2;
+    const tailFreq = isFight ? 20 : isHappy || isFrisbee || isBall || isBubble || isEat ? 15 : isSleep ? 1.4 : 7.5;
+    const tailAmp = isFight ? 11.5 : isHappy || isFrisbee || isBall || isBubble || isEat ? 10 : isSleep ? 2 : 6.2;
 
     const blinkCycle = ((nowMs + 1300) % 3900 + 3900) % 3900;
     const isBlinking = blinkCycle > 3750;
