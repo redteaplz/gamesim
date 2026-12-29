@@ -442,12 +442,9 @@ export function buildTakeFiveTop3PlazaPtsPatch(
   statePlayers: Record<string, TakeFivePublicPlayer>,
   roomPlayers: Record<string, PlayerState> | undefined
 ): Record<string, number> {
-  const ranked = Object.values(statePlayers)
-    .filter((p) => {
-      const rp = roomPlayers?.[p.id];
-      return rp ? rp.online !== false : true;
-    })
-    .sort((a, b) => a.penalty - b.penalty || a.name.localeCompare(b.name, 'zh-Hant'));
+  const ranked = Object.values(statePlayers).sort(
+    (a, b) => a.penalty - b.penalty || a.name.localeCompare(b.name, 'zh-Hant')
+  );
 
   const rewards = [100, 80, 50];
   const patch: Record<string, number> = {};

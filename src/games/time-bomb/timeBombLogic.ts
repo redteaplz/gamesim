@@ -534,8 +534,19 @@ export function tickTimeBomb(
     return false;
   }
 
-  // Turn countdown timeout -> auto-cut valid opponent card
+  // Turn countdown timeout -> auto-cut valid opponent card (or advance if no targets left)
   if (state.phase === 'playing' && state.phaseEndsAt > 0 && now >= state.phaseEndsAt) {
+    const valid = getValidCutTargets(state, state.activeCutterId);
+    if (valid.length === 0) {
+      if (state.round >= state.maxRounds) {
+        finalizeGame(state, hostSecret, 'bomber', 'timeout', now);
+      } else {
+        state.phase = 'round_end';
+        state.phaseEndsAt = state.autoNextRound ? now + TIME_BOMB_ROUND_END_MS : 0;
+        state.updatedAt = now;
+      }
+      return true;
+    }
     return applyTimeBombAction(
       state,
       hostSecret,

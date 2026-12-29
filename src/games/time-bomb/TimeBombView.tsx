@@ -250,69 +250,81 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
       hostBusyRef.current = true;
       const writes: Array<Promise<unknown>> = [];
 
-      if (processedIds.length > 0 && adapter.clearPrivateActions) {
-        writes.push(adapter.clearPrivateActions(roomCode, processedIds));
-      }
+      try {
+        if (processedIds.length > 0 && adapter.clearPrivateActions) {
+          writes.push(adapter.clearPrivateActions(roomCode, processedIds));
+        }
 
-      if (dirty) {
-        latestStateRef.current = stateCopy;
-        hostSecretRef.current = secretCopy;
-        hostPrivatesRef.current = privCopy;
+        if (dirty) {
+          const cleanState = JSON.parse(JSON.stringify(stateCopy)) as TimeBombGameState;
+          const cleanSecret = JSON.parse(JSON.stringify(secretCopy)) as TimeBombHostSecret;
+          latestStateRef.current = cleanState;
+          hostSecretRef.current = cleanSecret;
+          hostPrivatesRef.current = privCopy;
 
-        writes.push(
-          adapter.setGameState(
-            roomCode,
-            stateCopy as unknown as Record<string, unknown>
-          )
-        );
-        if (adapter.patchPrivateStates) {
-          const patch: Record<string, Record<string, unknown>> = {
-            [TIME_BOMB_HOST_KEY]: secretCopy as unknown as Record<string, unknown>,
-          };
-          for (const [uid, ps] of Object.entries(privCopy)) {
-            if (JSON.stringify(prevPrivSnapshot[uid]) !== JSON.stringify(ps)) {
-              patch[uid] = ps as unknown as Record<string, unknown>;
+          writes.push(
+            adapter.setGameState(
+              roomCode,
+              cleanState as unknown as Record<string, unknown>
+            )
+          );
+          if (adapter.patchPrivateStates) {
+            const patch: Record<string, Record<string, unknown>> = {
+              [TIME_BOMB_HOST_KEY]: cleanSecret as unknown as Record<string, unknown>,
+            };
+            for (const [uid, ps] of Object.entries(privCopy)) {
+              if (JSON.stringify(prevPrivSnapshot[uid]) !== JSON.stringify(ps)) {
+                patch[uid] = JSON.parse(JSON.stringify(ps)) as Record<string, unknown>;
+              }
+            }
+            writes.push(adapter.patchPrivateStates(roomCode, patch));
+          }
+
+          if (cleanState.phase === 'finished' && !finishedHistoryRef.current) {
+            finishedHistoryRef.current = true;
+            const roomPatch: Record<string, unknown> = { 'meta/status': 'finished' };
+            for (const uid of cleanState.playerOrder) {
+              const won = cleanState.players[uid]?.revealedRole === cleanState.winnerTeam;
+              roomPatch[`players/${uid}/score`] = won ? 100 : 0;
+              roomPatch[`players/${uid}/correctCount`] =
+                cleanState.players[uid]?.stats.defusesFound ?? 0;
+            }
+            writes.push(adapter.patchRoom(roomCode, roomPatch));
+            if (room.meta.historyId && adapter.updateHistory) {
+              const playersScored = Object.values(roomPlayersRef.current || {}).map((p) => {
+                const won = cleanState.players[p.id]?.revealedRole === cleanState.winnerTeam;
+                return {
+                  ...p,
+                  score: won ? 100 : 0,
+                  correctCount: cleanState.players[p.id]?.stats.defusesFound ?? 0,
+                };
+              });
+              writes.push(
+                adapter
+                  .updateHistory(room.meta.historyId, {
+                    status: 'finished',
+                    endedAt: now,
+                    updatedAt: now,
+                    players: buildHistoryPlayersMap(playersScored),
+                  })
+                  .catch(() => {})
+              );
             }
           }
-          writes.push(adapter.patchPrivateStates(roomCode, patch));
         }
-
-        if (stateCopy.phase === 'finished' && !finishedHistoryRef.current) {
-          finishedHistoryRef.current = true;
-          const roomPatch: Record<string, unknown> = { 'meta/status': 'finished' };
-          for (const uid of stateCopy.playerOrder) {
-            const won = stateCopy.players[uid]?.revealedRole === stateCopy.winnerTeam;
-            roomPatch[`players/${uid}/score`] = won ? 100 : 0;
-            roomPatch[`players/${uid}/correctCount`] =
-              stateCopy.players[uid]?.stats.defusesFound ?? 0;
-          }
-          writes.push(adapter.patchRoom(roomCode, roomPatch));
-          if (room.meta.historyId && adapter.updateHistory) {
-            const playersScored = Object.values(roomPlayersRef.current || {}).map((p) => {
-              const won = stateCopy.players[p.id]?.revealedRole === stateCopy.winnerTeam;
-              return {
-                ...p,
-                score: won ? 100 : 0,
-                correctCount: stateCopy.players[p.id]?.stats.defusesFound ?? 0,
-              };
-            });
-            writes.push(
-              adapter
-                .updateHistory(room.meta.historyId, {
-                  status: 'finished',
-                  endedAt: now,
-                  updatedAt: now,
-                  players: buildHistoryPlayersMap(playersScored),
-                })
-                .catch(() => {})
-            );
-          }
-        }
+      } catch (err) {
+        console.warn('TimeBomb host write failed:', err);
+        hostBusyRef.current = false;
+        return;
       }
 
-      void Promise.all(writes).finally(() => {
-        hostBusyRef.current = false;
-      });
+      void Promise.all(writes)
+        .catch((err) => {
+          console.warn('TimeBomb host write rejected:', err);
+        })
+        .finally(() => {
+          hostBusyRef.current = false;
+        });
     }, 250);
 
     return () => window.clearInterval(timer);

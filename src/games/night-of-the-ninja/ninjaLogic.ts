@@ -378,6 +378,18 @@ function advanceQueue(
       state.phase = 'phase_resolve';
       state.phaseEndsAt = now + state.actionTimeSec * 1000;
 
+      // Shapeshifter requires 2 other alive players; auto-skip immediately if insufficient
+      if (item.card.type === 'shapeshifter') {
+        const validOthers = state.playerOrder.filter(
+          (id) => id !== actor.id && state.players[id]?.alive
+        );
+        if (validOthers.length < 2) {
+          pushLog(state, `🎭 ${actor.name} 的「易容者」因存活對象不足 2 人，自動跳過`, 'trick', now);
+          item.resolved = true;
+          state.activeQueueIdx += 1;
+          continue;
+        }
+      }
       // Gravedigger immediately draws 2 discard options into prompt
       if (item.card.type === 'gravedigger') {
         const opts = shuffle(hostSecret.discards).slice(0, 2);
@@ -784,10 +796,18 @@ export function applyNinjaAction(
     const cardType = item.card.type;
     const priv = privateStates[action.uid];
 
-    // Shapeshifter picks 2 players
+    // Shapeshifter picks 2 distinct other alive players
     if (cardType === 'shapeshifter') {
-      const tids = (action.targetIds || []).filter(
-        (id) => id && state.players[id] && state.players[id].alive
+      const tids = Array.from(
+        new Set(
+          (action.targetIds || []).filter(
+            (id) =>
+              id &&
+              id !== action.uid &&
+              state.players[id] &&
+              state.players[id].alive
+          )
+        )
       );
       if (tids.length < 2) return false;
       const [idA, idB] = tids;
@@ -817,7 +837,12 @@ export function applyNinjaAction(
     }
 
     const targetId = action.targetId || '';
-    if (!targetId || targetId === action.uid || !state.players[targetId]) {
+    if (
+      !targetId ||
+      targetId === action.uid ||
+      !state.players[targetId] ||
+      !state.players[targetId].alive
+    ) {
       return false;
     }
     const target = state.players[targetId];
@@ -870,7 +895,7 @@ export function applyNinjaAction(
 
     if (cardType === 'spirit_merchant') {
       const targetTokens = hostSecret.tokensByPlayer[targetId] || [];
-      const peekVal = randomPick(targetTokens) ?? undefined;
+      const peekVal = randomPick(targetTokens);
       item.step = 'decide';
       item.peekTargetIds = [targetId];
       priv.activePrompt = {
@@ -881,12 +906,12 @@ export function applyNinjaAction(
           { playerId: targetId, playerName: target.name, house: targetHouse },
         ],
         peekedTokenCount: targetTokens.length,
-        peekedTokenValue: peekVal,
+        ...(peekVal !== null ? { peekedTokenValue: peekVal } : {}),
       };
       addIntel(
         priv,
         state.round,
-        `靈魂商人：${target.name} 是【${targetHouse.label}】${peekVal ? `（標記 ${peekVal} 分）` : ''}`,
+        `靈魂商人：${target.name} 是【${targetHouse.label}】${peekVal !== null ? `（標記 ${peekVal} 分）` : ''}`,
         now
       );
       state.updatedAt = now;
@@ -896,7 +921,7 @@ export function applyNinjaAction(
     if (cardType === 'thief') {
       const myTokens = hostSecret.tokensByPlayer[action.uid] || [];
       const tTokens = hostSecret.tokensByPlayer[targetId] || [];
-      if (tTokens.length > myTokens.length && tTokens.length > 0) {
+      if (sumTokens(tTokens) > sumTokens(myTokens) && tTokens.length > 0) {
         const stolenIdx = Math.floor(Math.random() * tTokens.length);
         const [stolen] = tTokens.splice(stolenIdx, 1);
         myTokens.push(stolen);
@@ -906,7 +931,7 @@ export function applyNinjaAction(
         setToast(privateStates[targetId], `🦝 ${actor.name} 偷走了你 1 枚榮譽標記！`, now);
         pushLog(state, `🦝 ${actor.name} 偷走了 ${target.name} 的 1 枚榮譽標記！`, 'trick', now);
       } else {
-        pushLog(state, `🦝 ${actor.name} 沒找到標記更多的目標`, 'trick', now);
+        pushLog(state, `🦝 ${actor.name} 沒找到分數更高的目標`, 'trick', now);
       }
       finishCurrentQueueItem(state, hostSecret, privateStates, now);
       return true;
@@ -1033,6 +1058,16 @@ export function applyNinjaAction(
         const tmp = myT[i];
         myT[i] = oppT[j];
         oppT[j] = tmp;
+        setToast(
+          priv,
+          `🏮 已與 ${state.players[tid]?.name} 交換 1 枚榮譽標記（${oppT[j]} 分 → ${myT[i]} 分）`,
+          now
+        );
+        setToast(
+          privateStates[tid],
+          `🏮 ${actor.name} 以「靈魂商人」與你交換了 1 枚榮譽標記！`,
+          now
+        );
         pushLog(
           state,
           `🏮 ${actor.name} 與 ${state.players[tid]?.name} 交換了 1 枚榮譽標記！`,
@@ -1074,7 +1109,7 @@ export function applyNinjaAction(
     if (action.uid !== pk.targetId) return false;
 
     const chosen = action.cardId
-      ? pk.availableReacts.find((c) => c.id === action.cardId)
+      ? (pk.availableReacts || []).find((c) => c.id === action.cardId)
       : null;
     if (chosen) {
       // Remove used reaction card from target's hand
@@ -1212,14 +1247,18 @@ export function tickNinjaSimulation(
       const others = state.playerOrder.filter(
         (id) => id !== item.playerId && state.players[id]?.alive
       );
-      if (item.card.type === 'shapeshifter' && others.length >= 2) {
-        return applyNinjaAction(
-          state,
-          hostSecret,
-          privateStates,
-          { uid: item.playerId, type: 'resolve_target', targetIds: others.slice(0, 2) },
-          now
-        );
+      if (item.card.type === 'shapeshifter') {
+        if (others.length >= 2) {
+          return applyNinjaAction(
+            state,
+            hostSecret,
+            privateStates,
+            { uid: item.playerId, type: 'resolve_target', targetIds: others.slice(0, 2) },
+            now
+          );
+        }
+        finishCurrentQueueItem(state, hostSecret, privateStates, now);
+        return true;
       }
       if (others.length > 0) {
         return applyNinjaAction(

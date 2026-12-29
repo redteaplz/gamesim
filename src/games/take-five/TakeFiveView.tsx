@@ -370,7 +370,11 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
           if (!p || p.submitted) continue;
           if (!timedOut && !offlinePastGrace.has(uid)) continue;
           const hand = nextSecret.hands[uid] || [];
-          if (hand.length === 0) continue;
+          if (hand.length === 0) {
+            p.submitted = true;
+            stateChanged = true;
+            continue;
+          }
           const autoCard = hand[0];
           nextSecret.selected[uid] = autoCard;
           p.submitted = true;

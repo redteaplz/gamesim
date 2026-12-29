@@ -1,5 +1,4 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eye } from 'lucide-react';
 import { getGameModule } from '../platform/gameModules';
 import { getGameMeta } from '../platform/gameRegistry';
 import type { ChairDef, RoomPropDef } from '../platform/roomGeometry';
@@ -588,22 +587,6 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           <span>
             房主已離線，即將自動移交房主權限給「{nextHostCandidate.name}」...
           </span>
-        </div>
-      )}
-
-      {isSpectatingInWaiting && (
-        <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-amber-400/50 bg-stone-950/85 px-3.5 py-2 text-xs font-extrabold text-amber-200 shadow-sm backdrop-blur-xs">
-          <span>🎮</span>
-          <span>
-            {gameMeta.title} 進行中（{gamePlayers.length} 人已入場）— 你可繼續留在廣場／菜園自由活動！
-          </span>
-          <button
-            type="button"
-            onClick={() => setSpectatorOpen(true)}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-black text-stone-950 shadow-xs transition hover:bg-amber-300"
-          >
-            <Eye className="h-3 w-3" /> 觀察模式
-          </button>
         </div>
       )}
 

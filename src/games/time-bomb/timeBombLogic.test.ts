@@ -164,4 +164,27 @@ describe('timeBombLogic', () => {
     expect(ok).toBe(true);
     expect(state.history).toHaveLength(1);
   });
+
+  it('advances cleanly instead of looping forever when no valid cut targets remain on timeout', () => {
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialTimeBombGame(
+      players,
+      createDefaultTimeBombSettings(),
+      1000
+    );
+    state.phase = 'playing';
+    state.round = 1;
+    state.phaseEndsAt = 1500;
+    const cutter = state.activeCutterId;
+    for (const uid of state.playerOrder) {
+      if (uid === cutter) continue;
+      state.players[uid].slots = state.players[uid].slots.map((s) => ({
+        ...s,
+        revealed: 'safe',
+      }));
+    }
+
+    expect(tickTimeBomb(state, hostSecret, privateStates, 2000)).toBe(true);
+    expect(state.phase).toBe('round_end');
+  });
 });

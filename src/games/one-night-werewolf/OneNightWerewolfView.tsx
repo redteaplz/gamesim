@@ -374,63 +374,75 @@ type WerewolfActionInput =
       hostBusyRef.current = true;
       const writes: Array<Promise<unknown>> = [];
 
-      if (consumedIds.length > 0 && adapter.clearPrivateActions) {
-        writes.push(adapter.clearPrivateActions(roomCode, consumedIds).catch(() => {}));
-      }
-
-      if (secretChanged || Object.keys(privUpdates).length > 0) {
-        hostSecretRef.current = nextSecret;
-        for (const [uid, ps] of Object.entries(privUpdates)) {
-          hostPrivatesRef.current[uid] = ps;
+      try {
+        if (consumedIds.length > 0 && adapter.clearPrivateActions) {
+          writes.push(adapter.clearPrivateActions(roomCode, consumedIds).catch(() => {}));
         }
-        if (adapter.patchPrivateStates) {
-          const patch: Record<string, Record<string, unknown>> = {
-            [WEREWOLF_HOST_KEY]: nextSecret as unknown as Record<string, unknown>,
-          };
+
+        if (secretChanged || Object.keys(privUpdates).length > 0) {
+          const cleanSecret = JSON.parse(JSON.stringify(nextSecret)) as WerewolfHostSecret;
+          hostSecretRef.current = cleanSecret;
           for (const [uid, ps] of Object.entries(privUpdates)) {
-            patch[uid] = ps as unknown as Record<string, unknown>;
+            hostPrivatesRef.current[uid] = ps;
           }
-          writes.push(adapter.patchPrivateStates(roomCode, patch).catch(() => {}));
-        }
-      }
-
-      if (stateChanged) {
-        nextState.updatedAt = now;
-        latestStateRef.current = nextState;
-        writes.push(
-          adapter.setGameState(roomCode, nextState as unknown as Record<string, unknown>).catch(() => {})
-        );
-
-        if (nextState.phase === 'finished' && !finishedHistoryRef.current) {
-          finishedHistoryRef.current = true;
-          const roomPatch: Record<string, unknown> = { 'meta/status': 'finished' };
-          for (const uid of nextState.playerOrder) {
-            const won = Boolean(nextState.players[uid]?.isWinner);
-            roomPatch[`players/${uid}/score`] = won ? 100 : 0;
-          }
-          writes.push(adapter.patchRoom(roomCode, roomPatch).catch(() => {}));
-          if (room.meta.historyId && adapter.updateHistory) {
-            const scored = Object.values(roomPlayersRef.current || {}).map((p) => ({
-              ...p,
-              score: nextState.players[p.id]?.isWinner ? 100 : 0,
-            }));
-            writes.push(
-              adapter
-                .updateHistory(room.meta.historyId, {
-                  status: 'finished',
-                  endedAt: now,
-                  updatedAt: now,
-                  players: buildHistoryPlayersMap(scored),
-                })
-                .catch(() => {})
-            );
+          if (adapter.patchPrivateStates) {
+            const patch: Record<string, Record<string, unknown>> = {
+              [WEREWOLF_HOST_KEY]: cleanSecret as unknown as Record<string, unknown>,
+            };
+            for (const [uid, ps] of Object.entries(privUpdates)) {
+              patch[uid] = JSON.parse(JSON.stringify(ps)) as Record<string, unknown>;
+            }
+            writes.push(adapter.patchPrivateStates(roomCode, patch).catch(() => {}));
           }
         }
-      }
 
-      void Promise.all(writes).finally(() => {
+        if (stateChanged) {
+          nextState.updatedAt = now;
+          const cleanState = JSON.parse(JSON.stringify(nextState)) as WerewolfGameState;
+          latestStateRef.current = cleanState;
+          writes.push(
+            adapter.setGameState(roomCode, cleanState as unknown as Record<string, unknown>).catch(() => {})
+          );
+
+          if (cleanState.phase === 'finished' && !finishedHistoryRef.current) {
+            finishedHistoryRef.current = true;
+            const roomPatch: Record<string, unknown> = { 'meta/status': 'finished' };
+            for (const uid of cleanState.playerOrder) {
+              const won = Boolean(cleanState.players[uid]?.isWinner);
+              roomPatch[`players/${uid}/score`] = won ? 100 : 0;
+            }
+            writes.push(adapter.patchRoom(roomCode, roomPatch).catch(() => {}));
+            if (room.meta.historyId && adapter.updateHistory) {
+              const scored = Object.values(roomPlayersRef.current || {}).map((p) => ({
+                ...p,
+                score: cleanState.players[p.id]?.isWinner ? 100 : 0,
+              }));
+              writes.push(
+                adapter
+                  .updateHistory(room.meta.historyId, {
+                    status: 'finished',
+                    endedAt: now,
+                    updatedAt: now,
+                    players: buildHistoryPlayersMap(scored),
+                  })
+                  .catch(() => {})
+              );
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Werewolf host write failed:', err);
         hostBusyRef.current = false;
-      });
+        return;
+      }
+
+      void Promise.all(writes)
+        .catch((err) => {
+          console.warn('Werewolf host write rejected:', err);
+        })
+        .finally(() => {
+          hostBusyRef.current = false;
+        });
     }, 250);
 
     return () => window.clearInterval(timer);
