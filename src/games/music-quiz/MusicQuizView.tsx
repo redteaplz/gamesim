@@ -82,6 +82,7 @@ interface MusicQuizViewProps {
   onTurntableSpinningChange?: (spinning: boolean) => void;
   onRemainingSecChange?: (sec: number | undefined) => void;
   onRegisterNextAction?: (fn: (() => void) | null) => void;
+  readOnly?: boolean;
 }
 
 const BOT_WRONG_GUESSES = [
@@ -116,8 +117,9 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   onTurntableSpinningChange,
   onRemainingSecChange,
   onRegisterNextAction,
+  readOnly = false,
 }) => {
-  const isHost = room.meta.hostId === currentUserId;
+  const isHost = !readOnly && room.meta.hostId === currentUserId;
   const gameState = room.state as unknown as MusicGameState | null;
   const settings = room.meta.settings as unknown as MusicQuizSettings;
   const players = useMemo(
@@ -565,7 +567,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   };
 
   const launchTrackForGuessing = async (chosenTrack: MusicTrack) => {
-    if (!gameState || gameState.phase !== 'picking' || submittingPick) return;
+    if (readOnly || !gameState || gameState.phase !== 'picking' || submittingPick) return;
     if (isTrackAlreadyUsed(chosenTrack)) {
       setPickError('這首歌本局已經播放過了，請改選其他歌曲！');
       return;
@@ -627,7 +629,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   };
 
   const handleRandomPick = async () => {
-    if (submittingPick) return;
+    if (readOnly || submittingPick) return;
     setPickError('');
     setPickSearching(true);
     try {
@@ -898,6 +900,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   const handleSubmitGuess = async (e: React.FormEvent) => {
     e.preventDefault();
     if (
+      readOnly ||
       !gameState ||
       !activeTrack ||
       gameState.phase !== 'question' ||

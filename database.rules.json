@@ -104,7 +104,7 @@
       "$roomCode": {
         ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()",
         "$uid": {
-          ".read": "auth != null && (auth.uid === $uid || auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val())",
+          ".read": "auth != null && (auth.uid === $uid || auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || ($uid !== '__host__' && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && root.child('rooms/' + $roomCode + '/meta/playingPlayerMap').exists() && !root.child('rooms/' + $roomCode + '/meta/playingPlayerMap/' + auth.uid).exists()))",
           ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()"
         }
       }

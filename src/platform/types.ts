@@ -165,6 +165,8 @@ export interface RoomMeta {
   kickEvent?: KickEvent | null;
   /** When set in New Year mode, only these player IDs enter the active game while others remain in the plaza/garden */
   playingPlayerIds?: string[] | null;
+  /** Map version of playingPlayerIds so RTDB security rules can distinguish spectators from active players */
+  playingPlayerMap?: Record<string, boolean> | null;
   settings: Record<string, unknown>;
 }
 

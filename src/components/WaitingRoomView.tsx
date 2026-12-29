@@ -2053,6 +2053,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const playingIdsPatch: string[] | null = isNewYear
       ? participants.map((p) => p.id)
       : null;
+    const playingMapPatch: Record<string, boolean> | null = playingIdsPatch
+      ? Object.fromEntries(playingIdsPatch.map((id) => [id, true]))
+      : null;
 
     if (wardrobeOpen) {
       setWardrobeOpen(false);
@@ -2116,6 +2119,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
         'meta/playingPlayerIds': playingIdsPatch,
+      'meta/playingPlayerMap': playingMapPatch,
         'meta/wardrobeLock': null,
         'meta/kickEvent': null,
         actions: null,
@@ -2173,6 +2177,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         const updates: Record<string, unknown> = {
           'meta/status': 'playing',
           'meta/playingPlayerIds': playingIdsPatch,
+      'meta/playingPlayerMap': playingMapPatch,
           'meta/wardrobeLock': null,
           'meta/kickEvent': null,
           actions: null,
@@ -2271,6 +2276,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       const updates: Record<string, unknown> = {
         'meta/status': 'playing',
         'meta/playingPlayerIds': playingIdsPatch,
+      'meta/playingPlayerMap': playingMapPatch,
         'meta/wardrobeLock': null,
         'meta/kickEvent': null,
         'meta/settings/trackIds': shuffledIds,
@@ -2401,6 +2407,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const updates: Record<string, unknown> = {
       'meta/status': 'playing',
       'meta/playingPlayerIds': playingIdsPatch,
+      'meta/playingPlayerMap': playingMapPatch,
       'meta/wardrobeLock': null,
       'meta/kickEvent': null,
       'meta/settings/bankId': safeBankId,

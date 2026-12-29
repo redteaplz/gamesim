@@ -45,6 +45,7 @@ interface NightOfTheNinjaViewProps {
   currentUserId: string;
   adapter: RoomAdapter;
   onBackToLobby: () => void;
+  readOnly?: boolean;
 }
 
 function speechToneClass(tone: NinjaSpeechBubble['tone']): string {
@@ -65,8 +66,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
   currentUserId,
   adapter,
   onBackToLobby,
+  readOnly = false,
 }) => {
-  const isHost = room.meta.hostId === currentUserId;
+  const isHost = !readOnly && room.meta.hostId === currentUserId;
   const roomCode = room.meta.code;
   const gameState = room.state as unknown as NinjaGameState | undefined;
   const gamePhase = gameState?.phase;
@@ -345,7 +347,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
 
   const sendAction = useCallback(
     (payload: Omit<NinjaActionPayload, 'uid'>) => {
-      if (!adapter.submitPrivateAction) return;
+      if (readOnly || !adapter.submitPrivateAction) return;
       void adapter
         .submitPrivateAction(roomCode, generateId('na'), {
           uid: currentUserId,
@@ -353,7 +355,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
         })
         .catch(() => {});
     },
-    [adapter, roomCode, currentUserId]
+    [readOnly, adapter, roomCode, currentUserId]
   );
 
   const orderedOpponents = useMemo(() => {

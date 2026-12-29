@@ -40,6 +40,7 @@ interface TimeBombViewProps {
   currentUserId: string;
   adapter: RoomAdapter;
   onBackToLobby: () => void;
+  readOnly?: boolean;
 }
 
 function claimToneClass(tone: TimeBombClaimBubble['tone']): string {
@@ -60,8 +61,9 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
   currentUserId,
   adapter,
   onBackToLobby,
+  readOnly = false,
 }) => {
-  const isHost = room.meta.hostId === currentUserId;
+  const isHost = !readOnly && room.meta.hostId === currentUserId;
   const roomCode = room.meta.code;
   const gameState = room.state as unknown as TimeBombGameState | undefined;
   const gamePhase = gameState?.phase;
@@ -291,7 +293,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
 
   const sendAction = useCallback(
     (payload: Omit<TimeBombActionPayload, 'uid'>) => {
-      if (!adapter.submitPrivateAction) return;
+      if (readOnly || !adapter.submitPrivateAction) return;
       void adapter
         .submitPrivateAction(roomCode, generateId('tb'), {
           uid: currentUserId,
@@ -299,7 +301,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
         })
         .catch(() => {});
     },
-    [adapter, roomCode, currentUserId]
+    [readOnly, adapter, roomCode, currentUserId]
   );
 
   // Host: Bot AI for bluffing claims at start of each round

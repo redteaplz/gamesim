@@ -754,6 +754,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         currentUserId={currentUserId}
         adapter={adapter}
         customQuestions={customQuestions}
+        musicTracks={musicTracks}
       />
     </div>
   );

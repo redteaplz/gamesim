@@ -103,9 +103,9 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
     };
   }, [adapter]);
 
-  // Subscribe to MY private hand (never when readOnly spectator)
+  // Subscribe to the active perspective player's private hand (read-only when spectating)
   useEffect(() => {
-    if (readOnly || !adapter.subscribePrivateState) return;
+    if (!adapter.subscribePrivateState) return;
     return adapter.subscribePrivateState(roomCode, currentUserId, (val) => {
       if (val) {
         const next = val as unknown as TakeFivePrivateState;
@@ -115,7 +115,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
         });
       }
     });
-  }, [readOnly, adapter, roomCode, currentUserId]);
+  }, [adapter, roomCode, currentUserId]);
 
   // Host: subscribe to __host__ secret ledger and privateActions
   useEffect(() => {
@@ -1012,12 +1012,22 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
         </div>
       )}
 
-      {/* Player Hand Section (hidden during readOnly spectator or finished) */}
-      {!readOnly && state.phase !== 'finished' && (
+      {/* Player Hand Section (shows watched player's hand read-only when spectating) */}
+      {state.phase !== 'finished' && (
         <div className="rounded-3xl border border-stone-200 bg-white/95 p-3 shadow-md">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-black text-stone-800">
-              {state.phase === 'select' ? (
+              {readOnly ? (
+                <span className="inline-flex items-center gap-1.5 text-sky-800">
+                  <Eye className="h-3.5 w-3.5" />
+                  正在觀看「{me?.name || '玩家'}」的手牌（剩 {privateState.hand.length} 張）
+                  {myLockedCard !== null && (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800">
+                      本回合蓋牌：{myLockedCard}
+                    </span>
+                  )}
+                </span>
+              ) : state.phase === 'select' ? (
                 mySubmitted ? (
                   <span className="inline-flex items-center gap-1 text-emerald-700">
                     <Check className="h-3.5 w-3.5" /> 已蓋牌鎖定（{myLockedCard}），等待其他玩家（{submittedCount}/{state.playerOrder.length}）
@@ -1043,7 +1053,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
               )}
             </div>
 
-            {state.phase === 'select' && !mySubmitted && activePickedCard !== null && (
+            {!readOnly && state.phase === 'select' && !mySubmitted && activePickedCard !== null && (
               <button
                 type="button"
                 onClick={() => handleConfirmPlay(activePickedCard)}
@@ -1057,11 +1067,11 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
 
           <div className="flex flex-wrap justify-center gap-1.5 pt-2 sm:gap-2">
             {privateState.hand.map((card) => {
-              const isSelected = activePickedCard === card;
+              const isSelected = !readOnly && activePickedCard === card;
               const isLocked = mySubmitted && myLockedCard === card;
-              const disabled = state.phase !== 'select' || mySubmitted;
+              const disabled = readOnly || state.phase !== 'select' || mySubmitted;
               const riskTarget =
-                state.phase === 'select' && !mySubmitted
+                !readOnly && state.phase === 'select' && !mySubmitted
                   ? findTargetRowIndex(state.rows, card)
                   : null;
               const isRisky =
@@ -1076,7 +1086,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
                   card={card}
                   selected={isSelected || isLocked}
                   danger={!disabled && isRisky && !isSelected}
-                  disabled={disabled && !isLocked}
+                  disabled={!readOnly && disabled && !isLocked}
                   onClick={
                     disabled
                       ? undefined
@@ -1093,18 +1103,11 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
               );
             })}
           </div>
-          {!mySubmitted && state.phase === 'select' && (
+          {!readOnly && !mySubmitted && state.phase === 'select' && (
             <p className="mt-2 text-center text-[10px] font-bold text-stone-400">
               小提示：再點一次已選中的牌也可直接鎖定出牌；紅框代表依目前牌面可能會爆列或被迫收排。
             </p>
           )}
-        </div>
-      )}
-
-      {/* Spectator Footer Hint */}
-      {readOnly && state.phase !== 'finished' && (
-        <div className="rounded-2xl border border-sky-200 bg-sky-50 px-3 py-2 text-center text-xs font-bold text-sky-800">
-          觀戰模式：可即時觀看牌桌 4 列與逐張落牌動畫（玩家暗手牌已隱藏）。
         </div>
       )}
 
