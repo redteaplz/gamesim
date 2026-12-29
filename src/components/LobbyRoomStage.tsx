@@ -2952,8 +2952,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       const isPicker = Boolean(pickerId && player.id === pickerId);
       const hasAnswered = answeredSet.has(player.id);
       const roundResult = resultMap.get(player.id);
+      const isInGame = Boolean(playingIdSet?.has(player.id));
       const showReadyBadge =
         isWaiting &&
+        !isInGame &&
         !isHost &&
         !isOffline &&
         player.ready &&
@@ -3009,7 +3011,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             tone: 'bg-white/95 text-amber-600 border-amber-200',
           };
         }
-      } else if (bubbleText) {
+      } else if (!isInGame && bubbleText) {
         statusChip = {
           text: bubbleText,
           tone: isChatBubble
@@ -3106,7 +3108,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 | null) ?? null),
       };
 
-      return { player, isHost, isMe, isOffline, compactBody, isGiant, statusChip, snap };
+      return { player, isHost, isMe, isOffline, isInGame, compactBody, isGiant, statusChip, snap };
     }).filter((item): item is NonNullable<typeof item> => item !== null);
   }, [
     sortedPlayers,
@@ -3813,7 +3815,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         )}
 
         {/* Crisp HTML Nameplates & Speech/Status Bubbles — locked to PixiJS at 60fps via direct DOM transform */}
-        {playerRenderList.map(({ player, isHost, isMe, isOffline, compactBody, statusChip }) => (
+        {playerRenderList.map(({ player, isHost, isMe, isOffline, isInGame, compactBody, statusChip }) => (
           <React.Fragment key={`ov-${player.id}`}>
             <div
               ref={(el) => {
@@ -3846,14 +3848,20 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       ? 'px-1 py-0 text-[8px] leading-tight sm:text-[9px]'
                       : 'px-1 py-0 text-[9px] leading-tight sm:px-1.5 sm:py-0.5 sm:text-[10px]'
                 } ${
-                  isMe
-                    ? 'bg-stone-900 text-white ring-1 ring-amber-300 sm:ring-2'
-                    : 'bg-white/95 text-stone-800 ring-1 ring-stone-300/80'
+                  isInGame
+                    ? 'bg-cyan-500 text-slate-950 ring-1 ring-cyan-100 sm:ring-2'
+                    : isMe
+                      ? 'bg-stone-900 text-white ring-1 ring-amber-300 sm:ring-2'
+                      : 'bg-white/95 text-stone-800 ring-1 ring-stone-300/80'
                 }`}
               >
                 <span
                   className={`h-1 w-1 shrink-0 rounded-full sm:h-1.5 sm:w-1.5 ${
-                    player.online ? 'bg-emerald-500' : 'bg-stone-400'
+                    isInGame
+                      ? 'animate-pulse bg-white'
+                      : player.online
+                        ? 'bg-emerald-500'
+                        : 'bg-stone-400'
                   }`}
                 />
                 {isHost && (

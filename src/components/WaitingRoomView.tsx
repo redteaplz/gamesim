@@ -511,10 +511,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     };
   }, []);
 
-  // Auto-kick non-host, non-bot players who stay offline for 60s in waiting room
+  // Auto-kick non-host, non-bot players who stay offline for 60s in waiting room (disabled in New Year theme)
   const OFFLINE_AUTO_KICK_MS = 60_000;
   useEffect(() => {
-    if (!isHost || room.meta.status !== 'waiting') {
+    if (!isHost || room.meta.status !== 'waiting' || isNewYear) {
       offlineSinceRef.current.clear();
       return;
     }
@@ -572,7 +572,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     syncOfflineMap();
     const interval = window.setInterval(syncOfflineMap, 1000);
     return () => window.clearInterval(interval);
-  }, [isHost, room.meta.status, room.meta.hostId, room.meta.code, adapter]);
+  }, [isHost, room.meta.status, isNewYear, room.meta.hostId, room.meta.code, adapter]);
 
   // Resolve chair conflicts by seat-claim timestamp (pos.t first, then joinedAt/id tiebreaker),
   // and yield immediately if this client just reconnected into an already-occupied chair.
