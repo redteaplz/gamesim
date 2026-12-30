@@ -19,6 +19,7 @@ import { buildGameFeedClearPatch, buildReturnToWaitingPlayersPatch } from '../..
 import type { RoomAdapter, RoomData } from '../../platform/types';
 import { generateId, sfx } from '../../platform/utils';
 import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
+import { InGameChatPanel } from '../card-core/InGameChatPanel';
 import {
   isPlayerOfflinePastGrace,
   pruneProcessedIds,
@@ -1137,6 +1138,19 @@ type WerewolfActionInput =
       )}
 
       {/* Rule Guide Modal */}
+      <InGameChatPanel
+        roomCode={roomCode}
+        bucket="game"
+        currentUserId={currentUserId}
+        currentUserName={room.players[currentUserId]?.name || '玩家'}
+        currentUserColor={room.players[currentUserId]?.color}
+        adapter={adapter}
+        readOnly={readOnly}
+        title="即時聊天室（本局討論）"
+        tone="indigo"
+        defaultOpen
+      />
+
       <RuleGuideModal
         open={rulesOpen}
         onClose={() => setRulesOpen(false)}

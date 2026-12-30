@@ -354,6 +354,18 @@ export interface RoomAdapter {
   ): () => void;
   clearDrawStrokes?(code: string): Promise<void>;
   removeDrawStrokes?(code: string, strokeIds: string[]): Promise<void>;
+  sendGameChatMessage?(
+    code: string,
+    bucket: string,
+    msgId: string,
+    payload: { uid: string; name: string; color?: string; text: string }
+  ): Promise<void>;
+  subscribeGameChat?(
+    code: string,
+    bucket: string,
+    onUpdate: (messages: GameChatMessage[]) => void
+  ): () => void;
+  clearGameChat?(code: string, bucket?: string): Promise<void>;
   recordHistory?(entry: GameHistoryEntry): Promise<void>;
   updateHistory?(
     historyId: string,
@@ -365,4 +377,13 @@ export interface RoomAdapter {
   ): Promise<void>;
   getServerNow(): number;
   getServerTimestamp(): unknown;
+}
+
+export interface GameChatMessage {
+  id: string;
+  uid: string;
+  name: string;
+  color?: string;
+  text: string;
+  at: number;
 }

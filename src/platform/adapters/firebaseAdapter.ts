@@ -22,6 +22,7 @@ import {
 import { randomFloorSpot } from '../roomGeometry';
 import type {
   FirebaseClientConfig,
+  GameChatMessage,
   GameHistoryEntry,
   GameHistoryPlayerRecord,
   GardenPlotActionResult,
@@ -415,6 +416,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       remove(ref(this.db, `privateStates/${upper}`)).catch(() => {}),
       remove(ref(this.db, `privateActions/${upper}`)).catch(() => {}),
       remove(ref(this.db, `drawStrokes/${upper}`)).catch(() => {}),
+      remove(ref(this.db, `gameChat/${upper}`)).catch(() => {}),
     ]);
     await remove(ref(this.db, this.roomPath(upper))).catch(() => {});
   }
@@ -980,7 +982,67 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       remove(ref(this.db, this.privateStatesPath(code))).catch(() => {}),
       remove(ref(this.db, this.privateActionsPath(code))).catch(() => {}),
       remove(ref(this.db, this.drawStrokesPath(code))).catch(() => {}),
+      remove(ref(this.db, this.gameChatPath(code))).catch(() => {}),
     ]);
+  }
+
+  private gameChatPath(code: string, bucket = '', msgId = ''): string {
+    const upper = code.trim().toUpperCase();
+    if (!bucket) return `gameChat/${upper}`;
+    if (!msgId) return `gameChat/${upper}/${bucket}`;
+    return `gameChat/${upper}/${bucket}/${msgId}`;
+  }
+
+  async sendGameChatMessage(
+    code: string,
+    bucket: string,
+    msgId: string,
+    payload: { uid: string; name: string; color?: string; text: string }
+  ): Promise<void> {
+    await set(ref(this.db, this.gameChatPath(code, bucket, msgId)), {
+      uid: payload.uid,
+      name: payload.name.slice(0, 20),
+      ...(payload.color ? { color: payload.color } : {}),
+      text: payload.text.slice(0, 80),
+      at: serverTimestamp(),
+    });
+  }
+
+  subscribeGameChat(
+    code: string,
+    bucket: string,
+    onUpdate: (messages: GameChatMessage[]) => void
+  ): () => void {
+    const chatRef = ref(this.db, this.gameChatPath(code, bucket));
+    return onValue(
+      chatRef,
+      (snap) => {
+        const raw = snap.val() as Record<string, Omit<GameChatMessage, 'id'>> | null;
+        if (!raw) {
+          onUpdate([]);
+          return;
+        }
+        const list = Object.entries(raw)
+          .filter(([, m]) => Boolean(m && typeof m.text === 'string' && typeof m.uid === 'string'))
+          .map(([id, m]) => ({
+            id,
+            uid: m.uid,
+            name: m.name || '玩家',
+            ...(m.color ? { color: m.color } : {}),
+            text: m.text,
+            at: Number(m.at) || 0,
+          }))
+          .sort((a, b) => a.at - b.at);
+        onUpdate(list);
+      },
+      (err) => {
+        console.warn('Firebase gameChat subscription error:', err);
+      }
+    );
+  }
+
+  async clearGameChat(code: string, bucket?: string): Promise<void> {
+    await remove(ref(this.db, this.gameChatPath(code, bucket))).catch(() => {});
   }
 
   private drawStrokesPath(code: string, strokeId = ''): string {

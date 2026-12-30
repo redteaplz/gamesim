@@ -23,7 +23,9 @@ export interface WerewolfSettings {
   /** Voting countdown in seconds */
   voteTimeSec: 20 | 30 | 45;
   /** Preset deck mode */
-  presetId: 'standard' | 'chaos' | 'tanner';
+  presetId: 'standard' | 'chaos' | 'tanner' | 'custom';
+  /** Custom role pool when presetId === 'custom' (length must equal playerCount + 3) */
+  customRoles?: WerewolfRoleId[];
 }
 
 export interface WerewolfPlayerPublic {

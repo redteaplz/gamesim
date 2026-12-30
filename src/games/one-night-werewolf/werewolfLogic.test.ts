@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerState } from '../../platform/types';
+import { buildWerewolfDeck, validateWerewolfCustomDeck } from './roles';
 import {
   createDefaultWerewolfSettings,
   createInitialWerewolfGame,
@@ -179,5 +180,31 @@ describe('werewolfLogic', () => {
     const outcome = resolveWerewolfVotes(state, hostSecret);
     expect(outcome.eliminatedIds).toEqual(expect.arrayContaining(['p1', 'p2']));
     expect(outcome.winnerTeam).toBe('village');
+  });
+
+  it('validates and builds custom Werewolf decks against base rules', () => {
+    const validCustom: WerewolfRoleId[] = [
+      'werewolf',
+      'seer',
+      'robber',
+      'mason',
+      'mason',
+      'tanner',
+    ];
+    expect(validateWerewolfCustomDeck(validCustom, 3).ok).toBe(true);
+    expect(buildWerewolfDeck(3, 'custom', validCustom)).toEqual(validCustom);
+
+    // Reject missing werewolf
+    const noWolf: WerewolfRoleId[] = ['villager', 'seer', 'robber', 'drunk', 'tanner', 'hunter'];
+    expect(validateWerewolfCustomDeck(noWolf, 3).ok).toBe(false);
+    // Fallback to standard deck when invalid
+    expect(buildWerewolfDeck(3, 'custom', noWolf)).toEqual(buildWerewolfDeck(3, 'standard'));
+
+    // Reject unpaired mason
+    const oddMason: WerewolfRoleId[] = ['werewolf', 'mason', 'seer', 'robber', 'drunk', 'villager'];
+    expect(validateWerewolfCustomDeck(oddMason, 3).ok).toBe(false);
+
+    // Reject wrong count
+    expect(validateWerewolfCustomDeck(['werewolf', 'seer'], 3).ok).toBe(false);
   });
 });

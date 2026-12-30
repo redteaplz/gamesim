@@ -22,6 +22,7 @@ import {
   pruneProcessedIds,
 } from '../card-core/progressionSafety';
 import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
+import { InGameChatPanel } from '../card-core/InGameChatPanel';
 import { RolePill, TimeBombCardSlot, WireCardFace } from './TimeBombCard';
 import {
   applyTimeBombAction,
@@ -259,6 +260,9 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
         if (dirty) {
           const cleanState = JSON.parse(JSON.stringify(stateCopy)) as TimeBombGameState;
           const cleanSecret = JSON.parse(JSON.stringify(secretCopy)) as TimeBombHostSecret;
+          if (cleanState.round > rawState.round && adapter.clearGameChat) {
+            writes.push(adapter.clearGameChat(roomCode, `r${rawState.round}`).catch(() => {}));
+          }
           latestStateRef.current = cleanState;
           hostSecretRef.current = cleanSecret;
           hostPrivatesRef.current = privCopy;
@@ -646,7 +650,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
       <RuleGuideModal
         open={rulesOpen}
         onClose={() => setRulesOpen(false)}
-        title="拆彈危機・規則速查卡"
+        title="驚爆倫敦・規則速查卡"
         accentClass="from-emerald-700 to-teal-700"
       >
         <div className="space-y-3">
@@ -1020,6 +1024,19 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
           </div>
         </div>
       </div>
+
+      <InGameChatPanel
+        roomCode={roomCode}
+        bucket={`r${gameState.round}`}
+        currentUserId={currentUserId}
+        currentUserName={room.players[currentUserId]?.name || '玩家'}
+        currentUserColor={room.players[currentUserId]?.color}
+        adapter={adapter}
+        readOnly={readOnly}
+        title={`即時聊天室（第 ${gameState.round} 輪）`}
+        tone="emerald"
+        defaultOpen
+      />
     </motion.div>
   );
 };

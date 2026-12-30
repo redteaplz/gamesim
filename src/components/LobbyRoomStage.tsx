@@ -2687,34 +2687,19 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     const now = getNowRef.current();
     const dreamCount = collectedDreamIds.length;
 
-    const pool: Array<{ id: SoupEffectId; label: string }> = [];
-    if (dreamCount >= 2) pool.push({ id: 'glow', label: '✨ 發光' });
-    if (dreamCount >= 4) pool.push({ id: 'giant', label: '🍄 變大' });
-    if (dreamCount >= 6) pool.push({ id: 'cat_form', label: '🐱 變成貓咪' });
-    if (dreamCount >= 8) pool.push({ id: 'ac_happy', label: '🌸 開心小花' });
-
-    if (pool.length === 0) {
+    if (dreamCount < 8) {
       sfx.coffeeSip();
       showPlazaNotice(
-        dreamCount === 0
-          ? '🥣 喝了一口暖呼呼的湯～集滿 2 種夢幻食材就能解鎖特效！'
-          : '🥣 喝了一口暖呼呼的湯～再集 1 種夢幻食材就能發光囉！'
+        `🥣 喝了一口暖呼呼的湯～（已集齊 ${dreamCount}/8 種夢幻食材，全部收集完成後可解鎖🌸開心小花特效！）`
       );
       return;
     }
 
-    const chosen = pool[Math.floor(Math.random() * pool.length)];
-    if (chosen.id === 'giant') sfx.marioGrow();
-    else sfx.newyearFanfare();
-
-    showPlazaNotice(
-      pool.length === 1
-        ? `🥣 喝下夢幻火鍋湯！獲得特效：${chosen.label}（10s）`
-        : `🥣 喝下夢幻火鍋湯！隨機抽中特效：${chosen.label}（10s）`
-    );
+    sfx.newyearFanfare();
+    showPlazaNotice('🌸 集滿 8 種夢幻食材！喝下黃金神湯，獲得「開心小花」特效（10s）！');
     onUpdatePlazaPlayer?.({
       soupBuff: {
-        effects: [chosen.id],
+        effects: ['ac_happy'],
         until: now + 10_000,
         dead: false,
         t: now,
@@ -4231,6 +4216,30 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 ? '🎇 已點燃仙女棒！金色火花將持續 10 秒～'
                 : '🎈 已拿到氣球！10 秒後氣球會飄向天空飛走喔～';
           showPlazaNotice(meta);
+        }}
+        onBuyEffect={(effectId, costPts) => {
+          const now = getNowRef.current();
+          if (effectId === 'giant') sfx.marioGrow();
+          else sfx.newyearFanfare();
+          onUpdatePlazaPlayer?.(
+            {
+              soupBuff: {
+                effects: [effectId],
+                until: now + 15_000,
+                dead: false,
+                t: now,
+              },
+            },
+            { plazaPtsDelta: -costPts }
+          );
+          setGachaponOpen(false);
+          const msg =
+            effectId === 'glow'
+              ? '🔦 已開啟舞台聚光燈特效！光芒將照亮你 15 秒～'
+              : effectId === 'giant'
+                ? '🍄 已兌換變大特效！巨大化持續 15 秒～'
+                : '🐱 已兌換變貓咪特效！快去嚇嚇廣場橘貓吧（15 秒）～';
+          showPlazaNotice(msg);
         }}
         onEquipOutfit={(outfitId: string | null) => {
           onUpdatePlazaPlayer?.({ nyOutfit: outfitId });

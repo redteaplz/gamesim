@@ -89,16 +89,17 @@ export class FollowerPetEntity {
       this.yPx += (goalY - this.yPx) * followRate;
     }
 
+    const distToGoal = Math.hypot(goalX - this.xPx, goalY - this.yPx);
+    const walkFactor = Math.min(1, Math.max(0, (distToGoal - 1.5) / 10));
+
     const bob =
-      this.kind === 'duck'
-        ? -Math.abs(Math.sin(t * 7.2)) * 2.2
-        : this.kind === 'fox' || this.kind === 'snowman'
-          ? -Math.abs(Math.sin(t * 6.4)) * 3.0
-          : this.kind === 'shiba' || this.kind === 'kitty'
-            ? -Math.abs(Math.sin(t * 6.0)) * 2.4
-            : this.kind === 'luck'
-              ? Math.sin(t * 3.6) * 4.2
-              : Math.sin(t * 5.2) * 3.6;
+      this.kind === 'duck' || this.kind === 'ingot'
+        ? -Math.abs(Math.sin(t * 7.2)) * (0.4 + walkFactor * 1.4)
+        : this.kind === 'fox' || this.kind === 'snowman' || this.kind === 'shiba' || this.kind === 'kitty'
+          ? -Math.abs(Math.sin(t * 10.5)) * (0.9 * walkFactor)
+          : this.kind === 'luck'
+            ? Math.sin(t * 3.6) * 4.2
+            : Math.sin(t * 5.2) * 3.6;
 
     // Spring pop-in / shrink-out curve
     const popScale =
@@ -111,24 +112,31 @@ export class FollowerPetEntity {
     this.container.zIndex = Math.round(targetPlayerYPx * 0.1) - 1;
     this.container.alpha = Math.min(1, this.scaleProgress * 1.3);
 
-    // Subtle waddle/facing tilt
+    // Subtle waddle/facing tilt (keep quadruped paws level on the ground)
+    const isQuadruped =
+      this.kind === 'shiba' ||
+      this.kind === 'kitty' ||
+      this.kind === 'fox' ||
+      this.kind === 'snowman';
     const tilt =
       this.kind === 'devil'
         ? Math.sin(t * 4.1) * 0.12
         : this.kind === 'duck' || this.kind === 'ingot'
-          ? Math.sin(t * 7.2) * 0.11
-          : Math.sin(t * 2.8) * 0.06;
+          ? Math.sin(t * 7.2) * (0.05 + walkFactor * 0.08)
+          : isQuadruped
+            ? Math.sin(t * 10.5) * 0.025 * walkFactor
+            : Math.sin(t * 2.8) * 0.06;
     this.bodyG.scale.set(faceSign * s, s);
     this.bodyG.rotation = tilt * faceSign;
     this.fxG.scale.set(s, s);
 
-    // Shadow on the ground beneath pet
-    const shadowScale = (1 - (bob + 4.5) * 0.025) * s;
+    // Shadow on the ground directly beneath paws
+    const shadowScale = (1 - (isGrounded ? -bob : bob + 4.5) * 0.025) * s;
     this.shadowG.clear();
-    this.shadowG.position.set(0, ((isGrounded ? 4 : 18) - bob) * s);
+    this.shadowG.position.set(0, ((isGrounded ? 4.2 : 18) - bob) * s);
     this.shadowG
-      .ellipse(0, 0, 10 * Math.max(0.5, shadowScale), 3.6 * Math.max(0.5, shadowScale))
-      .fill({ color: 0x1c1917, alpha: 0.24 });
+      .ellipse(0, 0, (isQuadruped ? 11.2 : 10) * Math.max(0.5, shadowScale), 3.4 * Math.max(0.5, shadowScale))
+      .fill({ color: 0x1c1917, alpha: isGrounded ? 0.28 : 0.22 });
 
     switch (this.kind) {
       case 'luck':
@@ -138,14 +146,14 @@ export class FollowerPetEntity {
         this.drawLittleDevil(t);
         break;
       case 'shiba':
-        this.drawMiniShiba(t);
+        this.drawMiniShiba(t, walkFactor);
         break;
       case 'kitty':
-        this.drawCalicoKitty(t);
+        this.drawCalicoKitty(t, walkFactor);
         break;
       case 'fox':
       case 'snowman':
-        this.drawMiniFox(t);
+        this.drawMiniFox(t, walkFactor);
         break;
       case 'duck':
       case 'ingot':
@@ -326,29 +334,38 @@ export class FollowerPetEntity {
     g.poly([0.8, -12.8, 1.8, -10.8, 2.6, -13]).fill(0xffffff);
   }
 
-  private drawMiniShiba(t: number): void {
+  private drawMiniShiba(t: number, walkFactor = 0): void {
     const g = this.bodyG;
     const fx = this.fxG;
     g.clear();
     fx.clear();
 
-    // Curled fluffy tail wagging fast
+    const phase = t * 10.5;
+    const swingA = Math.sin(phase) * 2.4 * walkFactor;
+    const liftA = Math.max(0, Math.cos(phase)) * 1.4 * walkFactor;
+    const swingB = -swingA;
+    const liftB = Math.max(0, -Math.cos(phase)) * 1.4 * walkFactor;
+
+    // Curled fluffy tail wagging
     const wag = Math.sin(t * 10) * 0.25;
-    g.ellipse(-10.5, -5.5 + wag * 3, 4.5, 3.6)
+    g.ellipse(-10.5, -5.8 + wag * 3, 4.5, 3.6)
       .fill(0xea9a43)
       .stroke({ color: 0x78350f, width: 1.2 });
-    g.circle(-11, -7.2 + wag * 3, 2.2).fill(0xfffbeb);
+    g.circle(-11, -7.5 + wag * 3, 2.2).fill(0xfffbeb);
+
+    // Far-side legs (back-left & front-left, slightly darker & tucked behind body)
+    g.roundRect(-8.0 + swingB, -1.2 - liftB, 3.1, 5.4, 1.4).fill(0xe7dcc6).stroke({ color: 0x78350f, width: 0.9 });
+    g.roundRect(1.6 + swingA, -1.2 - liftA, 3.1, 5.4, 1.4).fill(0xe7dcc6).stroke({ color: 0x78350f, width: 0.9 });
 
     // Chubby body + cream belly
-    g.ellipse(0, -3.5, 9.2, 6.2)
+    g.ellipse(0, -4.0, 9.2, 5.8)
       .fill(0xea9a43)
       .stroke({ color: 0x78350f, width: 1.4 });
-    g.ellipse(1.5, -1.5, 5.2, 3.2).fill(0xfffbeb);
+    g.ellipse(1.5, -2.0, 5.2, 3.0).fill(0xfffbeb);
 
-    // Tiny paws
-    const stride = Math.sin(t * 8) * 1.6;
-    g.roundRect(-5.5 + stride, -0.5, 3.6, 4.2, 1.8).fill(0xfffbeb).stroke({ color: 0x78350f, width: 1 });
-    g.roundRect(3 - stride, -0.5, 3.6, 4.2, 1.8).fill(0xfffbeb).stroke({ color: 0x78350f, width: 1 });
+    // Near-side legs (back-right & front-right, diagonal trot planted on y = 4.2)
+    g.roundRect(-5.2 + swingA, -1.0 - liftA, 3.3, 5.4, 1.5).fill(0xfffbeb).stroke({ color: 0x78350f, width: 1.0 });
+    g.roundRect(4.4 + swingB, -1.0 - liftB, 3.3, 5.4, 1.5).fill(0xfffbeb).stroke({ color: 0x78350f, width: 1.0 });
 
     // Round Shiba head + ears
     g.poly([-6, -15, -7.5, -23.5, -0.8, -18.5]).fill(0xea9a43).stroke({ color: 0x78350f, width: 1.2, join: 'round' });
@@ -375,32 +392,41 @@ export class FollowerPetEntity {
     g.ellipse(1.8, -9.2, 1.4, 1.8).fill(0xfb7185);
   }
 
-  private drawCalicoKitty(t: number): void {
+  private drawCalicoKitty(t: number, walkFactor = 0): void {
     const g = this.bodyG;
     const fx = this.fxG;
     g.clear();
     fx.clear();
 
+    const phase = t * 10.5;
+    const swingA = Math.sin(phase) * 2.2 * walkFactor;
+    const liftA = Math.max(0, Math.cos(phase)) * 1.3 * walkFactor;
+    const swingB = -swingA;
+    const liftB = Math.max(0, -Math.cos(phase)) * 1.3 * walkFactor;
+
     // Cute curled calico tail behind hip wagging smoothly
     const tailSway = Math.sin(t * 7.2) * 3.5;
-    g.moveTo(-7, -3.5)
-      .quadraticCurveTo(-13.5, -5.5, -12.5 + tailSway * 0.5, -13.5)
+    g.moveTo(-7, -3.8)
+      .quadraticCurveTo(-13.5, -5.8, -12.5 + tailSway * 0.5, -13.5)
       .stroke({ color: 0x57534e, width: 4.8, cap: 'round' });
-    g.moveTo(-7, -3.5)
-      .quadraticCurveTo(-13.5, -5.5, -12.5 + tailSway * 0.5, -13.5)
+    g.moveTo(-7, -3.8)
+      .quadraticCurveTo(-13.5, -5.8, -12.5 + tailSway * 0.5, -13.5)
       .stroke({ color: 0xf97316, width: 2.8, cap: 'round' });
 
-    // Grounded walking calico body (no floating cloud!)
-    g.ellipse(0, -3.8, 9.0, 6.2)
+    // Far-side legs (back-left & front-left)
+    g.roundRect(-7.8 + swingB, -1.2 - liftB, 3.0, 5.4, 1.4).fill(0xe7e5e4).stroke({ color: 0x57534e, width: 0.95 });
+    g.roundRect(1.5 + swingA, -1.2 - liftA, 3.0, 5.4, 1.4).fill(0xe7e5e4).stroke({ color: 0x57534e, width: 0.95 });
+
+    // Grounded walking calico body
+    g.ellipse(0, -4.2, 9.0, 5.8)
       .fill(0xfffbeb)
       .stroke({ color: 0x57534e, width: 1.4 });
-    g.ellipse(-4.2, -5.4, 3.6, 2.8).fill(0xf97316);
-    g.ellipse(4.6, -3.0, 3.2, 2.4).fill(0x44403c);
+    g.ellipse(-4.2, -5.8, 3.6, 2.8).fill(0xf97316);
+    g.ellipse(4.6, -3.4, 3.2, 2.4).fill(0x44403c);
 
-    // Stepping little paws on the ground
-    const stride = Math.sin(t * 8.2) * 1.8;
-    g.roundRect(-5.8 + stride, -0.4, 3.6, 4.2, 1.8).fill(0xffffff).stroke({ color: 0x57534e, width: 1.1 });
-    g.roundRect(2.8 - stride, -0.4, 3.6, 4.2, 1.8).fill(0xffffff).stroke({ color: 0x57534e, width: 1.1 });
+    // Near-side legs (back-right & front-right, planted on ground line y = 4.2)
+    g.roundRect(-5.0 + swingA, -1.0 - liftA, 3.2, 5.4, 1.5).fill(0xffffff).stroke({ color: 0x57534e, width: 1.05 });
+    g.roundRect(4.2 + swingB, -1.0 - liftB, 3.2, 5.4, 1.5).fill(0xffffff).stroke({ color: 0x57534e, width: 1.05 });
 
     // Kitten ears & head
     g.poly([-7.0, -15.5, -6.5, -23.5, -0.8, -18.2]).fill(0xf97316).stroke({ color: 0x57534e, width: 1.2, join: 'round' });
@@ -421,32 +447,41 @@ export class FollowerPetEntity {
     g.circle(2.8, -5.8, 1.8).fill(0xfacc15).stroke({ color: 0xb45309, width: 0.8 });
   }
 
-  private drawMiniFox(t: number): void {
+  private drawMiniFox(t: number, walkFactor = 0): void {
     const g = this.bodyG;
     const fx = this.fxG;
     g.clear();
     fx.clear();
 
+    const phase = t * 11.0;
+    const swingA = Math.sin(phase) * 2.5 * walkFactor;
+    const liftA = Math.max(0, Math.cos(phase)) * 1.4 * walkFactor;
+    const swingB = -swingA;
+    const liftB = Math.max(0, -Math.cos(phase)) * 1.4 * walkFactor;
+
     // Big fluffy white-tipped fox tail sweeping smoothly
     const sway = Math.sin(t * 7.8) * 3.0;
-    g.moveTo(-7, -3.5)
-      .quadraticCurveTo(-16.5, -7.5 + sway * 0.4, -15.5 + sway * 0.5, -14.5)
+    g.moveTo(-7, -3.8)
+      .quadraticCurveTo(-16.5, -7.8 + sway * 0.4, -15.5 + sway * 0.5, -14.5)
       .stroke({ color: 0x7c2d12, width: 8.6, cap: 'round' });
-    g.moveTo(-7, -3.5)
-      .quadraticCurveTo(-16.5, -7.5 + sway * 0.4, -15.5 + sway * 0.5, -14.5)
+    g.moveTo(-7, -3.8)
+      .quadraticCurveTo(-16.5, -7.8 + sway * 0.4, -15.5 + sway * 0.5, -14.5)
       .stroke({ color: 0xf97316, width: 6.2, cap: 'round' });
     g.circle(-15.5 + sway * 0.5, -14.5, 3.3).fill(0xfffbeb);
 
+    // Far-side legs (back-left & front-left dark fox socks)
+    g.roundRect(-8.0 + swingB, -1.4 - liftB, 2.9, 5.6, 1.4).fill(0x2e1002).stroke({ color: 0x1c0a02, width: 0.85 });
+    g.roundRect(1.8 + swingA, -1.4 - liftA, 2.9, 5.6, 1.4).fill(0x2e1002).stroke({ color: 0x1c0a02, width: 0.85 });
+
     // Sleek warm-orange body & cream chest
-    g.ellipse(0, -3.8, 9.4, 6.0)
+    g.ellipse(0, -4.2, 9.4, 5.6)
       .fill(0xf97316)
       .stroke({ color: 0x7c2d12, width: 1.4 });
-    g.ellipse(2.8, -2.0, 5.2, 3.4).fill(0xfffbeb);
+    g.ellipse(2.8, -2.2, 5.2, 3.2).fill(0xfffbeb);
 
-    // Cute dark-brown fox socks stepping on the ground
-    const stride = Math.sin(t * 9.0) * 2.0;
-    g.roundRect(-5.8 + stride, -0.5, 3.4, 4.4, 1.6).fill(0x451a03).stroke({ color: 0x271005, width: 0.9 });
-    g.roundRect(3.0 - stride, -0.5, 3.4, 4.4, 1.6).fill(0x451a03).stroke({ color: 0x271005, width: 0.9 });
+    // Near-side legs (back-right & front-right dark fox socks planted on ground line y = 4.2)
+    g.roundRect(-5.0 + swingA, -1.1 - liftA, 3.1, 5.5, 1.5).fill(0x451a03).stroke({ color: 0x271005, width: 0.95 });
+    g.roundRect(4.5 + swingB, -1.1 - liftB, 3.1, 5.5, 1.5).fill(0x451a03).stroke({ color: 0x271005, width: 0.95 });
 
     // Large pointed fox ears with dark tips & cream insides
     g.poly([-6.2, -15.0, -8.8, -25.8, -0.4, -19.2]).fill(0xf97316).stroke({ color: 0x7c2d12, width: 1.3, join: 'round' });

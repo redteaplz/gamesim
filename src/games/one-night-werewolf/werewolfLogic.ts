@@ -36,7 +36,11 @@ export function createInitialWerewolfGame(
   privateStates: Record<string, WerewolfPrivateState>;
 } {
   const playerOrder = players.map((p) => p.id);
-  const rolePool = buildWerewolfDeck(players.length, settings.presetId);
+  const rolePool = buildWerewolfDeck(
+    players.length,
+    settings.presetId,
+    settings.customRoles
+  );
   const dealt = shuffle([...rolePool]);
   const initialRoles: Record<string, WerewolfRoleId> = {};
   const publicPlayers: Record<string, WerewolfPlayerPublic> = {};

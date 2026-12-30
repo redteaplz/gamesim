@@ -829,16 +829,77 @@ export class CrewmateRig {
     g.clear();
 
     if (isGlowing) {
-      const pulse = 1 + Math.sin(timeSec * 6.5) * 0.08;
-      g.ellipse(0, -18 * s, 26 * s * pulse, 28 * s * pulse).fill({
+      const shimmer = Math.sin(timeSec * 4.2) * 0.035;
+      const beamTopY = -126 * s;
+      const beamBotY = 4 * s;
+      const topHalf = 9 * s;
+      const botHalf = 33 * s;
+
+      // Outer soft spotlight cone
+      g.poly([
+        -topHalf * 1.15, beamTopY,
+        topHalf * 1.15, beamTopY,
+        botHalf * 1.18, beamBotY,
+        -botHalf * 1.18, beamBotY,
+      ]).fill({
+        color: 0xfef08a,
+        alpha: 0.14 + shimmer * 0.6,
+      });
+
+      // Inner bright warm-white core beam
+      g.poly([
+        -topHalf * 0.62, beamTopY + 2 * s,
+        topHalf * 0.62, beamTopY + 2 * s,
+        botHalf * 0.72, beamBotY - 1 * s,
+        -botHalf * 0.72, beamBotY - 1 * s,
+      ]).fill({
+        color: 0xfffff0,
+        alpha: 0.18 + shimmer,
+      });
+
+      // Soft rim edge beams for crisp theatrical spotlight feel
+      g.moveTo(-topHalf, beamTopY)
+        .lineTo(-botHalf * 1.05, beamBotY)
+        .stroke({ color: 0xfef9c3, width: Math.max(1, 1.3 * s), alpha: 0.28 + shimmer });
+      g.moveTo(topHalf, beamTopY)
+        .lineTo(botHalf * 1.05, beamBotY)
+        .stroke({ color: 0xfef9c3, width: Math.max(1, 1.3 * s), alpha: 0.28 + shimmer });
+
+      // Overhead lamp source glow
+      g.ellipse(0, beamTopY, 10 * s, 4 * s).fill({
+        color: 0xffffff,
+        alpha: 0.78 + shimmer * 2,
+      });
+      g.ellipse(0, beamTopY, 15 * s, 6 * s).fill({
         color: 0xfde047,
-        alpha: 0.22 + Math.sin(timeSec * 5) * 0.08,
+        alpha: 0.32,
       });
-      g.ellipse(0, 1 * s, 25 * s * pulse, 10 * s * pulse).stroke({
+
+      // Illuminated spotlight pool on the floor under the character
+      g.ellipse(0, 2 * s, 32 * s, 11.5 * s).fill({
+        color: 0xfef9c3,
+        alpha: 0.32 + shimmer * 1.5,
+      });
+      g.ellipse(0, 2 * s, 24 * s, 8.5 * s).fill({
+        color: 0xffffff,
+        alpha: 0.28 + shimmer,
+      });
+      g.ellipse(0, 2 * s, 32.5 * s, 11.8 * s).stroke({
         color: 0xfacc15,
-        width: 2.2,
-        alpha: 0.65,
+        width: Math.max(1, 1.6 * s),
+        alpha: 0.55 + shimmer * 2,
       });
+
+      // Gentle drifting dust sparkles inside the spotlight beam
+      for (let i = 0; i < 5; i++) {
+        const phase = (timeSec * 0.55 + i * 0.21) % 1;
+        const my = beamBotY - phase * (beamBotY - beamTopY - 12 * s);
+        const spread = (botHalf * 0.6) * (1 - phase * 0.65);
+        const mx = Math.sin(timeSec * 1.7 + i * 2.4) * spread;
+        const r = (1.1 + (i % 2) * 0.6) * s;
+        const a = Math.sin(phase * Math.PI) * 0.75;
+        g.circle(mx, my, r).fill({ color: 0xffffff, alpha: a });
+      }
       return;
     }
 
