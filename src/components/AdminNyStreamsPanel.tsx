@@ -15,6 +15,7 @@ import {
   extractYouTubeVideoId,
   NY_STREAM_CITY_PRESETS,
   type NyStreamChannel,
+  type NyStreamEmbedHost,
   type NyStreamsConfig,
 } from '../platform/nyStreams';
 import { generateId } from '../platform/utils';
@@ -25,7 +26,7 @@ interface AdminNyStreamsPanelProps {
   saving: boolean;
   savedNotice: boolean;
   error: string;
-  onSave: (channels: NyStreamChannel[]) => void;
+  onSave: (channels: NyStreamChannel[], embedHost: NyStreamEmbedHost) => void;
 }
 
 interface DraftChannelRow {
@@ -53,6 +54,9 @@ export const AdminNyStreamsPanel: React.FC<AdminNyStreamsPanelProps> = ({
   onSave,
 }) => {
   const [rows, setRows] = useState<DraftChannelRow[]>(() => toDraftRows(config.channels));
+  const [embedHost, setEmbedHost] = useState<NyStreamEmbedHost>(
+    () => config.embedHost ?? 'nocookie'
+  );
   const [syncedUpdatedAt, setSyncedUpdatedAt] = useState<number>(config.updatedAt);
   const [dirty, setDirty] = useState(false);
 
@@ -60,6 +64,7 @@ export const AdminNyStreamsPanel: React.FC<AdminNyStreamsPanelProps> = ({
     setSyncedUpdatedAt(config.updatedAt);
     if (!dirty) {
       setRows(toDraftRows(config.channels));
+      setEmbedHost(config.embedHost ?? 'nocookie');
     }
   }
 
@@ -108,7 +113,7 @@ export const AdminNyStreamsPanel: React.FC<AdminNyStreamsPanelProps> = ({
       }))
       .filter((ch) => ch.name || ch.videoId);
     setDirty(false);
-    onSave(payload);
+    onSave(payload, embedHost);
   };
 
   const existingNames = new Set(rows.map((r) => r.name.trim()));
@@ -153,6 +158,53 @@ export const AdminNyStreamsPanel: React.FC<AdminNyStreamsPanelProps> = ({
           {error}
         </div>
       )}
+
+      {/* YouTube embed host toggle */}
+      <div className="mt-4 rounded-2xl border border-purple-100 bg-purple-50/40 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-black text-stone-800">嵌入播放網域</div>
+            <p className="mt-0.5 text-[11px] font-medium text-stone-500">
+              切換後需點擊下方「儲存頻道清單」才會同步生效。
+            </p>
+          </div>
+          <div className="inline-flex rounded-xl border border-purple-200 bg-white p-1 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => {
+                setDirty(true);
+                setEmbedHost('nocookie');
+              }}
+              className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-black transition ${
+                embedHost === 'nocookie'
+                  ? 'bg-purple-600 text-white shadow-2xs'
+                  : 'text-stone-600 hover:bg-purple-50'
+              }`}
+            >
+              youtube-nocookie.com
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDirty(true);
+                setEmbedHost('standard');
+              }}
+              className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-black transition ${
+                embedHost === 'standard'
+                  ? 'bg-purple-600 text-white shadow-2xs'
+                  : 'text-stone-600 hover:bg-purple-50'
+              }`}
+            >
+              www.youtube.com
+            </button>
+          </div>
+        </div>
+        <p className="mt-1.5 text-[10.5px] font-semibold text-purple-800/80">
+          {embedHost === 'nocookie'
+            ? '隱私強化模式：減少追蹤 Cookie，但不會讀取 Google 登入狀態（Premium 使用者可能仍會看到廣告）。'
+            : '標準嵌入模式：允許瀏覽器帶入已登入的 YouTube Premium 身分（是否免廣告仍視各瀏覽器第三方 Cookie 設定而定）。'}
+        </p>
+      </div>
 
       {/* Quick-add city buttons */}
       <div className="mt-4 flex flex-wrap items-center gap-1.5">

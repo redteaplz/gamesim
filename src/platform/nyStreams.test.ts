@@ -24,19 +24,21 @@ describe('nyStreams', () => {
     expect(extractYouTubeVideoId('')).toBeNull();
   });
 
-  it('builds nocookie embed URLs with mute and playsinline params', () => {
+  it('builds nocookie and standard embed URLs with mute and playsinline params', () => {
     const mutedUrl = buildYouTubeEmbedUrl('dQw4w9WgXcQ', true);
     expect(mutedUrl).toContain('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?');
     expect(mutedUrl).toContain('mute=1');
     expect(mutedUrl).toContain('playsinline=1');
 
-    const unmutedUrl = buildYouTubeEmbedUrl('https://youtu.be/dQw4w9WgXcQ', false);
-    expect(unmutedUrl).toContain('mute=0');
+    const standardUrl = buildYouTubeEmbedUrl('https://youtu.be/dQw4w9WgXcQ', false, 'standard');
+    expect(standardUrl).toContain('https://www.youtube.com/embed/dQw4w9WgXcQ?');
+    expect(standardUrl).toContain('mute=0');
   });
 
   it('normalizes array and RTDB object maps safely and deduplicates IDs', () => {
     const cfg = normalizeNyStreamsConfig({
       updatedAt: 1234,
+      embedHost: 'standard',
       channels: {
         a: { id: 'ch1', name: ' 彰化 ', videoId: 'https://youtu.be/dQw4w9WgXcQ', enabled: true },
         b: { id: 'ch1', name: '台北 101', videoId: 'invalid', enabled: false },
@@ -44,6 +46,7 @@ describe('nyStreams', () => {
       },
     });
     expect(cfg.updatedAt).toBe(1234);
+    expect(cfg.embedHost).toBe('standard');
     expect(cfg.channels).toHaveLength(2);
     expect(cfg.channels[0]).toEqual({
       id: 'ch1',
@@ -54,5 +57,7 @@ describe('nyStreams', () => {
     expect(cfg.channels[1].id).toBe('ch1_1');
     expect(cfg.channels[1].videoId).toBe('');
     expect(cfg.channels[1].enabled).toBe(false);
+
+    expect(normalizeNyStreamsConfig({ updatedAt: 1, channels: [] }).embedHost).toBe('nocookie');
   });
 });

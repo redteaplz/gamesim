@@ -426,12 +426,15 @@ export const AdminView: React.FC = () => {
     }
   }, [activeTab, firebaseConfigured, user, accessDenied]);
 
-  const handleSaveNyStreams = async (channels: NyStreamChannel[]) => {
+  const handleSaveNyStreams = async (
+    channels: NyStreamChannel[],
+    embedHost: NyStreamsConfig['embedHost'] = 'nocookie'
+  ) => {
     setNyStreamsSaving(true);
     setNyStreamsError('');
     setNyStreamsSavedNotice(false);
     try {
-      const saved = await saveAdminNyStreams(channels);
+      const saved = await saveAdminNyStreams(channels, embedHost);
       setNyStreams(saved);
       setNyStreamsSavedNotice(true);
       window.setTimeout(() => setNyStreamsSavedNotice(false), 2200);
@@ -1163,7 +1166,9 @@ export const AdminView: React.FC = () => {
                     saving={nyStreamsSaving}
                     savedNotice={nyStreamsSavedNotice}
                     error={nyStreamsError}
-                    onSave={(channels) => void handleSaveNyStreams(channels)}
+                    onSave={(channels, embedHost) =>
+                      void handleSaveNyStreams(channels, embedHost)
+                    }
                   />
                   <AdminThemePanel
                     activeTheme={appTheme}
