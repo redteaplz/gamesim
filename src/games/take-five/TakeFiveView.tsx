@@ -52,6 +52,7 @@ interface TakeFiveViewProps {
   adapter: RoomAdapter;
   onBackToLobby: () => void;
   onReturnToWaiting?: () => Promise<void>;
+  onReturnToRoom?: () => void;
   onReplay?: () => Promise<void>;
   /** Read-only spectator mode (hides private hands and disables actions) */
   readOnly?: boolean;
@@ -68,6 +69,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
   adapter,
   onBackToLobby,
   onReturnToWaiting,
+  onReturnToRoom,
   onReplay,
   readOnly = false,
 }) => {
@@ -1119,6 +1121,15 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
                     回到等待室調整設定
                   </button>
                 </>
+              )}
+              {!isHost && !readOnly && onReturnToRoom && (
+                <button
+                  type="button"
+                  onClick={onReturnToRoom}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+                >
+                  <ArrowLeft className="h-4 w-4" /> 回到房間
+                </button>
               )}
               {!readOnly && (
                 <button

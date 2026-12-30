@@ -29,6 +29,7 @@ export interface GameModuleRenderContext {
   adapter: RoomAdapter;
   onLeave: () => Promise<void>;
   onReturnToWaiting: () => Promise<void>;
+  onReturnToRoom?: () => void;
   onReplay?: () => Promise<void>;
   topBarEl: HTMLDivElement | null;
   customQuestions: QuizQuestion[] | null;
@@ -144,6 +145,7 @@ export const GAME_MODULES: Record<string, GameModule> = {
         customQuestions={ctx.customQuestions}
         adapter={ctx.adapter}
         onBackToLobby={() => void ctx.onLeave()}
+        onReturnToRoom={ctx.onReturnToRoom}
         hideStage
         topBarTarget={ctx.topBarEl}
         onRemainingSecChange={ctx.onRemainingSecChange}
@@ -166,6 +168,7 @@ export const GAME_MODULES: Record<string, GameModule> = {
         tracks={ctx.musicTracks}
         adapter={ctx.adapter}
         onBackToLobby={() => void ctx.onLeave()}
+        onReturnToRoom={ctx.onReturnToRoom}
         hideStage
         topBarTarget={ctx.topBarEl}
         onTurntableSpinningChange={ctx.onTurntableSpinningChange}
@@ -213,6 +216,7 @@ export const GAME_MODULES: Record<string, GameModule> = {
         adapter={ctx.adapter}
         onBackToLobby={() => void ctx.onLeave()}
         onReturnToWaiting={ctx.onReturnToWaiting}
+        onReturnToRoom={ctx.onReturnToRoom}
         onReplay={ctx.onReplay}
       />
     ),
@@ -257,6 +261,7 @@ export const GAME_MODULES: Record<string, GameModule> = {
         adapter={ctx.adapter}
         onBackToLobby={() => void ctx.onLeave()}
         onReturnToWaiting={ctx.onReturnToWaiting}
+        onReturnToRoom={ctx.onReturnToRoom}
         onReplay={ctx.onReplay}
       />
     ),
@@ -303,6 +308,7 @@ export const GAME_MODULES: Record<string, GameModule> = {
         adapter={ctx.adapter}
         onBackToLobby={ctx.onReturnToWaiting}
         onLeave={ctx.onLeave}
+        onReturnToRoom={ctx.onReturnToRoom}
         onReplay={ctx.onReplay}
       />
     ),
@@ -346,6 +352,7 @@ export const GAME_MODULES: Record<string, GameModule> = {
         adapter={ctx.adapter}
         onBackToLobby={() => void ctx.onLeave()}
         onReturnToWaiting={ctx.onReturnToWaiting}
+        onReturnToRoom={ctx.onReturnToRoom}
         onReplay={ctx.onReplay}
       />
     ),
@@ -389,6 +396,7 @@ export const GAME_MODULES: Record<string, GameModule> = {
         adapter={ctx.adapter}
         onBackToLobby={() => void ctx.onLeave()}
         onReturnToWaiting={ctx.onReturnToWaiting}
+        onReturnToRoom={ctx.onReturnToRoom}
         onReplay={ctx.onReplay}
       />
     ),

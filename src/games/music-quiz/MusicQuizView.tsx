@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Clock,
@@ -77,6 +78,7 @@ interface MusicQuizViewProps {
   tracks: MusicTrack[] | null;
   adapter: RoomAdapter;
   onBackToLobby: () => void;
+  onReturnToRoom?: () => void;
   hideStage?: boolean;
   topBarTarget?: HTMLElement | null;
   onTurntableSpinningChange?: (spinning: boolean) => void;
@@ -113,6 +115,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   tracks,
   adapter,
   onBackToLobby,
+  onReturnToRoom,
   hideStage = false,
   topBarTarget = null,
   onTurntableSpinningChange,
@@ -1560,6 +1563,15 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                   回到等待室調整設定
                 </button>
               </>
+            )}
+            {!isHost && !readOnly && onReturnToRoom && (
+              <button
+                type="button"
+                onClick={onReturnToRoom}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+              >
+                <ArrowLeft className="h-4 w-4" /> 回到房間
+              </button>
             )}
             <button
               onClick={onBackToLobby}

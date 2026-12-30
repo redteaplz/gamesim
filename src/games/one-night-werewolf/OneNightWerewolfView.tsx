@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  ArrowLeft,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -45,6 +46,7 @@ interface OneNightWerewolfViewProps {
   adapter: RoomAdapter;
   onBackToLobby: () => void;
   onReturnToWaiting?: () => Promise<void>;
+  onReturnToRoom?: () => void;
   onReplay?: () => Promise<void>;
   /** When true (spectator mode), strictly read-only public board without reading private roles */
   readOnly?: boolean;
@@ -62,6 +64,7 @@ export const OneNightWerewolfView: React.FC<OneNightWerewolfViewProps> = ({
   adapter,
   onBackToLobby,
   onReturnToWaiting,
+  onReturnToRoom,
   onReplay,
   readOnly = false,
 }) => {
@@ -1254,6 +1257,15 @@ type WerewolfActionInput =
                     回到等待室調整設定
                   </button>
                 </>
+              )}
+              {!isHost && !readOnly && onReturnToRoom && (
+                <button
+                  type="button"
+                  onClick={onReturnToRoom}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-white/25 bg-white/10 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-white/20"
+                >
+                  <ArrowLeft className="h-4 w-4" /> 回到房間
+                </button>
               )}
               {!readOnly && (
                 <button

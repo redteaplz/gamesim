@@ -117,6 +117,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   const isMusicQuiz = gameId === 'music-quiz';
   const isCardGame = !gameModule.usesStage;
   const [spectatorOpen, setSpectatorOpen] = useState(false);
+  const [returnedHistoryId, setReturnedHistoryId] = useState<string | null>(null);
   const status = room.meta.status;
   const isWaiting = status === 'waiting';
   const isPlaying = status === 'playing';
@@ -131,7 +132,14 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   if (spectatorOpen && !isSpectatingInWaiting) {
     setSpectatorOpen(false);
   }
-  const effectiveIsWaiting = isWaiting || isSpectatingInWaiting;
+  const currentHistoryKey = room.meta.historyId ?? 'finished';
+  if (returnedHistoryId !== null && status !== 'finished') {
+    setReturnedHistoryId(null);
+  }
+  const isLocallyReturnedToWaiting =
+    status === 'finished' && returnedHistoryId === currentHistoryKey;
+  const effectiveIsWaiting =
+    isWaiting || isSpectatingInWaiting || isLocallyReturnedToWaiting;
   const showStage = effectiveIsWaiting || (isPlaying && !isCardGame);
   const isStrictHost = Boolean(room.meta.strictHost);
 
@@ -658,7 +666,9 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           }
           isCurrentReady={waitingState?.isCurrentReady ?? false}
           onToggleReady={
-            isSpectatingInWaiting ? undefined : stageCallbacks.onToggleReady
+            isSpectatingInWaiting || isLocallyReturnedToWaiting
+              ? undefined
+              : stageCallbacks.onToggleReady
           }
           nyCountdownTargetAt={waitingState?.nyCountdownTargetAt ?? null}
           onStartTrialCountdown={stageCallbacks.onStartTrialCountdown}
@@ -677,6 +687,22 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           onSubmitHotpotDrop={stageCallbacks.onSubmitHotpotDrop}
           onLogCatAction={stageCallbacks.onLogCatAction}
         />
+      )}
+
+      {isLocallyReturnedToWaiting && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/95 px-3.5 py-2 text-xs font-bold text-amber-900 shadow-xs sm:text-sm">
+          <div className="flex items-center gap-2">
+            <span className="inline-block h-2 w-2 shrink-0 animate-ping rounded-full bg-amber-500" />
+            <span>等待房主重開房間，重開後將自動進入新一局...</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReturnedHistoryId(null)}
+            className="shrink-0 cursor-pointer rounded-xl border border-amber-300 bg-white px-3 py-1 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100"
+          >
+            查看結算
+          </button>
+        </div>
       )}
 
       {/* Active View Body (modals/notices in waiting, question/guess UI in playing, scoreboard in finished) */}
@@ -779,6 +805,10 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
               adapter,
               onLeave,
               onReturnToWaiting,
+              onReturnToRoom:
+                status === 'finished' && room.meta.hostId !== currentUserId
+                  ? () => setReturnedHistoryId(currentHistoryKey)
+                  : undefined,
               onReplay,
               topBarEl,
               customQuestions,
