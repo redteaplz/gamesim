@@ -970,7 +970,7 @@ export function drawAnimeOutfitPixi(
     }
 
     case 'ani_cooking_master': {
-      // Back: golden culinary radiance halo + Mao's spiky dark-brown hair + fluttering crimson headband tails!
+      // Back: golden culinary radiance halo + Mao's spiky dark hair + fluttering red headband tails!
       backG.circle(0, -24, 17.5).fill({ color: 0xfde047, alpha: 0.14 });
       backG.circle(0, -24, 16.5).stroke({ color: 0xfbbf24, width: 1.2, alpha: 0.55 });
       // Flowing crimson headband tails trailing behind head
@@ -990,16 +990,16 @@ export function drawAnimeOutfitPixi(
         .closePath()
         .fill(0xb91c1c)
         .stroke({ color: 0x7f1d1d, width: 1.0, join: 'round' });
-      // Mao's energetic spiky dark-brown hair silhouette
+      // Mao's energetic spiky near-black hair silhouette
       backG
         .poly([
           -14.5, -30.5, -19.2, -35.8, -13.5, -37.2, -15.2, -43.5, -7.8, -39.2,
           -3.2, -45.2, 1.5, -39.5, 7.6, -44.8, 9.2, -38.5, 16.2, -41.0, 13.8, -34.2, 17.0, -30.8,
         ])
-        .fill(0x3b2316)
-        .stroke({ color: 0x1c1917, width: 1.2, join: 'round' });
+        .fill(0x261a16)
+        .stroke({ color: 0x111827, width: 1.2, join: 'round' });
 
-      // Front: spiky bangs + iconic red chef headband + royal-blue & white Chinese chef tunic + red sash + prominent side 「特」 armband!
+      // Front: spiky bangs + iconic red bandana headband + canon WHITE & RED chef tunic + yellow accents + light-blue armband with green-dragon-ring red 「特」 emblem!
       frontG
         .moveTo(-13.6, -33.2)
         .quadraticCurveTo(-12.5, -38.4, 0, -38.4)
@@ -1008,9 +1008,9 @@ export function drawAnimeOutfitPixi(
         .quadraticCurveTo(1.5, -36.2, -2.5, -33.0)
         .quadraticCurveTo(-7.2, -35.6, -13.6, -33.2)
         .closePath()
-        .fill(0x4a2c1c)
-        .stroke({ color: 0x1c1917, width: 0.95, join: 'round' });
-      // Signature crimson forehead headband (紅頭帶)
+        .fill(0x36241d)
+        .stroke({ color: 0x111827, width: 0.95, join: 'round' });
+      // Signature red forehead headband (紅頭帶)
       frontG
         .moveTo(-14.3, -33.8)
         .quadraticCurveTo(0, -35.8, 14.3, -33.8)
@@ -1021,54 +1021,77 @@ export function drawAnimeOutfitPixi(
         .stroke({ color: 0x7f1d1d, width: 0.95, join: 'round' });
       frontG.moveTo(-10.5, -33.2).quadraticCurveTo(0, -34.6, 10.5, -33.2).stroke({ color: 0xfca5a5, width: 0.75, alpha: 0.65 });
 
-      // Royal-blue Chinese martial-chef tunic (中式藍白功夫廚師服)
+      // Canon crisp WHITE Chinese chef tunic (白底紅邊特級廚師服)
       drawFittedTunicPath(frontG, topY, -0.2)
-        .fill(0x1d4ed8)
-        .stroke({ color: 0x172554, width: 2.0, join: 'round' });
-      // Crisp white inner undershirt V + Mandarin stand collar
+        .fill(0xf8fafc)
+        .stroke({ color: 0x334155, width: 1.9, join: 'round' });
+      // Red lower hem / baggy trousers peeking beneath tunic
+      frontG
+        .moveTo(-13.4, -7.8)
+        .quadraticCurveTo(0, -4.6, 13.4, -7.8)
+        .lineTo(12.2, -1.6)
+        .quadraticCurveTo(0, 1.0, -12.2, -1.6)
+        .closePath()
+        .fill(0xdc2626)
+        .stroke({ color: 0x7f1d1d, width: 1.1, join: 'round' });
+      // Red Mandarin stand collar with subtle yellow edge
       frontG
         .moveTo(-11.2, topY)
         .quadraticCurveTo(0, -18.2, 11.2, topY)
-        .lineTo(9.8, -17.4)
-        .quadraticCurveTo(0, -15.0, -9.8, -17.4)
+        .lineTo(9.8, -17.3)
+        .quadraticCurveTo(0, -14.9, -9.8, -17.3)
         .closePath()
-        .fill(0xf8fafc)
-        .stroke({ color: 0x1e3a8a, width: 0.95 });
-      // Traditional Chinese diagonal white-trimmed front overlap & gold frog buttons (盤扣)
+        .fill(0xdc2626)
+        .stroke({ color: 0x7f1d1d, width: 0.95 });
       frontG
-        .moveTo(0.8, -18.0)
-        .lineTo(8.5, -14.8)
+        .moveTo(-9.5, -17.4)
+        .quadraticCurveTo(0, -15.3, 9.5, -17.4)
+        .stroke({ color: 0xfacc15, width: 0.65, alpha: 0.9 });
+      // Traditional Chinese diagonal RED-trimmed overlap & gold/yellow frog clasps (盤扣)
+      frontG
+        .moveTo(0.8, -17.9)
+        .lineTo(8.5, -14.7)
         .lineTo(8.5, -9.8)
-        .stroke({ color: 0xf8fafc, width: 1.5, cap: 'round', join: 'round' });
-      frontG.moveTo(3.2, -16.8).lineTo(6.2, -15.6).stroke({ color: 0xfacc15, width: 1.2, cap: 'round' });
-      frontG.circle(6.4, -15.5, 0.9).fill(0xfacc15);
+        .stroke({ color: 0xdc2626, width: 1.65, cap: 'round', join: 'round' });
+      frontG.moveTo(3.2, -16.7).lineTo(6.2, -15.5).stroke({ color: 0xfacc15, width: 1.2, cap: 'round' });
+      frontG.circle(6.4, -15.4, 0.9).fill(0xfacc15).stroke({ color: 0xb45309, width: 0.45 });
       frontG.moveTo(5.6, -13.6).lineTo(8.4, -13.6).stroke({ color: 0xfacc15, width: 1.2, cap: 'round' });
-      frontG.circle(8.6, -13.6, 0.9).fill(0xfacc15);
+      frontG.circle(8.6, -13.6, 0.9).fill(0xfacc15).stroke({ color: 0xb45309, width: 0.45 });
       frontG.moveTo(5.6, -11.4).lineTo(8.4, -11.4).stroke({ color: 0xfacc15, width: 1.2, cap: 'round' });
-      frontG.circle(8.6, -11.4, 0.9).fill(0xfacc15);
+      frontG.circle(8.6, -11.4, 0.9).fill(0xfacc15).stroke({ color: 0xb45309, width: 0.45 });
 
-      // Crimson waist sash (紅腰帶) & knotted ribbon tail
+      // Red waist sash with yellow decorative stripe & knotted tail
       frontG
         .moveTo(-13.8, -10.2)
         .quadraticCurveTo(0, -7.2, 13.8, -10.2)
-        .lineTo(13.2, -7.6)
-        .quadraticCurveTo(0, -4.6, -13.2, -7.6)
+        .lineTo(13.2, -7.5)
+        .quadraticCurveTo(0, -4.5, -13.2, -7.5)
         .closePath()
-        .fill(0xdc2626)
+        .fill(0xb91c1c)
         .stroke({ color: 0x7f1d1d, width: 0.9 });
-      frontG.moveTo(-12.6, -8.8).quadraticCurveTo(0, -6.0, 12.6, -8.8).stroke({ color: 0xfacc15, width: 0.7, alpha: 0.85 });
-      frontG.circle(5.5, -7.4, 1.8).fill(0xef4444).stroke({ color: 0x7f1d1d, width: 0.75 });
-      frontG.poly([4.8, -6.2, 3.2, -3.5, 5.4, -4.2]).fill(0xb91c1c);
-      frontG.poly([6.2, -6.2, 8.2, -3.8, 6.4, -4.0]).fill(0xdc2626);
+      frontG.moveTo(-12.6, -8.8).quadraticCurveTo(0, -6.0, 12.6, -8.8).stroke({ color: 0xfacc15, width: 0.85, alpha: 0.95 });
+      frontG.circle(5.5, -7.4, 1.7).fill(0xfacc15).stroke({ color: 0x92400e, width: 0.7 });
+      frontG.poly([4.8, -6.2, 3.2, -3.4, 5.4, -4.1]).fill(0xb91c1c);
+      frontG.poly([6.2, -6.2, 8.2, -3.7, 6.4, -3.9]).fill(0xdc2626);
 
-      // HERO DETAIL: Prominent side-profile Special-Class Chef Emblem (特級廚師臂章) with crisp golden 「特」!
+      // HERO DETAIL: Light-blue armband ribbon + Green dragon-ringed white medallion + crisp RED 「特」!
       const bx = -7.0;
       const by = -14.0;
-      // Golden dragon-rimmed circular armband medallion
-      frontG.circle(bx, by, 5.4).fill(0xfacc15).stroke({ color: 0x78350f, width: 1.1 });
-      frontG.circle(bx, by, 4.35).fill(0xb91c1c).stroke({ color: 0xfef08a, width: 0.65 });
-      // Crisp vector 「特」 (left radical 牛/牜 + right radical 寺) in bright gold-white!
-      const tk = { color: 0xfef08a, width: 0.95, cap: 'round' as const, join: 'round' as const };
+      // Light-blue sleeve band (淺藍色左臂臂帶)
+      frontG
+        .roundRect(bx - 6.8, by - 2.3, 13.6, 4.6, 1.5)
+        .fill(0x38bdf8)
+        .stroke({ color: 0x0369a1, width: 0.9 });
+      // Green dragon circular emblem ring (翠綠龍紋圓框) + cream/white inner field
+      frontG.circle(bx, by, 5.45).fill(0x16a34a).stroke({ color: 0x14532d, width: 1.05 });
+      frontG.circle(bx, by, 4.25).fill(0xfefce8).stroke({ color: 0x4ade80, width: 0.7 });
+      // Subtle stylized green dragon notches along the border
+      frontG.circle(bx, by - 4.85, 0.75).fill(0x86efac);
+      frontG.circle(bx + 4.85, by, 0.65).fill(0x86efac);
+      frontG.circle(bx, by + 4.85, 0.65).fill(0x86efac);
+      frontG.circle(bx - 4.85, by, 0.65).fill(0x86efac);
+      // Crisp vector 「特」 (left radical 牜 + right radical 寺) in signature RED!
+      const tk = { color: 0xdc2626, width: 0.98, cap: 'round' as const, join: 'round' as const };
       // Left radical 牜
       frontG.moveTo(bx - 2.6, by - 2.1).lineTo(bx - 3.0, by - 0.6).stroke(tk);
       frontG.moveTo(bx - 2.7, by - 1.1).lineTo(bx - 0.9, by - 1.1).stroke(tk);
@@ -1080,7 +1103,7 @@ export function drawAnimeOutfitPixi(
       frontG.moveTo(bx - 0.1, by - 0.5).lineTo(bx + 3.0, by - 0.5).stroke(tk);
       frontG.moveTo(bx + 0.0, by + 0.8).lineTo(bx + 2.9, by + 0.8).stroke(tk);
       frontG.moveTo(bx + 2.1, by - 0.4).lineTo(bx + 2.1, by + 2.5).lineTo(bx + 1.2, by + 2.2).stroke(tk);
-      frontG.circle(bx + 0.65, by + 1.75, 0.45).fill(0xfef08a);
+      frontG.circle(bx + 0.65, by + 1.75, 0.45).fill(0xdc2626);
       return { visible: true };
     }
 

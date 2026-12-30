@@ -32,12 +32,14 @@ import { formatScore, formatSeconds, sfx } from '../../platform/utils';
 import {
   buildMultiBankQuestionIds,
   buildPcshBank,
+  CUSTOM_BANK_ID,
   ensureQuestionBanksLoaded,
   formatSelectedBankNames,
   MIXED_BANK_ID,
   resolveQuestionById,
   resolveQuestionsFromSettings,
   resolveSelectedBankIds,
+  shuffleIds,
 } from './questionBanks';
 import {
   getQuestionDifficulty,
@@ -396,6 +398,8 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
     isHost,
     gameState?.phase,
     gameState?.roundIndex,
+    fullQuestion?.id,
+    banksTick,
     remainingMs <= 0,
     activeAnsweredCount,
     activePlayers.length,
@@ -588,20 +592,33 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   // Single atomic multi-path write for replay (always fresh random order & subset)
   const handleReplay = async () => {
     if (!isHost) return;
+    const isCustomBank =
+      settings.bankId === CUSTOM_BANK_ID &&
+      Array.isArray(customQuestions) &&
+      customQuestions.length > 0;
     const selectedBankIds = resolveSelectedBankIds(settings, extraBanks);
     const selectedDifficulties = resolveSelectedDifficulties(settings);
-    const bankId =
-      selectedBankIds.length === 1 ? selectedBankIds[0] : MIXED_BANK_ID;
-    const bankName = formatSelectedBankNames(selectedBankIds, extraBanks);
+    const bankId = isCustomBank
+      ? CUSTOM_BANK_ID
+      : selectedBankIds.length === 1
+        ? selectedBankIds[0]
+        : MIXED_BANK_ID;
+    const bankName = isCustomBank
+      ? settings.bankName || '自訂題庫'
+      : formatSelectedBankNames(selectedBankIds, extraBanks);
     const requestedCount = Math.min(50, Math.max(1, settings.questionCount || 10));
-    await ensureQuestionBanksLoaded(selectedBankIds);
-    const orderedIds = buildMultiBankQuestionIds(
-      selectedBankIds,
-      useSecret ? secretBankQuestions : null,
-      requestedCount,
-      extraBanks,
-      selectedDifficulties
-    );
+    if (!isCustomBank) {
+      await ensureQuestionBanksLoaded(selectedBankIds);
+    }
+    const orderedIds = isCustomBank
+      ? shuffleIds((customQuestions || []).map((q) => q.id)).slice(0, requestedCount)
+      : buildMultiBankQuestionIds(
+          selectedBankIds,
+          useSecret ? secretBankQuestions : null,
+          requestedCount,
+          extraBanks,
+          selectedDifficulties
+        );
 
     if (orderedIds.length === 0) return;
     if (isStrictHost) {

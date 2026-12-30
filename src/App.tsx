@@ -22,6 +22,7 @@ import {
   createDefaultNinjaSettings,
   createDefaultTakeFiveSettings,
   createDefaultTimeBombSettings,
+  createDefaultWerewolfSettings,
 } from './platform/defaultGameSettings';
 import {
   DEFAULT_MAINTENANCE_MESSAGE,
@@ -418,6 +419,26 @@ export function App({ adminBypass = false }: { adminBypass?: boolean }) {
           user,
           defaultSettings as unknown as Record<string, unknown>,
           Math.min(10, Math.max(2, maxPlayers)),
+          theme === 'newyear'
+            ? { strictHost: true, fixedCode: NEWYEAR_ROOM_CODE }
+            : { strictHost: true }
+        );
+        setRoom(created);
+        setRoomCode(created.meta.code);
+        setCustomQuestions(null);
+        setMusicTracks(null);
+        setInviteCode('');
+        syncRoomCodeToUrl(created.meta.code);
+        return;
+      }
+
+      if (selectedGameId === 'one-night-werewolf') {
+        const defaultSettings = createDefaultWerewolfSettings();
+        const created = await adapter.createRoom(
+          selectedGameId,
+          user,
+          defaultSettings as unknown as Record<string, unknown>,
+          Math.min(10, Math.max(3, maxPlayers)),
           theme === 'newyear'
             ? { strictHost: true, fixedCode: NEWYEAR_ROOM_CODE }
             : { strictHost: true }

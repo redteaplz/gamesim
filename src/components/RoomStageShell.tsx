@@ -19,6 +19,7 @@ import type { MusicGameState, MusicTrack } from '../games/music-quiz/types';
 import type { QuizGameState, QuizQuestion } from '../games/quick-quiz/types';
 import { GameSpectatorModal } from './GameSpectatorModal';
 import { LobbyRoomStage } from './LobbyRoomStage';
+import { NewYearStreamBar } from './NewYearStreamBar';
 import { WaitingRoomView } from './WaitingRoomView';
 
 export interface WaitingStageState {
@@ -216,12 +217,13 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         (p) => !p.isBot && p.online !== false && p.id !== room.meta.hostId
       );
       if (onlineInGame.length > 0) return onlineInGame[0];
+      if (isPlaying) return null;
     }
     const onlineReal = players.filter(
       (p) => !p.isBot && p.online !== false && p.id !== room.meta.hostId
     );
     return onlineReal[0] || null;
-  }, [players, gamePlayers, playingIdSet, room.meta.hostId, isStrictHost]);
+  }, [players, gamePlayers, playingIdSet, isPlaying, room.meta.hostId, isStrictHost]);
 
   const nextHostCandidateId = nextHostCandidate?.id ?? null;
 
@@ -584,6 +586,15 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         effectiveIsWaiting || isCardGame ? 'max-w-5xl pb-8' : 'max-w-4xl pb-4'
       }`}
     >
+      {/* Collapsible & closable multi-channel YouTube livestream bar (New Year theme only) */}
+      {theme === 'newyear' && (
+        <NewYearStreamBar
+          isMusicQuizPlaying={
+            isPlaying && !isSpectatingInWaiting && room.meta.gameId === 'music-quiz'
+          }
+        />
+      )}
+
       {/* Portal slot for slim playing-mode top status bar */}
       <div
         ref={setTopBarEl}
@@ -742,12 +753,20 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
               }
               await adapter.patchRoom(
                 room.meta.code,
-                gameModule.buildReturnToWaitingPatch(gameRoom, adapter.getServerNow())
+                gameModule.buildReturnToWaitingPatch(room, adapter.getServerNow())
               );
             };
             const onReplay = gameModule.prepareStartPatch
               ? async () => {
                   if (room.meta.hostId !== currentUserId || !gameModule.prepareStartPatch) return;
+                  const activeCount = gamePlayers.filter(
+                    (p) => p.online !== false || p.isBot
+                  ).length;
+                  const validationError = gameModule.validateStart?.(activeCount);
+                  if (validationError) {
+                    window.alert(validationError);
+                    return;
+                  }
                   const startedAt = adapter.getServerNow();
                   const prepared = await gameModule.prepareStartPatch({
                     participants: gamePlayers,

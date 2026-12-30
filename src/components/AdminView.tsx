@@ -33,6 +33,7 @@ import {
   formatSelectedBankNames,
 } from '../games/quick-quiz/questionBanks';
 import type { QuizQuestion, QuizSettings } from '../games/quick-quiz/types';
+import { AdminNyStreamsPanel } from './AdminNyStreamsPanel';
 import { AdminTestRoomCard } from './AdminTestRoomCard';
 import { AdminThemePanel } from './AdminThemePanel';
 import { CrewmateBadge } from './CrewmateAvatar';
@@ -45,12 +46,14 @@ import {
   fetchAdminActiveRooms,
   fetchAdminGameHistoryPage,
   fetchAdminMaintenance,
+  fetchAdminNyStreams,
   fetchAdminTheme,
   fetchSecretBank,
   HISTORY_PAGE_SIZE,
   isAdminFirebaseConfigured,
   isStaleActiveRoom,
   saveAdminMaintenance,
+  saveAdminNyStreams,
   saveAdminTheme,
   saveSecretBank,
   signInAdminWithGoogle,
@@ -77,6 +80,11 @@ import {
   subscribeMaintenanceMode,
   type MaintenanceConfig,
 } from '../platform/maintenance';
+import {
+  subscribeNyStreams,
+  type NyStreamChannel,
+  type NyStreamsConfig,
+} from '../platform/nyStreams';
 import { getRoomAdapter } from '../platform/roomService';
 import { pickSeatForPlayer, randomFloorSpot } from '../platform/roomGeometry';
 import {
@@ -210,6 +218,13 @@ export const AdminView: React.FC = () => {
   const [maintenanceSaving, setMaintenanceSaving] = useState(false);
   const [maintenanceSavedNotice, setMaintenanceSavedNotice] = useState(false);
   const [maintenanceError, setMaintenanceError] = useState('');
+  const [nyStreams, setNyStreams] = useState<NyStreamsConfig>({
+    channels: [],
+    updatedAt: 0,
+  });
+  const [nyStreamsSaving, setNyStreamsSaving] = useState(false);
+  const [nyStreamsSavedNotice, setNyStreamsSavedNotice] = useState(false);
+  const [nyStreamsError, setNyStreamsError] = useState('');
   const [secretBank, setSecretBank] = useState<SecretBankData>({
     name: '秘密題庫',
     updatedAt: 0,
@@ -394,6 +409,10 @@ export const AdminView: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    return subscribeNyStreams(setNyStreams);
+  }, []);
+
+  useEffect(() => {
     if (activeTab === 'theme' && firebaseConfigured && user && !accessDenied) {
       void fetchAdminTheme()
         .then((next) => setAppTheme(next))
@@ -401,8 +420,32 @@ export const AdminView: React.FC = () => {
       void fetchAdminMaintenance()
         .then((next) => setMaintenance(next))
         .catch(() => {});
+      void fetchAdminNyStreams()
+        .then((next) => setNyStreams(next))
+        .catch(() => {});
     }
   }, [activeTab, firebaseConfigured, user, accessDenied]);
+
+  const handleSaveNyStreams = async (channels: NyStreamChannel[]) => {
+    setNyStreamsSaving(true);
+    setNyStreamsError('');
+    setNyStreamsSavedNotice(false);
+    try {
+      const saved = await saveAdminNyStreams(channels);
+      setNyStreams(saved);
+      setNyStreamsSavedNotice(true);
+      window.setTimeout(() => setNyStreamsSavedNotice(false), 2200);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (msg.toLowerCase().includes('permission_denied')) {
+        setNyStreamsError('無權限寫入 appConfig/nyStreams，請確認 Firebase 安全規則已更新且登入帳號正確。');
+      } else {
+        setNyStreamsError(msg || '儲存跨年直播頻道失敗');
+      }
+    } finally {
+      setNyStreamsSaving(false);
+    }
+  };
 
   const handleSaveMaintenance = async (enabled: boolean, message: string) => {
     setMaintenanceSaving(true);
@@ -1113,21 +1156,31 @@ export const AdminView: React.FC = () => {
               </div>
 
               {activeTab === 'theme' ? (
-                <AdminThemePanel
-                  activeTheme={appTheme}
-                  maintenance={maintenance}
-                  firebaseConfigured={firebaseConfigured}
-                  saving={themeSaving}
-                  savedNotice={themeSavedNotice}
-                  maintenanceSaving={maintenanceSaving}
-                  maintenanceSavedNotice={maintenanceSavedNotice}
-                  maintenanceError={maintenanceError}
-                  error={themeError}
-                  onSelectTheme={(t) => void handleSelectTheme(t)}
-                  onSaveMaintenance={(enabled, msg) =>
-                    void handleSaveMaintenance(enabled, msg)
-                  }
-                />
+                <div className="space-y-4">
+                  <AdminNyStreamsPanel
+                    config={nyStreams}
+                    firebaseConfigured={firebaseConfigured}
+                    saving={nyStreamsSaving}
+                    savedNotice={nyStreamsSavedNotice}
+                    error={nyStreamsError}
+                    onSave={(channels) => void handleSaveNyStreams(channels)}
+                  />
+                  <AdminThemePanel
+                    activeTheme={appTheme}
+                    maintenance={maintenance}
+                    firebaseConfigured={firebaseConfigured}
+                    saving={themeSaving}
+                    savedNotice={themeSavedNotice}
+                    maintenanceSaving={maintenanceSaving}
+                    maintenanceSavedNotice={maintenanceSavedNotice}
+                    maintenanceError={maintenanceError}
+                    error={themeError}
+                    onSelectTheme={(t) => void handleSelectTheme(t)}
+                    onSaveMaintenance={(enabled, msg) =>
+                      void handleSaveMaintenance(enabled, msg)
+                    }
+                  />
+                </div>
               ) : activeTab === 'secret' ? (
                 <div className="space-y-4">
                   <AdminTestRoomCard

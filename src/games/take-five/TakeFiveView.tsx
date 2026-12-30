@@ -14,7 +14,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
-import { isPlayerOfflinePastGrace } from '../card-core/progressionSafety';
+import { isPlayerOfflinePastGrace, pruneProcessedIds } from '../card-core/progressionSafety';
 import { buildHistoryPlayersMap } from '../../platform/gameHistory';
 import { buildGameFeedClearPatch, buildReturnToWaitingPlayersPatch } from '../../platform/plazaRewards';
 import type { RoomAdapter, RoomData } from '../../platform/types';
@@ -94,6 +94,7 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
   const hostSecretRef = useRef<TakeFiveHostSecret | null>(null);
   const pendingActionsRef = useRef<Record<string, Record<string, unknown>>>({});
   const hostBusyRef = useRef(false);
+  const processedIdsRef = useRef<Set<string>>(new Set());
   const lastSoundStepIdRef = useRef<string | null>(null);
   const lastPhaseSoundRef = useRef<string | null>(null);
   const roomPlayersRef = useRef(room.players);
@@ -293,6 +294,8 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
       // Consume incoming private actions
       const entries = Object.entries(rawActions);
       for (const [msgId, payload] of entries) {
+        if (processedIdsRef.current.has(msgId)) continue;
+        processedIdsRef.current.add(msgId);
         const uid = typeof payload.uid === 'string' ? payload.uid : '';
         const type = typeof payload.type === 'string' ? payload.type : '';
         if (!uid || !nextState.players[uid]) {
@@ -452,10 +455,18 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
         }
       }
 
+      pruneProcessedIds(processedIdsRef.current, 240, 120);
       if (!stateChanged && !secretChanged && processedMsgIds.length === 0) return;
 
+      const prevState = latestStateRef.current;
+      const prevSecret = hostSecretRef.current;
       hostBusyRef.current = true;
       nextState.updatedAt = now;
+      if (stateChanged) latestStateRef.current = nextState;
+      if (secretChanged) hostSecretRef.current = nextSecret;
+      for (const id of processedMsgIds) {
+        delete pendingActionsRef.current[id];
+      }
 
       const finishPatch = async () => {
         try {
@@ -488,13 +499,16 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
               nextState.rewardsGranted = true;
               const ptsPatch = buildTakeFiveTop3PlazaPtsPatch(
                 nextState.players,
-                room.players
+                roomPlayersRef.current
               );
               Object.assign(roomPatch, ptsPatch);
+              for (const [pUid, pState] of Object.entries(nextState.players)) {
+                roomPatch[`players/${pUid}/score`] = pState.penalty;
+              }
               roomPatch['meta/status'] = 'finished';
               roomPatch.state = nextState as unknown as Record<string, unknown>;
               if (room.meta.historyId && adapter.updateHistory) {
-                const scoredPlayers = Object.values(room.players || {}).map((p) => {
+                const scoredPlayers = Object.values(roomPlayersRef.current || {}).map((p) => {
                   const rawScore = roomPatch[`players/${p.id}/score`];
                   return {
                     ...p,
@@ -521,6 +535,11 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
           }
           await Promise.all(ops);
         } catch {
+          if (stateChanged) latestStateRef.current = prevState;
+          if (secretChanged) hostSecretRef.current = prevSecret;
+          for (const id of processedMsgIds) {
+            processedIdsRef.current.delete(id);
+          }
           // Next tick retries safely
         } finally {
           hostBusyRef.current = false;

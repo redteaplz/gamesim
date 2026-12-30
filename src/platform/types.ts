@@ -126,6 +126,7 @@ export interface SoupBuffState {
   catVariant?: CatFormVariant;
   sipAt?: number | null;
   sipHappy?: boolean;
+  happyUntil?: number | null;
 }
 
 export interface PlayerState extends PlayerProfile {

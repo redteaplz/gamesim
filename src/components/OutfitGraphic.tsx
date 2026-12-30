@@ -437,11 +437,11 @@ const renderOutfitBackSvg = (outfitId: string): React.ReactNode => {
           {/* Fluttering crimson headband tails */}
           <path d="M-12.5,-33.2 Q-20.5,-34.0 -23.5,-26.5 L-20.2,-25.2 Q-17.8,-30.5 -11.5,-30.8 Z" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1.0" strokeLinejoin="round" />
           <path d="M-12.0,-31.6 Q-19.0,-29.0 -20.5,-20.5 L-17.4,-20.2 Q-16.2,-26.5 -11.0,-29.5 Z" fill="#b91c1c" stroke="#7f1d1d" strokeWidth="1.0" strokeLinejoin="round" />
-          {/* Spiky dark-brown hair silhouette */}
+          {/* Spiky near-black hair silhouette */}
           <polygon
             points="-14.5,-30.5 -19.2,-35.8 -13.5,-37.2 -15.2,-43.5 -7.8,-39.2 -3.2,-45.2 1.5,-39.5 7.6,-44.8 9.2,-38.5 16.2,-41.0 13.8,-34.2 17.0,-30.8"
-            fill="#3b2316"
-            stroke="#1c1917"
+            fill="#261a16"
+            stroke="#111827"
             strokeWidth="1.2"
             strokeLinejoin="round"
           />
@@ -1047,15 +1047,15 @@ const renderOutfitFrontSvg = (outfitId: string): React.ReactNode => {
     case 'ani_cooking_master':
       return (
         <g>
-          {/* Spiky dark-brown front bangs */}
+          {/* Spiky near-black front bangs */}
           <path
             d="M-13.6,-33.2 Q-12.5,-38.4 0,-38.4 Q12.5,-38.4 13.6,-33.2 Q9.2,-35.5 5.2,-33.2 Q1.5,-36.2 -2.5,-33.0 Q-7.2,-35.6 -13.6,-33.2 Z"
-            fill="#4a2c1c"
-            stroke="#1c1917"
+            fill="#36241d"
+            stroke="#111827"
             strokeWidth="0.95"
             strokeLinejoin="round"
           />
-          {/* Signature crimson forehead headband */}
+          {/* Signature red forehead headband */}
           <path
             d="M-14.3,-33.8 Q0,-35.8 14.3,-33.8 L14.1,-31.1 Q0,-33.1 -14.1,-31.1 Z"
             fill="#dc2626"
@@ -1065,30 +1065,38 @@ const renderOutfitFrontSvg = (outfitId: string): React.ReactNode => {
           />
           <path d="M-10.5,-33.2 Q0,-34.6 10.5,-33.2" fill="none" stroke="#fca5a5" strokeWidth="0.75" opacity="0.65" />
 
-          {/* Royal-blue Chinese martial-chef tunic */}
-          <path d={TUNIC_D} fill="#1d4ed8" stroke="#172554" strokeWidth="1.9" strokeLinejoin="round" />
-          {/* Crisp white Mandarin stand collar */}
-          <path d="M-11.2,-20.8 Q0,-18.2 11.2,-20.8 L9.8,-17.4 Q0,-15.0 -9.8,-17.4 Z" fill="#f8fafc" stroke="#1e3a8a" strokeWidth="0.95" />
-          {/* Traditional Chinese diagonal white-trimmed front overlap & gold frog clasps */}
-          <path d="M0.8,-18.0 L8.5,-14.8 L8.5,-9.8" fill="none" stroke="#f8fafc" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          <line x1="3.2" y1="-16.8" x2="6.2" y2="-15.6" stroke="#facc15" strokeWidth="1.2" strokeLinecap="round" />
-          <circle cx="6.4" cy="-15.5" r="0.9" fill="#facc15" />
+          {/* Canon crisp WHITE Chinese chef tunic (白底紅邊特級廚師服) */}
+          <path d={TUNIC_D} fill="#f8fafc" stroke="#334155" strokeWidth="1.9" strokeLinejoin="round" />
+          {/* Red lower hem / baggy trousers peeking beneath tunic */}
+          <path d="M-13.4,-7.8 Q0,-4.6 13.4,-7.8 L12.2,-1.6 Q0,1.0 -12.2,-1.6 Z" fill="#dc2626" stroke="#7f1d1d" strokeWidth="1.1" strokeLinejoin="round" />
+          {/* Red Mandarin stand collar with subtle yellow trim */}
+          <path d="M-11.2,-20.8 Q0,-18.2 11.2,-20.8 L9.8,-17.3 Q0,-14.9 -9.8,-17.3 Z" fill="#dc2626" stroke="#7f1d1d" strokeWidth="0.95" />
+          <path d="M-9.5,-17.4 Q0,-15.3 9.5,-17.4" fill="none" stroke="#facc15" strokeWidth="0.65" opacity="0.9" />
+          {/* Traditional Chinese diagonal RED-trimmed front overlap & gold frog clasps */}
+          <path d="M0.8,-17.9 L8.5,-14.7 L8.5,-9.8" fill="none" stroke="#dc2626" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" />
+          <line x1="3.2" y1="-16.7" x2="6.2" y2="-15.5" stroke="#facc15" strokeWidth="1.2" strokeLinecap="round" />
+          <circle cx="6.4" cy="-15.4" r="0.9" fill="#facc15" stroke="#b45309" strokeWidth="0.45" />
           <line x1="5.6" y1="-13.6" x2="8.4" y2="-13.6" stroke="#facc15" strokeWidth="1.2" strokeLinecap="round" />
-          <circle cx="8.6" cy="-13.6" r="0.9" fill="#facc15" />
+          <circle cx="8.6" cy="-13.6" r="0.9" fill="#facc15" stroke="#b45309" strokeWidth="0.45" />
           <line x1="5.6" y1="-11.4" x2="8.4" y2="-11.4" stroke="#facc15" strokeWidth="1.2" strokeLinecap="round" />
-          <circle cx="8.6" cy="-11.4" r="0.9" fill="#facc15" />
+          <circle cx="8.6" cy="-11.4" r="0.9" fill="#facc15" stroke="#b45309" strokeWidth="0.45" />
 
-          {/* Crimson waist sash & knotted ribbon tail */}
-          <path d="M-13.8,-10.2 Q0,-7.2 13.8,-10.2 L13.2,-7.6 Q0,-4.6 -13.2,-7.6 Z" fill="#dc2626" stroke="#7f1d1d" strokeWidth="0.9" />
-          <path d="M-12.6,-8.8 Q0,-6.0 12.6,-8.8" fill="none" stroke="#facc15" strokeWidth="0.7" opacity="0.85" />
-          <circle cx="5.5" cy="-7.4" r="1.8" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.75" />
-          <polygon points="4.8,-6.2 3.2,-3.5 5.4,-4.2" fill="#b91c1c" />
-          <polygon points="6.2,-6.2 8.2,-3.8 6.4,-4.0" fill="#dc2626" />
+          {/* Red waist sash with yellow decorative stripe & knotted ribbon tail */}
+          <path d="M-13.8,-10.2 Q0,-7.2 13.8,-10.2 L13.2,-7.5 Q0,-4.5 -13.2,-7.5 Z" fill="#b91c1c" stroke="#7f1d1d" strokeWidth="0.9" />
+          <path d="M-12.6,-8.8 Q0,-6.0 12.6,-8.8" fill="none" stroke="#facc15" strokeWidth="0.85" opacity="0.95" />
+          <circle cx="5.5" cy="-7.4" r="1.7" fill="#facc15" stroke="#92400e" strokeWidth="0.7" />
+          <polygon points="4.8,-6.2 3.2,-3.4 5.4,-4.1" fill="#b91c1c" />
+          <polygon points="6.2,-6.2 8.2,-3.7 6.4,-3.9" fill="#dc2626" />
 
-          {/* Prominent side-profile Special-Class Chef Armband (特級廚師臂章) with crisp golden 「特」 */}
-          <circle cx="-7.0" cy="-14.0" r="5.4" fill="#facc15" stroke="#78350f" strokeWidth="1.1" />
-          <circle cx="-7.0" cy="-14.0" r="4.35" fill="#b91c1c" stroke="#fef08a" strokeWidth="0.65" />
-          <g stroke="#fef08a" strokeWidth="0.95" strokeLinecap="round" strokeLinejoin="round" fill="none">
+          {/* Light-blue armband ribbon + Green dragon-ringed white medallion + crisp RED 「特」 */}
+          <rect x="-13.8" y="-16.3" width="13.6" height="4.6" rx="1.5" fill="#38bdf8" stroke="#0369a1" strokeWidth="0.9" />
+          <circle cx="-7.0" cy="-14.0" r="5.45" fill="#16a34a" stroke="#14532d" strokeWidth="1.05" />
+          <circle cx="-7.0" cy="-14.0" r="4.25" fill="#fefce8" stroke="#4ade80" strokeWidth="0.7" />
+          <circle cx="-7.0" cy="-18.85" r="0.75" fill="#86efac" />
+          <circle cx="-2.15" cy="-14.0" r="0.65" fill="#86efac" />
+          <circle cx="-7.0" cy="-9.15" r="0.65" fill="#86efac" />
+          <circle cx="-11.85" cy="-14.0" r="0.65" fill="#86efac" />
+          <g stroke="#dc2626" strokeWidth="0.98" strokeLinecap="round" strokeLinejoin="round" fill="none">
             {/* Left radical 牜 */}
             <line x1="-9.6" y1="-16.1" x2="-10.0" y2="-14.6" />
             <line x1="-9.7" y1="-15.1" x2="-7.9" y2="-15.1" />
@@ -1101,7 +1109,7 @@ const renderOutfitFrontSvg = (outfitId: string): React.ReactNode => {
             <line x1="-7.0" y1="-13.2" x2="-4.1" y2="-13.2" />
             <polyline points="-4.9,-14.4 -4.9,-11.5 -5.8,-11.8" />
           </g>
-          <circle cx="-6.35" cy="-12.25" r="0.45" fill="#fef08a" />
+          <circle cx="-6.35" cy="-12.25" r="0.45" fill="#dc2626" />
         </g>
       );
 

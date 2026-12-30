@@ -83,6 +83,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   const initializedPlotsRef = useRef(false);
   const getNowRef = useRef<() => number>(getNow ?? Date.now);
   const collectedDreamIdsRef = useRef<string[]>(collectedDreamIds);
+  const carriedIngredientRef = useRef<HotpotIngredientDef | null>(carriedIngredient);
+  const nyBuffRef = useRef(nyBuff);
+  const fishStateRef = useRef<'idle' | 'waiting' | 'bite'>('idle');
+  const localHarvestedPlotRef = useRef<Set<number>>(new Set());
   const lastGardenEmitKeyRef = useRef<string>('');
   useEffect(() => {
     getNowRef.current = getNow ?? Date.now;
@@ -90,6 +94,15 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   useEffect(() => {
     collectedDreamIdsRef.current = collectedDreamIds;
   }, [collectedDreamIds]);
+  useEffect(() => {
+    carriedIngredientRef.current = carriedIngredient;
+  }, [carriedIngredient]);
+  useEffect(() => {
+    nyBuffRef.current = nyBuff;
+  }, [nyBuff]);
+  useEffect(() => {
+    fishStateRef.current = fishState;
+  }, [fishState]);
 
   const cancelPendingWalkAction = () => {
     if (pendingActionTimerRef.current !== null) {
@@ -101,8 +114,18 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   useEffect(() => {
     if (walkCancelTick > 0) {
       cancelPendingWalkAction();
+      if (fishTimerRef.current !== null) {
+        window.clearTimeout(fishTimerRef.current);
+        fishTimerRef.current = null;
+      }
+      if (fishStateRef.current !== 'idle') {
+        fishStateRef.current = 'idle';
+        setFishState('idle');
+        const livePos = getLivePlayerPos?.();
+        onFishStateChange?.(null, livePos ?? { x: 50, y: 60 });
+      }
     }
-  }, [walkCancelTick]);
+  }, [walkCancelTick, getLivePlayerPos, onFishStateChange]);
 
   const plots = useMemo(() => {
     return Array.from({ length: GARDEN_PLOT_COUNT }, (_, idx) => {
@@ -126,6 +149,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       };
     });
   }, [gardenPlots, nowMs]);
+  const plotsRef = useRef(plots);
+  useEffect(() => {
+    plotsRef.current = plots;
+  }, [plots]);
 
   const pondMetrics = useMemo(
     () => getGardenPondMetrics(stageSize.w, stageSize.h),
@@ -174,12 +201,17 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       ) {
         onGardenPlotAnim?.(idx, 'water', cur.cropId);
       } else if (prev && prev.status !== 'empty' && cur.status === 'empty') {
-        onGardenBurst?.(plotXPct, plotYPct, 'harvest');
-        onGardenPlotAnim?.(idx, 'harvest', prev.cropId);
+        if (localHarvestedPlotRef.current.has(idx) || cur.harvestedBy === currentUserId) {
+          localHarvestedPlotRef.current.delete(idx);
+          onGardenBurst?.(plotXPct, plotYPct, 'harvest');
+        } else {
+          onGardenBurst?.(plotXPct, plotYPct, 'harvest');
+          onGardenPlotAnim?.(idx, 'harvest', prev.cropId);
+        }
       }
       prevPlotsRef.current[idx] = cur;
     }
-  }, [gardenPlots, plotRects, bedRect, stageSize.w, stageSize.h, onGardenBurst, onGardenPlotAnim]);
+  }, [gardenPlots, plotRects, bedRect, stageSize.w, stageSize.h, onGardenBurst, onGardenPlotAnim, currentUserId]);
 
   useEffect(() => {
     const el = overlayRef.current;
@@ -396,8 +428,12 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           : '🚶 走去菜圃採收...';
 
     const executePlotAction = async () => {
-      if (plot.status === 'empty') {
-        const curBuff = nyBuff && nyBuff.until > getNowRef.current() ? nyBuff : null;
+      const livePlot = plotsRef.current[idx];
+      const liveCarry = carriedIngredientRef.current;
+      const liveBuff = nyBuffRef.current;
+      const curBuff = liveBuff && liveBuff.until > getNowRef.current() ? liveBuff : null;
+
+      if (livePlot.status === 'empty') {
         const nextCrop = pickIngredientBySource(
           'garden',
           curBuff?.kind ?? null,
@@ -422,7 +458,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         return;
       }
 
-      if (plot.status === 'growing') {
+      if (livePlot.status === 'growing') {
         setPendingPlotIdx(idx);
         try {
           const res = await onGardenPlotAction(idx, 'water', {
@@ -430,7 +466,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           });
           if (!res.ok) return;
           sfx.click();
-          const nextReadyAt = res.plot?.readyAt ?? plot.readyAt;
+          const nextReadyAt = res.plot?.readyAt ?? livePlot.readyAt;
           const remain = Math.max(1, Math.ceil((nextReadyAt - getNowRef.current()) / 1000));
           showNotice(`💧 澆水啦！再 ${remain} 秒就可以採收～`);
         } finally {
@@ -439,16 +475,18 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         return;
       }
 
-      if (plot.status === 'ready') {
-        if (carriedIngredient) {
+      if (livePlot.status === 'ready') {
+        if (liveCarry) {
           sfx.wrong();
-          showNotice(`手上已拿著「${carriedIngredient.name}」，先回廣場下鍋吧！`);
+          showNotice(`手上已拿著「${liveCarry.name}」，先回廣場下鍋吧！`);
           return;
         }
         setPendingPlotIdx(idx);
         try {
+          localHarvestedPlotRef.current.add(idx);
           const res = await onGardenPlotAction(idx, 'harvest');
           if (!res.ok) {
+            localHarvestedPlotRef.current.delete(idx);
             sfx.wrong();
             showNotice(
               res.reason === 'already_harvested'
@@ -458,7 +496,6 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
             return;
           }
           // Roll crop at harvest time using the harvester's current buff/debuff
-          const curBuff = nyBuff && nyBuff.until > getNowRef.current() ? nyBuff : null;
           const wonCrop = pickIngredientBySource(
             'garden',
             curBuff?.kind ?? null,
@@ -505,6 +542,11 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         pondStandXPct,
         pondStandYPct,
         () => {
+          if (carriedIngredientRef.current) {
+            sfx.wrong();
+            showNotice(`手上已拿著「${carriedIngredientRef.current.name}」，先回廣場下鍋吧！`);
+            return;
+          }
           sfx.click();
           onGardenBurst?.(pondCenterXPct, pondCenterYPct, 'fish');
           setFishState('waiting');
@@ -512,6 +554,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           showNotice('🎣 拋竿中... 看到驚嘆號就點一下收竿！');
           const delay = 1400 + Math.random() * 1400;
           fishTimerRef.current = window.setTimeout(() => {
+            fishTimerRef.current = null;
             setFishState('bite');
             onFishStateChange?.('bite', { x: pondStandXPct, y: pondStandYPct });
             sfx.ready();
@@ -523,14 +566,26 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     }
     cancelPendingWalkAction();
     if (fishState === 'waiting') {
-      if (fishTimerRef.current) window.clearTimeout(fishTimerRef.current);
+      if (fishTimerRef.current) {
+        window.clearTimeout(fishTimerRef.current);
+        fishTimerRef.current = null;
+      }
       setFishState('idle');
       onFishStateChange?.(null, { x: pondStandXPct, y: pondStandYPct });
       showNotice('再等一下魚才上鉤喔～');
       return;
     }
     if (fishState === 'bite') {
-      const curBuff = nyBuff && nyBuff.until > getNowRef.current() ? nyBuff : null;
+      const liveCarry = carriedIngredientRef.current;
+      if (liveCarry) {
+        setFishState('idle');
+        onFishStateChange?.(null, { x: pondStandXPct, y: pondStandYPct });
+        sfx.wrong();
+        showNotice(`手上已拿著「${liveCarry.name}」，先回廣場下鍋吧！`);
+        return;
+      }
+      const liveBuff = nyBuffRef.current;
+      const curBuff = liveBuff && liveBuff.until > getNowRef.current() ? liveBuff : null;
       if (curBuff?.kind === 'bad') {
         setFishState('idle');
         onFishStateChange?.(null, { x: pondStandXPct, y: pondStandYPct });
