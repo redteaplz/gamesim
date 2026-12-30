@@ -50,7 +50,7 @@ export const InGameChatPanel: React.FC<InGameChatPanelProps> = ({
   const [cooldownUntil, setCooldownUntil] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [seenCount, setSeenCount] = useState(0);
-  const listEndRef = useRef<HTMLDivElement | null>(null);
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
 
   // Subscribe to isolated gameChat/$roomCode/$bucket node (zero traffic for non-participants)
   useEffect(() => {
@@ -69,10 +69,10 @@ export const InGameChatPanel: React.FC<InGameChatPanelProps> = ({
     }
   }, [open, messages.length]);
 
-  // Auto-scroll to latest message when open
+  // Auto-scroll only the internal message list (never pulls the outer page)
   useEffect(() => {
-    if (open) {
-      listEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    if (open && listScrollRef.current) {
+      listScrollRef.current.scrollTop = listScrollRef.current.scrollHeight;
     }
   }, [open, messages.length]);
 
@@ -193,7 +193,10 @@ export const InGameChatPanel: React.FC<InGameChatPanelProps> = ({
       {open && (
         <div className="flex flex-col">
           {/* Scrollable Message History (keeps all messages for current round) */}
-          <div className="max-h-48 min-h-[96px] space-y-1.5 overflow-y-auto px-3 py-2 sm:max-h-56">
+          <div
+            ref={listScrollRef}
+            className="max-h-48 min-h-[96px] space-y-1.5 overflow-y-auto px-3 py-2 sm:max-h-56"
+          >
             {messages.length === 0 ? (
               <div className="py-5 text-center text-[11px] font-bold text-white/45">
                 本回合還沒有對話，來打聲招呼或交換情報吧～
@@ -226,7 +229,6 @@ export const InGameChatPanel: React.FC<InGameChatPanelProps> = ({
                 );
               })
             )}
-            <div ref={listEndRef} />
           </div>
 
           {errorMsg && (

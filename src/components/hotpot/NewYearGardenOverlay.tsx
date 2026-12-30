@@ -88,6 +88,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   const fishStateRef = useRef<'idle' | 'waiting' | 'bite'>('idle');
   const localHarvestedPlotRef = useRef<Set<number>>(new Set());
   const lastGardenEmitKeyRef = useRef<string>('');
+  const prevWalkCancelTickRef = useRef<number>(walkCancelTick);
+  const onFishStateChangeRef = useRef(onFishStateChange);
+  const onGardenBurstRef = useRef(onGardenBurst);
+  const onGardenPlotAnimRef = useRef(onGardenPlotAnim);
   useEffect(() => {
     getNowRef.current = getNow ?? Date.now;
   }, [getNow]);
@@ -103,6 +107,30 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   useEffect(() => {
     fishStateRef.current = fishState;
   }, [fishState]);
+  useEffect(() => {
+    onFishStateChangeRef.current = onFishStateChange;
+  }, [onFishStateChange]);
+  useEffect(() => {
+    onGardenBurstRef.current = onGardenBurst;
+  }, [onGardenBurst]);
+  useEffect(() => {
+    onGardenPlotAnimRef.current = onGardenPlotAnim;
+  }, [onGardenPlotAnim]);
+
+  const setFishStateSynced = (next: 'idle' | 'waiting' | 'bite') => {
+    fishStateRef.current = next;
+    setFishState(next);
+  };
+
+  const cancelFishingLocal = () => {
+    if (fishTimerRef.current !== null) {
+      window.clearTimeout(fishTimerRef.current);
+      fishTimerRef.current = null;
+    }
+    if (fishStateRef.current !== 'idle') {
+      setFishStateSynced('idle');
+    }
+  };
 
   const cancelPendingWalkAction = () => {
     if (pendingActionTimerRef.current !== null) {
@@ -112,20 +140,16 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
   };
 
   useEffect(() => {
-    if (walkCancelTick > 0) {
+    if (walkCancelTick > prevWalkCancelTickRef.current) {
+      prevWalkCancelTickRef.current = walkCancelTick;
       cancelPendingWalkAction();
-      if (fishTimerRef.current !== null) {
-        window.clearTimeout(fishTimerRef.current);
-        fishTimerRef.current = null;
-      }
-      if (fishStateRef.current !== 'idle') {
-        fishStateRef.current = 'idle';
-        setFishState('idle');
-        const livePos = getLivePlayerPos?.();
-        onFishStateChange?.(null, livePos ?? { x: 50, y: 60 });
-      }
+      // Only clear local fishing timers/UI; the caller's move pose already carries fish: null
+      // so emitting onFishStateChange here would overwrite the new walk destination with stale coords.
+      cancelFishingLocal();
+    } else {
+      prevWalkCancelTickRef.current = walkCancelTick;
     }
-  }, [walkCancelTick, getLivePlayerPos, onFishStateChange]);
+  }, [walkCancelTick]);
 
   const plots = useMemo(() => {
     return Array.from({ length: GARDEN_PLOT_COUNT }, (_, idx) => {
@@ -190,8 +214,8 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       const plotYPct = r ? (r.cy / stageSize.h) * 100 : (bedRect.cy / stageSize.h) * 100;
 
       if ((!prev || prev.status === 'empty') && cur.status === 'growing') {
-        onGardenBurst?.(plotXPct, plotYPct, 'plant');
-        onGardenPlotAnim?.(idx, 'plant', cur.cropId);
+        onGardenBurstRef.current?.(plotXPct, plotYPct, 'plant');
+        onGardenPlotAnimRef.current?.(idx, 'plant', cur.cropId);
       } else if (
         prev?.status === 'growing' &&
         cur.status === 'growing' &&
@@ -199,19 +223,19 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         typeof cur.readyAt === 'number' &&
         cur.readyAt < prev.readyAt - 100
       ) {
-        onGardenPlotAnim?.(idx, 'water', cur.cropId);
+        onGardenPlotAnimRef.current?.(idx, 'water', cur.cropId);
       } else if (prev && prev.status !== 'empty' && cur.status === 'empty') {
         if (localHarvestedPlotRef.current.has(idx) || cur.harvestedBy === currentUserId) {
           localHarvestedPlotRef.current.delete(idx);
-          onGardenBurst?.(plotXPct, plotYPct, 'harvest');
+          onGardenBurstRef.current?.(plotXPct, plotYPct, 'harvest');
         } else {
-          onGardenBurst?.(plotXPct, plotYPct, 'harvest');
-          onGardenPlotAnim?.(idx, 'harvest', prev.cropId);
+          onGardenBurstRef.current?.(plotXPct, plotYPct, 'harvest');
+          onGardenPlotAnimRef.current?.(idx, 'harvest', prev.cropId);
         }
       }
       prevPlotsRef.current[idx] = cur;
     }
-  }, [gardenPlots, plotRects, bedRect, stageSize.w, stageSize.h, onGardenBurst, onGardenPlotAnim, currentUserId]);
+  }, [gardenPlots, plotRects, bedRect, stageSize.w, stageSize.h, currentUserId]);
 
   useEffect(() => {
     const el = overlayRef.current;
@@ -376,14 +400,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
 
   useEffect(() => {
     if (interactionLocked && fishState !== 'idle') {
-      if (fishTimerRef.current) {
-        window.clearTimeout(fishTimerRef.current);
-        fishTimerRef.current = null;
-      }
-      setFishState('idle');
-      onFishStateChange?.(null);
+      cancelFishingLocal();
+      onFishStateChangeRef.current?.(null);
     }
-  }, [interactionLocked, fishState, onFishStateChange]);
+  }, [interactionLocked, fishState]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -405,6 +425,11 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     if (pendingPlotIdx === idx) return;
     const plot = plots[idx];
     if (!onGardenPlotAction) return;
+    const wasFishing = fishStateRef.current !== 'idle';
+    if (wasFishing) {
+      cancelFishingLocal();
+      onFishStateChangeRef.current?.(null);
+    }
 
     if (plot.status === 'ready' && plot.crop && carriedIngredient) {
       sfx.wrong();
@@ -532,7 +557,7 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       onLockedInteract?.();
       return;
     }
-    if (fishState === 'idle') {
+    if (fishStateRef.current === 'idle') {
       if (carriedIngredient) {
         sfx.wrong();
         showNotice(`手上已拿著「${carriedIngredient.name}」，先回廣場下鍋吧！`);
@@ -549,14 +574,14 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           }
           sfx.click();
           onGardenBurst?.(pondCenterXPct, pondCenterYPct, 'fish');
-          setFishState('waiting');
-          onFishStateChange?.('waiting', { x: pondStandXPct, y: pondStandYPct });
+          setFishStateSynced('waiting');
+          onFishStateChangeRef.current?.('waiting', { x: pondStandXPct, y: pondStandYPct });
           showNotice('🎣 拋竿中... 看到驚嘆號就點一下收竿！');
           const delay = 1400 + Math.random() * 1400;
           fishTimerRef.current = window.setTimeout(() => {
             fishTimerRef.current = null;
-            setFishState('bite');
-            onFishStateChange?.('bite', { x: pondStandXPct, y: pondStandYPct });
+            setFishStateSynced('bite');
+            onFishStateChangeRef.current?.('bite', { x: pondStandXPct, y: pondStandYPct });
             sfx.ready();
           }, delay);
         },
@@ -565,21 +590,17 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       return;
     }
     cancelPendingWalkAction();
-    if (fishState === 'waiting') {
-      if (fishTimerRef.current) {
-        window.clearTimeout(fishTimerRef.current);
-        fishTimerRef.current = null;
-      }
-      setFishState('idle');
-      onFishStateChange?.(null, { x: pondStandXPct, y: pondStandYPct });
+    if (fishStateRef.current === 'waiting') {
+      cancelFishingLocal();
+      onFishStateChangeRef.current?.(null, { x: pondStandXPct, y: pondStandYPct });
       showNotice('再等一下魚才上鉤喔～');
       return;
     }
-    if (fishState === 'bite') {
+    if (fishStateRef.current === 'bite') {
       const liveCarry = carriedIngredientRef.current;
       if (liveCarry) {
-        setFishState('idle');
-        onFishStateChange?.(null, { x: pondStandXPct, y: pondStandYPct });
+        cancelFishingLocal();
+        onFishStateChangeRef.current?.(null, { x: pondStandXPct, y: pondStandYPct });
         sfx.wrong();
         showNotice(`手上已拿著「${liveCarry.name}」，先回廣場下鍋吧！`);
         return;
@@ -587,8 +608,8 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
       const liveBuff = nyBuffRef.current;
       const curBuff = liveBuff && liveBuff.until > getNowRef.current() ? liveBuff : null;
       if (curBuff?.kind === 'bad') {
-        setFishState('idle');
-        onFishStateChange?.(null, { x: pondStandXPct, y: pondStandYPct });
+        cancelFishingLocal();
+        onFishStateChangeRef.current?.(null, { x: pondStandXPct, y: pondStandYPct });
         sfx.wrong();
         onGardenBurst?.(pondCenterXPct, pondCenterYPct, 'fish');
         showNotice('😈 大凶小惡魔作祟！釣不到好東西，快去菜圃採收試試吧！');
@@ -599,10 +620,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
         curBuff?.kind ?? null,
         collectedDreamIdsRef.current
       );
-      setFishState('idle');
-      onFishStateChange?.(null, { x: pondStandXPct, y: pondStandYPct });
+      cancelFishingLocal();
       sfx.powerup();
       onGardenBurst?.(pondCenterXPct, pondCenterYPct, 'fish');
+      // onAcquireIngredient writes carry + fish: null atomically in a single pose update
       onAcquireIngredient(catchItem, { x: pondStandXPct, y: pondStandYPct });
       showNotice(
         curBuff?.kind === 'good' && catchItem.tier === 'dream'
@@ -616,6 +637,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
     if (interactionLocked) {
       onLockedInteract?.();
       return;
+    }
+    if (fishStateRef.current !== 'idle') {
+      cancelFishingLocal();
+      onFishStateChangeRef.current?.(null);
     }
     if (!carriedIngredient) {
       sfx.click();
@@ -815,6 +840,10 @@ export const NewYearGardenOverlay: React.FC<NewYearGardenOverlayProps> = ({
           if (interactionLocked) {
             onLockedInteract?.();
             return;
+          }
+          if (fishStateRef.current !== 'idle') {
+            cancelFishingLocal();
+            onFishStateChangeRef.current?.(null);
           }
           // Pick a cozy ring spot around the campfire so multiple players form a circle without stepping in flames
           let hash = 0;
