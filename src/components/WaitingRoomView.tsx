@@ -1292,7 +1292,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         draftWerewolfSettings.presetId !== werewolfSettings.presetId ||
         draftWerewolfSettings.nightTimeSec !== werewolfSettings.nightTimeSec ||
         draftWerewolfSettings.discussionTimeSec !== werewolfSettings.discussionTimeSec ||
-        draftWerewolfSettings.voteTimeSec !== werewolfSettings.voteTimeSec
+        draftWerewolfSettings.voteTimeSec !== werewolfSettings.voteTimeSec ||
+        JSON.stringify(draftWerewolfSettings.customRoles ?? []) !==
+          JSON.stringify(werewolfSettings.customRoles ?? [])
       );
     }
     if (modalIsTakeFive) {
@@ -1956,8 +1958,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const startBlockedReason = cardTooManyPlayers
     ? isTimeBomb
       ? isNewYear
-        ? '已準備人數超過上限（拆彈危機最多 8 人）'
-        : '人數超過上限（拆彈危機最多 8 人）'
+        ? '已準備人數超過上限（驚爆倫敦最多 8 人）'
+        : '人數超過上限（驚爆倫敦最多 8 人）'
       : isWerewolf
         ? isNewYear
           ? '已準備人數超過上限（一夜終極狼人最多 10 人）'
@@ -3100,60 +3102,39 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                   </div>
                 )}
 
-                {/* In-Room Game Switcher */}
-                <div className="mb-5">
+                {/* In-Room Game Switcher (compact dropdown) */}
+                <div className="mb-4">
                   <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                    <span>切換遊戲</span>
+                    <label htmlFor="room-game-switcher">切換遊戲</label>
                     {draftGameId && draftGameId !== room.meta.gameId && (
                       <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-extrabold text-amber-800">
                         套用後切換為「{modalGameMeta.title}」
                       </span>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {GAME_REGISTRY.map((g) => {
-                      const active = modalGameId === g.id;
-                      return (
-                        <button
-                          key={g.id}
-                          type="button"
-                          disabled={!isHost || loadingPlaylistId !== null || savingSettings}
-                          onClick={() => handleSelectDraftGame(g.id)}
-                          className={`flex items-center gap-2 rounded-2xl border px-3 py-2.5 text-left transition ${
-                            active
-                              ? 'border-stone-900 bg-stone-900 text-white shadow-sm'
-                              : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-rose-300 hover:bg-rose-50/40 disabled:cursor-not-allowed disabled:opacity-55'
-                          }`}
-                        >
-                          <span className="text-lg leading-none">{g.icon}</span>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="truncate text-xs font-black">
-                                {g.title}
-                              </span>
-                              {g.beta && (
-                                <span
-                                  className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black tracking-wide ${
-                                    active
-                                      ? 'bg-amber-400 text-stone-950'
-                                      : 'bg-amber-100 text-amber-800'
-                                  }`}
-                                >
-                                  BETA
-                                </span>
-                              )}
-                            </div>
-                            <div
-                              className={`truncate text-[10px] font-semibold ${
-                                active ? 'text-stone-300' : 'text-stone-400'
-                              }`}
-                            >
-                              {g.durationLabel}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
+                  <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
+                    <select
+                      id="room-game-switcher"
+                      value={modalGameId}
+                      disabled={!isHost || loadingPlaylistId !== null || savingSettings}
+                      onChange={(e) => handleSelectDraftGame(e.target.value)}
+                      className="w-full cursor-pointer rounded-2xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm font-black text-stone-900 shadow-xs outline-none transition focus:border-stone-900 focus:ring-2 focus:ring-stone-900/10 disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-500"
+                    >
+                      {GAME_REGISTRY.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.icon} {g.title}
+                          {g.beta ? '（BETA）' : ''} — {g.durationLabel}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="flex shrink-0 items-center gap-1.5 text-[11px] font-bold text-stone-500">
+                      <span className="rounded-full bg-stone-100 px-2.5 py-1">
+                        {modalGameMeta.minPlayers}–{modalGameMeta.maxPlayers} 人
+                      </span>
+                      <span className="rounded-full bg-stone-100 px-2.5 py-1">
+                        {modalGameMeta.durationLabel}
+                      </span>
+                    </div>
                   </div>
                 </div>
 

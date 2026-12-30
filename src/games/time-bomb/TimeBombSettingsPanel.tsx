@@ -31,7 +31,7 @@ export const TimeBombSettingsPanel: React.FC<TimeBombSettingsPanelProps> = ({
   return (
     <div className="space-y-4">
       <h4 className="flex items-center gap-2 text-sm font-extrabold text-stone-900">
-        <span>🧨</span> 拆彈危機（驚爆倫敦風格）設定
+        <span>🧨</span> 驚爆倫敦設定
       </h4>
 
       {/* Turn cut timer */}

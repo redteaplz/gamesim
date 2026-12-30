@@ -20,6 +20,7 @@ import type { RoomAdapter, RoomData } from '../../platform/types';
 import { generateId, sfx } from '../../platform/utils';
 import { computeOpponentArcSeats } from '../card-core/tableLayout';
 import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
+import { InGameChatPanel } from '../card-core/InGameChatPanel';
 import {
   isPlayerOfflinePastGrace,
   pruneProcessedIds,
@@ -305,6 +306,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
         if (dirty) {
           const cleanState = JSON.parse(JSON.stringify(stateCopy)) as NinjaGameState;
           const cleanSecret = JSON.parse(JSON.stringify(secretCopy)) as NinjaHostSecret;
+          if (cleanState.round > rawState.round && adapter.clearGameChat) {
+            writes.push(adapter.clearGameChat(roomCode, `r${rawState.round}`).catch(() => {}));
+          }
           latestStateRef.current = cleanState;
           hostSecretRef.current = cleanSecret;
           hostPrivatesRef.current = privCopy;
@@ -1279,6 +1283,19 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
           )}
         </div>
       </div>
+
+      <InGameChatPanel
+        roomCode={roomCode}
+        bucket={`r${gameState.round}`}
+        currentUserId={currentUserId}
+        currentUserName={room.players[currentUserId]?.name || '玩家'}
+        currentUserColor={room.players[currentUserId]?.color}
+        adapter={adapter}
+        readOnly={readOnly}
+        title={`即時聊天室（第 ${gameState.round} 夜）`}
+        tone="slate"
+        defaultOpen
+      />
     </div>
   );
 };

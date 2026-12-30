@@ -170,8 +170,22 @@ export const WEREWOLF_ROLES: Record<WerewolfRoleId, WerewolfRoleMeta> = {
   },
 };
 
+export const WEREWOLF_ROLE_ORDER: WerewolfRoleId[] = [
+  'werewolf',
+  'minion',
+  'mason',
+  'seer',
+  'robber',
+  'troublemaker',
+  'drunk',
+  'insomniac',
+  'hunter',
+  'tanner',
+  'villager',
+];
+
 export const WEREWOLF_PRESET_LABELS: Record<
-  'standard' | 'chaos' | 'tanner',
+  'standard' | 'chaos' | 'tanner' | 'custom',
   { label: string; desc: string }
 > = {
   standard: {
@@ -186,16 +200,74 @@ export const WEREWOLF_PRESET_LABELS: Record<
     label: '皮匠亂鬥',
     desc: '加入只想被處決的「皮匠」與「獵人」，真假狼人更難分辨！',
   },
+  custom: {
+    label: '自訂牌組',
+    desc: '自由挑選本局身分牌，須符合「張數 = 人數 + 3」且至少 1 張狼人。',
+  },
 };
+
+export const WEREWOLF_ROLE_MAX_COUNT: Record<WerewolfRoleId, number> = {
+  werewolf: 3,
+  minion: 1,
+  mason: 2,
+  seer: 1,
+  robber: 1,
+  troublemaker: 1,
+  drunk: 1,
+  insomniac: 1,
+  hunter: 1,
+  tanner: 1,
+  villager: 5,
+};
+
+export function validateWerewolfCustomDeck(
+  roles: WerewolfRoleId[] | undefined,
+  playerCount: number
+): { ok: boolean; reason: string | null } {
+  const effectivePlayers = Math.max(3, Math.min(10, playerCount || 3));
+  const target = effectivePlayers + 3;
+  if (!Array.isArray(roles) || roles.length === 0) {
+    return { ok: false, reason: `尚未配置牌組，需要剛好 ${target} 張牌。` };
+  }
+  const validIds = new Set(WEREWOLF_ROLE_ORDER);
+  if (roles.some((r) => !validIds.has(r))) {
+    return { ok: false, reason: '牌組包含無效的身分卡。' };
+  }
+  if (roles.length !== target) {
+    const diff = target - roles.length;
+    return {
+      ok: false,
+      reason:
+        diff > 0
+          ? `還缺少 ${diff} 張牌（${effectivePlayers} 人局需 ${target} 張）。`
+          : `多出 ${Math.abs(diff)} 張牌（${effectivePlayers} 人局需 ${target} 張）。`,
+    };
+  }
+  const wolfCount = roles.filter((r) => r === 'werewolf').length;
+  if (wolfCount < 1) {
+    return { ok: false, reason: '至少需要 1 張「狼人」陣營主牌（🐺 狼人）。' };
+  }
+  const masonCount = roles.filter((r) => r === 'mason').length;
+  if (masonCount !== 0 && masonCount !== 2) {
+    return { ok: false, reason: '「🛡️ 守衛」依規則必須成對配置（0 張或 2 張）。' };
+  }
+  return { ok: true, reason: null };
+}
 
 /**
  * Builds a balanced deck of exactly (playerCount + 3) cards for 3..10 players.
+ * When presetId === 'custom' and customRoles passes validation, returns a copy of customRoles;
+ * otherwise falls back safely to the standard deck.
  */
 export function buildWerewolfDeck(
   playerCount: number,
-  presetId: 'standard' | 'chaos' | 'tanner'
+  presetId: 'standard' | 'chaos' | 'tanner' | 'custom',
+  customRoles?: WerewolfRoleId[]
 ): WerewolfRoleId[] {
   const target = Math.max(6, Math.min(13, playerCount + 3)); // 3..10 players -> 6..13 cards
+  if (presetId === 'custom' && validateWerewolfCustomDeck(customRoles, playerCount).ok) {
+    return [...(customRoles as WerewolfRoleId[])];
+  }
   let pool: WerewolfRoleId[];
 
   if (presetId === 'chaos') {

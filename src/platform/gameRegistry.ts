@@ -29,8 +29,8 @@ export const GAME_REGISTRY: GameModuleMeta[] = [
   },
   {
     id: 'time-bomb',
-    title: '拆彈危機',
-    subtitle: '隱藏陣營・剪線推理・驚爆倫敦風',
+    title: '驚爆倫敦',
+    subtitle: '隱藏陣營・剪線推理',
     description:
       '拆彈小組 vs 爆破客！每人每輪面朝下發放引線牌（5→4→3→2 張），靠報牌與吹牛互相試探，輪流剪斷對手的線——集齊解除線獲勝，剪中炸彈即爆！（BETA）',
     icon: '🧨',

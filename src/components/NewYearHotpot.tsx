@@ -615,30 +615,25 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                               : 'bg-stone-800 text-amber-100 hover:bg-stone-700'
                         }`}
                       >
-                        {dreamCount < 2
-                          ? '🥣 喝一口湯（一般湯頭）'
-                          : dreamCount >= 8
-                            ? '🌸 喝湯隨機觸發 4 種夢幻特效！'
-                            : `🥣 喝湯隨機觸發 ${Math.floor(dreamCount / 2)} 種特效！`}
+                        {dreamCount >= 8
+                          ? '🌸 喝下黃金神湯（觸發開心小花特效！）'
+                          : `🥣 喝一口暖呼呼的湯（${dreamCount}/8 夢幻食材）`}
                       </button>
                       <div className="flex flex-wrap items-center justify-center gap-1 text-[10px] font-bold">
-                        {[
-                          { min: 2, label: '✨ 2個發光' },
-                          { min: 4, label: '🍄 4個變大' },
-                          { min: 6, label: '🐱 6個變貓咪' },
-                          { min: 8, label: '🌸 8個開心小花' },
-                        ].map((tier) => (
-                          <span
-                            key={tier.min}
-                            className={`rounded-full px-2 py-0.5 ${
-                              dreamCount >= tier.min
-                                ? 'bg-amber-100 text-amber-900 ring-1 ring-amber-300'
-                                : 'bg-stone-100 text-stone-400'
-                            }`}
-                          >
-                            {tier.label}
-                          </span>
-                        ))}
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 ${
+                            dreamCount >= 8
+                              ? 'bg-pink-100 text-pink-900 ring-1 ring-pink-300'
+                              : 'bg-stone-100 text-stone-500'
+                          }`}
+                        >
+                          {dreamCount >= 8
+                            ? '✅ 已解鎖：🌸 開心小花特效'
+                            : '🌸 集滿 8 種解鎖開心小花特效'}
+                        </span>
+                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-800 ring-1 ring-amber-200">
+                          💡 聚光燈・變大・變貓咪請至扭蛋機兌換
+                        </span>
                       </div>
                     </div>
 

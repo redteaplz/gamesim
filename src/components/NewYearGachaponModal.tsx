@@ -26,10 +26,46 @@ export type GachaponReward =
   | { kind: 'outfit'; outfit: AnimeOutfitDef; isNew: boolean }
   | { kind: 'ingredient'; ingredient: HotpotIngredientDef };
 
-type ModalTab = 'gacha' | 'outfits' | 'trails' | 'pets';
+type ModalTab = 'gacha' | 'exchange' | 'outfits' | 'trails';
 type GachaPhase = 'idle' | 'spinning' | 'dropping' | 'opening' | 'revealed';
 
+export type ExchangeEffectId = 'glow' | 'giant' | 'cat_form';
+
 export const PET_FOOD_COST_PTS = 10;
+
+const SPECIAL_EFFECT_ITEMS: Array<{
+  id: ExchangeEffectId;
+  icon: string;
+  label: string;
+  desc: string;
+  costPts: number;
+  cls: string;
+}> = [
+  {
+    id: 'glow',
+    icon: '🔦',
+    label: '聚光燈',
+    desc: '頭頂打下舞台聚光燈 15s',
+    costPts: 10,
+    cls: 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100',
+  },
+  {
+    id: 'giant',
+    icon: '🍄',
+    label: '變大',
+    desc: '角色巨大化登場 15s',
+    costPts: 10,
+    cls: 'border-rose-300 bg-rose-50 text-rose-950 hover:bg-rose-100',
+  },
+  {
+    id: 'cat_form',
+    icon: '🐱',
+    label: '變貓咪',
+    desc: '化身虎斑貓散步 15s',
+    costPts: 15,
+    cls: 'border-orange-300 bg-orange-50 text-orange-950 hover:bg-orange-100',
+  },
+];
 
 interface NewYearGachaponModalProps {
   open: boolean;
@@ -47,6 +83,7 @@ interface NewYearGachaponModalProps {
   onPullResult: (reward: GachaponReward, costPts: number) => void;
   onBuyPetFood?: (foodId: 'cat_food' | 'dog_food', costPts: number) => void;
   onBuyToy?: (toyId: 'bubble_machine' | 'sparkler' | 'balloon', costPts: number) => void;
+  onBuyEffect?: (effectId: ExchangeEffectId, costPts: number) => void;
   onEquipOutfit: (outfitId: string | null) => void;
   onBuyOrEquipTrail?: (trailId: NyTrailId, costPts: number, isBuy: boolean) => void;
   onUnequipTrail?: () => void;
@@ -79,6 +116,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
   onPullResult,
   onBuyPetFood,
   onBuyToy,
+  onBuyEffect,
   onEquipOutfit,
   onBuyOrEquipTrail,
   onUnequipTrail,
@@ -231,9 +269,9 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
               {(
                 [
                   { id: 'gacha', label: '🎰 轉蛋' },
+                  { id: 'exchange', label: '🛍️ 兌換' },
                   { id: 'outfits', label: `✨ 時裝 ${validOwnedOutfitCount}/${ANIME_OUTFITS.length}` },
                   { id: 'trails', label: '👣 拖尾' },
-                  { id: 'pets', label: '🐾 寵物' },
                 ] as const
               ).map((item) => {
                 const active = tab === item.id;
@@ -488,54 +526,88 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                         : `積分不足（需 ${GACHAPON_COST_PTS} 積分）`}
                   </button>
 
-                  {/* Direct 10-Point Pet Feed Exchange */}
-                  <div className="w-full rounded-2xl border border-stone-200 bg-stone-50 p-2.5">
-                    <div className="mb-1.5 text-left text-[11px] font-black text-stone-700">
-                      🍽️ 直接兌換貓罐頭／狗骨頭（各 {PET_FOOD_COST_PTS} 積分）
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        disabled={busy || !canAffordFood}
-                        onClick={() => {
-                          if (!canAffordFood || busy) return;
-                          sfx.powerup();
-                          onBuyPetFood?.('cat_food', PET_FOOD_COST_PTS);
-                        }}
-                        className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-[11px] font-black transition active:scale-95 ${
-                          canAffordFood && !busy
-                            ? 'cursor-pointer border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
-                            : 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400'
-                        }`}
-                      >
-                        <IngredientIcon id="cat_food" emoji="🥫" className="inline-block h-4 w-4" />
-                        <span>貓罐頭 {PET_FOOD_COST_PTS}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy || !canAffordFood}
-                        onClick={() => {
-                          if (!canAffordFood || busy) return;
-                          sfx.powerup();
-                          onBuyPetFood?.('dog_food', PET_FOOD_COST_PTS);
-                        }}
-                        className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-[11px] font-black transition active:scale-95 ${
-                          canAffordFood && !busy
-                            ? 'cursor-pointer border-sky-300 bg-sky-50 text-sky-950 hover:bg-sky-100'
-                            : 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400'
-                        }`}
-                      >
-                        <IngredientIcon id="dog_food" emoji="🦴" className="inline-block h-4 w-4" />
-                        <span>狗骨頭 {PET_FOOD_COST_PTS}</span>
-                      </button>
-                    </div>
+                  {/* Compact shortcuts (no probability hints) */}
+                  <div className="grid w-full grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        setTab('exchange');
+                      }}
+                      className="flex cursor-pointer items-center justify-between rounded-xl border border-amber-200/90 bg-amber-50/70 px-3 py-2 text-[11px] font-bold text-amber-950 transition hover:bg-amber-100/80"
+                    >
+                      <span>🛍️ 兌換專區</span>
+                      <span className="font-black text-amber-700">→</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        setTab('outfits');
+                      }}
+                      className="flex cursor-pointer items-center justify-between rounded-xl border border-stone-200/80 bg-white px-3 py-2 text-[11px] font-bold text-stone-700 transition hover:border-amber-300 hover:bg-amber-50/50"
+                    >
+                      <span>✨ 時裝 {validOwnedOutfitCount}/{ANIME_OUTFITS.length}</span>
+                      <span className="font-black text-rose-600">→</span>
+                    </button>
                   </div>
+                </div>
+              )}
 
-                  {/* Direct 10-Point 10s Handheld Plaza Toys */}
+              {tab === 'exchange' && (
+                <div className="space-y-3">
+                  {/* Replacement Warning Banner */}
+                  {hasCarriedIngredient && (
+                    <div className="flex w-full items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-left text-[11px] font-bold leading-snug text-amber-950">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                      <span>
+                        兌換飼料會<strong>取代</strong>目前身上的
+                        {carriedItemName ? `「${carriedItemName}」` : '物品'}；特殊效果、小物與寵物不會取代手持食材。
+                      </span>
+                    </div>
+                  )}
+
+                  {/* 1. Special Effects (Spotlight / Giant / Cat Form) */}
+                  {onBuyEffect && (
+                    <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-2.5">
+                      <div className="mb-1.5 flex items-center justify-between text-[11px] font-black text-stone-800">
+                        <span>✨ 特殊效果</span>
+                        <span className="text-[10px] font-bold text-stone-500">立即生效・15 秒</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {SPECIAL_EFFECT_ITEMS.map((eff) => {
+                          const affordable = points >= eff.costPts;
+                          return (
+                            <button
+                              key={eff.id}
+                              type="button"
+                              disabled={!affordable}
+                              onClick={() => {
+                                if (!affordable) return;
+                                onBuyEffect(eff.id, eff.costPts);
+                              }}
+                              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-2 text-center transition active:scale-95 ${
+                                affordable
+                                  ? `cursor-pointer ${eff.cls}`
+                                  : 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400'
+                              }`}
+                            >
+                              <span className="text-lg leading-none">{eff.icon}</span>
+                              <span className="text-[11px] font-black">{eff.label}</span>
+                              <span className="text-[9px] font-bold opacity-75">🪙 {eff.costPts}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 2. One-Shot Plaza Toys (10s) */}
                   {onBuyToy && (
-                    <div className="w-full rounded-2xl border border-stone-200 bg-stone-50 p-2.5">
-                      <div className="mb-1.5 text-left text-[11px] font-black text-stone-700">
-                        🎪 趣味手持小物（各 {PET_FOOD_COST_PTS} 積分・持續 10 秒）
+                    <div className="rounded-2xl border border-stone-200 bg-stone-50 p-2.5">
+                      <div className="mb-1.5 flex items-center justify-between text-[11px] font-black text-stone-800">
+                        <span>🎪 一次效果小物</span>
+                        <span className="text-[10px] font-bold text-stone-500">各 {PET_FOOD_COST_PTS} 積分・10 秒</span>
                       </div>
                       <div className="grid grid-cols-3 gap-1.5">
                         {(
@@ -548,41 +620,151 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                           <button
                             key={toy.id}
                             type="button"
-                            disabled={busy || !canAffordFood}
+                            disabled={!canAffordFood}
                             onClick={() => {
-                              if (!canAffordFood || busy) return;
+                              if (!canAffordFood) return;
                               sfx.powerup();
                               onBuyToy(toy.id, PET_FOOD_COST_PTS);
                             }}
-                            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-2 text-[10px] font-black transition active:scale-95 sm:text-[11px] ${
-                              canAffordFood && !busy
+                            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-2 text-[11px] font-black transition active:scale-95 ${
+                              canAffordFood
                                 ? `cursor-pointer ${toy.cls}`
                                 : 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400'
                             }`}
                           >
-                            <span className="text-base leading-none">{toy.icon}</span>
+                            <span className="text-lg leading-none">{toy.icon}</span>
                             <span>{toy.label}</span>
-                            <span className="text-[9px] font-bold opacity-75">{PET_FOOD_COST_PTS}分</span>
+                            <span className="text-[9px] font-bold opacity-75">🪙 {PET_FOOD_COST_PTS}</span>
                           </button>
                         ))}
                       </div>
                     </div>
                   )}
 
-                  {/* Compact catalog link (no probability hints) */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sfx.click();
-                      setTab('outfits');
-                    }}
-                    className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-stone-200/80 bg-white px-3 py-2 text-[11px] font-bold text-stone-600 transition hover:border-amber-300 hover:bg-amber-50/50"
-                  >
-                    <span>
-                      ✨ 動漫聯名時裝圖鑑（已收集 {validOwnedOutfitCount}/{ANIME_OUTFITS.length} 套）
-                    </span>
-                    <span className="font-black text-rose-600">看圖鑑 →</span>
-                  </button>
+                  {/* 3. Pet Food */}
+                  <div className="rounded-2xl border border-stone-200 bg-stone-50 p-2.5">
+                    <div className="mb-1.5 flex items-center justify-between text-[11px] font-black text-stone-800">
+                      <span>🍽️ 寵物飼料</span>
+                      <span className="text-[10px] font-bold text-stone-500">各 {PET_FOOD_COST_PTS} 積分</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!canAffordFood}
+                        onClick={() => {
+                          if (!canAffordFood) return;
+                          sfx.powerup();
+                          onBuyPetFood?.('cat_food', PET_FOOD_COST_PTS);
+                        }}
+                        className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-[11px] font-black transition active:scale-95 ${
+                          canAffordFood
+                            ? 'cursor-pointer border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                            : 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400'
+                        }`}
+                      >
+                        <IngredientIcon id="cat_food" emoji="🥫" className="inline-block h-4 w-4" />
+                        <span>貓罐頭 {PET_FOOD_COST_PTS}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canAffordFood}
+                        onClick={() => {
+                          if (!canAffordFood) return;
+                          sfx.powerup();
+                          onBuyPetFood?.('dog_food', PET_FOOD_COST_PTS);
+                        }}
+                        className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-[11px] font-black transition active:scale-95 ${
+                          canAffordFood
+                            ? 'cursor-pointer border-sky-300 bg-sky-50 text-sky-950 hover:bg-sky-100'
+                            : 'cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400'
+                        }`}
+                      >
+                        <IngredientIcon id="dog_food" emoji="🦴" className="inline-block h-4 w-4" />
+                        <span>狗骨頭 {PET_FOOD_COST_PTS}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 4. Companion Pets */}
+                  <div className="rounded-2xl border border-stone-200 bg-stone-50 p-2.5">
+                    <div className="mb-1.5 flex items-center justify-between text-[11px] font-black text-stone-800">
+                      <span>🐾 隨行寵物</span>
+                      <span className="text-[10px] font-bold text-stone-500">永久擁有・跟著散步</span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {NY_PET_ITEMS.map((item) => {
+                        const owned = ownedPets.includes(item.id);
+                        const equipped = equippedPet === item.id;
+                        const affordable = points >= item.costPts;
+                        return (
+                          <div
+                            key={item.id}
+                            className={`flex items-center justify-between gap-2 rounded-xl border p-2 transition ${
+                              equipped
+                                ? 'border-amber-400 bg-amber-50/80'
+                                : 'border-stone-200 bg-white'
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span
+                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-lg shadow-xs ${item.badgeClass}`}
+                              >
+                                {item.emoji}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="truncate text-xs font-black text-stone-900">
+                                  {item.name}
+                                </div>
+                                <div className="truncate text-[10px] font-semibold text-stone-500">
+                                  {item.desc}
+                                </div>
+                              </div>
+                            </div>
+                            {equipped ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  sfx.click();
+                                  onUnequipPet?.();
+                                }}
+                                className="shrink-0 cursor-pointer rounded-xl bg-emerald-600 px-2.5 py-1 text-[10.5px] font-black text-white transition hover:bg-emerald-700"
+                              >
+                                已隨行
+                              </button>
+                            ) : owned ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  sfx.powerup();
+                                  onBuyOrEquipPet?.(item.id, 0, false);
+                                }}
+                                className="shrink-0 cursor-pointer rounded-xl bg-stone-900 px-2.5 py-1 text-[10.5px] font-black text-white transition hover:bg-stone-800"
+                              >
+                                帶出門
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={!affordable}
+                                onClick={() => {
+                                  if (!affordable) return;
+                                  sfx.newyearFanfare();
+                                  onBuyOrEquipPet?.(item.id, item.costPts, true);
+                                }}
+                                className={`shrink-0 rounded-xl px-2.5 py-1 text-[10.5px] font-black transition ${
+                                  affordable
+                                    ? 'cursor-pointer bg-gradient-to-r from-amber-500 to-rose-500 text-white hover:brightness-110'
+                                    : 'cursor-not-allowed bg-stone-200 text-stone-400'
+                                }`}
+                              >
+                                🪙 {item.costPts}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -753,86 +935,6 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                 </div>
               )}
 
-              {tab === 'pets' && (
-                <div className="space-y-2.5">
-                  <p className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-900">
-                    兌換後小寵物會像小福神與小惡魔一樣，開心地跟在你身後散步！（抽籤 Buff 期間會暫時優先顯示小福神／小惡魔）
-                  </p>
-                  <div className="space-y-2">
-                    {NY_PET_ITEMS.map((item) => {
-                      const owned = ownedPets.includes(item.id);
-                      const equipped = equippedPet === item.id;
-                      const affordable = points >= item.costPts;
-                      return (
-                        <div
-                          key={item.id}
-                          className={`flex items-center justify-between gap-2 rounded-2xl border p-2.5 transition ${
-                            equipped
-                              ? 'border-amber-400 bg-amber-50/70'
-                              : 'border-stone-200 bg-white'
-                          }`}
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span
-                              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-xl shadow-xs ${item.badgeClass}`}
-                            >
-                              {item.emoji}
-                            </span>
-                            <div className="min-w-0">
-                              <div className="text-xs font-black text-stone-900">
-                                {item.name}
-                              </div>
-                              <div className="text-[10px] font-semibold text-stone-500">
-                                {item.desc}
-                              </div>
-                            </div>
-                          </div>
-                          {equipped ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                sfx.click();
-                                onUnequipPet?.();
-                              }}
-                              className="shrink-0 cursor-pointer rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-black text-white transition hover:bg-emerald-700"
-                            >
-                              已隨行
-                            </button>
-                          ) : owned ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                sfx.powerup();
-                                onBuyOrEquipPet?.(item.id, 0, false);
-                              }}
-                              className="shrink-0 cursor-pointer rounded-xl bg-stone-900 px-3 py-1.5 text-[11px] font-black text-white transition hover:bg-stone-800"
-                            >
-                              帶出門
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={!affordable}
-                              onClick={() => {
-                                if (!affordable) return;
-                                sfx.newyearFanfare();
-                                onBuyOrEquipPet?.(item.id, item.costPts, true);
-                              }}
-                              className={`shrink-0 rounded-xl px-2.5 py-1.5 text-[11px] font-black transition ${
-                                affordable
-                                  ? 'cursor-pointer bg-gradient-to-r from-amber-500 to-rose-500 text-white hover:brightness-110'
-                                  : 'cursor-not-allowed bg-stone-200 text-stone-400'
-                              }`}
-                            >
-                              🪙 {item.costPts}
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
             </div>
           </motion.div>
         </motion.div>

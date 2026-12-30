@@ -187,4 +187,43 @@ describe('timeBombLogic', () => {
     expect(tickTimeBomb(state, hostSecret, privateStates, 2000)).toBe(true);
     expect(state.phase).toBe('round_end');
   });
+
+  it('gives dealt slots a non-null idx and recovers cleanly if Firebase RTDB strips slots', async () => {
+    const { getValidCutTargets, normalizeTimeBombState } = await import('./timeBombLogic');
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialTimeBombGame(
+      players,
+      createDefaultTimeBombSettings(),
+      1000
+    );
+
+    // Every face-down slot has a non-null primitive idx so RTDB preserves the object
+    for (const uid of state.playerOrder) {
+      expect(state.players[uid].slots).toHaveLength(5);
+      state.players[uid].slots.forEach((slot, i) => {
+        expect(slot.idx).toBe(i);
+      });
+    }
+
+    // Simulate older build whose slots were completely stripped by Firebase RTDB
+    for (const uid of state.playerOrder) {
+      state.players[uid].slots = undefined as unknown as typeof state.players[string]['slots'];
+    }
+    expect(getValidCutTargets(state, state.activeCutterId)).toEqual([]);
+
+    const repaired = normalizeTimeBombState(state, hostSecret);
+    expect(repaired).toBe(true);
+    expect(getValidCutTargets(state, state.activeCutterId)).toHaveLength(15);
+
+    // Advancing to round 2 must succeed without throwing even if slots were stripped again
+    state.phase = 'round_end';
+    state.phaseEndsAt = 1500;
+    for (const uid of state.playerOrder) {
+      state.players[uid].slots = undefined as unknown as typeof state.players[string]['slots'];
+    }
+    expect(() => tickTimeBomb(state, hostSecret, privateStates, 2000)).not.toThrow();
+    expect(state.round).toBe(2);
+    expect(state.players[state.playerOrder[0]].slots).toHaveLength(4);
+    expect(state.players[state.playerOrder[0]].slots[0].idx).toBe(0);
+  });
 });

@@ -5,6 +5,7 @@ import {
 } from '../gameHistory';
 import { randomFloorSpot } from '../roomGeometry';
 import type {
+  GameChatMessage,
   GameHistoryEntry,
   GameHistoryPlayerRecord,
   GardenPlotActionResult,
@@ -27,6 +28,7 @@ const QUIZZES_PREFIX = 'partyhub_quiz_v1_';
 const PRIV_STATES_PREFIX = 'partyhub_pstate_v1_';
 const PRIV_ACTIONS_PREFIX = 'partyhub_paction_v1_';
 const DRAW_STROKES_PREFIX = 'partyhub_draw_v1_';
+const GAME_CHAT_PREFIX = 'partyhub_gchat_v1_';
 const HISTORY_STORAGE_KEY = 'partyhub_history_v1';
 const USER_KEY = 'partyhub_local_user_id_v1';
 const CHANNEL_NAME = 'partyhub_realtime_v1';
@@ -123,6 +125,10 @@ export class LocalRoomAdapter implements RoomAdapter {
     string,
     Set<(strokes: Record<string, Record<string, unknown>> | null) => void>
   >();
+  private gameChatListeners = new Map<
+    string,
+    Set<(messages: GameChatMessage[]) => void>
+  >();
 
   constructor() {
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -140,6 +146,10 @@ export class LocalRoomAdapter implements RoomAdapter {
             this.emitPrivateActions(code);
           } else if (kind === 'draw') {
             this.emitDrawStrokes(code);
+          } else if (kind === 'gchat') {
+            const bucket = event.data?.bucket as string | undefined;
+            if (bucket) this.emitGameChat(code, bucket);
+            else this.emitAllGameChats(code);
           } else {
             this.emit(code);
           }
@@ -159,6 +169,8 @@ export class LocalRoomAdapter implements RoomAdapter {
           this.emitPrivateActions(event.key.slice(PRIV_ACTIONS_PREFIX.length));
         } else if (event.key.startsWith(DRAW_STROKES_PREFIX)) {
           this.emitDrawStrokes(event.key.slice(DRAW_STROKES_PREFIX.length));
+        } else if (event.key.startsWith(GAME_CHAT_PREFIX)) {
+          this.emitAllGameChats(event.key.slice(GAME_CHAT_PREFIX.length));
         }
       });
     }
@@ -182,6 +194,10 @@ export class LocalRoomAdapter implements RoomAdapter {
 
   private getDrawStrokesKey(code: string): string {
     return `${DRAW_STROKES_PREFIX}${code.toUpperCase()}`;
+  }
+
+  private getGameChatKey(code: string): string {
+    return `${GAME_CHAT_PREFIX}${code.toUpperCase()}`;
   }
 
   private readPrivateStates(
@@ -307,6 +323,8 @@ export class LocalRoomAdapter implements RoomAdapter {
         localStorage.removeItem(this.getQuizKey(upper));
         localStorage.removeItem(this.getPrivateStatesKey(upper));
         localStorage.removeItem(this.getPrivateActionsKey(upper));
+        localStorage.removeItem(this.getDrawStrokesKey(upper));
+        localStorage.removeItem(this.getGameChatKey(upper));
       } else {
         localStorage.setItem(this.getRoomKey(upper), JSON.stringify(room));
       }
@@ -986,6 +1004,7 @@ export class LocalRoomAdapter implements RoomAdapter {
     this.writePrivateStates(code, null);
     this.writePrivateActions(code, null);
     this.writeDrawStrokes(code, null);
+    this.writeGameChat(code, null);
   }
 
   private readDrawStrokes(
@@ -1081,6 +1100,142 @@ export class LocalRoomAdapter implements RoomAdapter {
       delete next[id];
     }
     this.writeDrawStrokes(code, Object.keys(next).length > 0 ? next : null);
+  }
+
+  private readGameChatAll(
+    code: string
+  ): Record<string, Record<string, Omit<GameChatMessage, 'id'>>> {
+    try {
+      const raw = localStorage.getItem(this.getGameChatKey(code));
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<
+        string,
+        Record<string, Omit<GameChatMessage, 'id'>>
+      >;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private writeGameChat(
+    code: string,
+    all: Record<string, Record<string, Omit<GameChatMessage, 'id'>>> | null,
+    changedBucket?: string
+  ): void {
+    const upper = code.toUpperCase();
+    try {
+      if (!all || Object.keys(all).length === 0) {
+        localStorage.removeItem(this.getGameChatKey(upper));
+      } else {
+        localStorage.setItem(this.getGameChatKey(upper), JSON.stringify(all));
+      }
+    } catch {
+      // ignore quota error
+    }
+    if (changedBucket) this.emitGameChat(upper, changedBucket);
+    else this.emitAllGameChats(upper);
+    try {
+      this.channel?.postMessage({
+        kind: 'gchat',
+        code: upper,
+        bucket: changedBucket,
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  private toSortedChatList(
+    raw: Record<string, Omit<GameChatMessage, 'id'>> | undefined
+  ): GameChatMessage[] {
+    if (!raw) return [];
+    return Object.entries(raw)
+      .filter(([, m]) =>
+        Boolean(m && typeof m.text === 'string' && typeof m.uid === 'string')
+      )
+      .map(([id, m]) => ({
+        id,
+        uid: m.uid,
+        name: m.name || '玩家',
+        ...(m.color ? { color: m.color } : {}),
+        text: m.text,
+        at: Number(m.at) || 0,
+      }))
+      .sort((a, b) => a.at - b.at);
+  }
+
+  private emitGameChat(code: string, bucket: string): void {
+    const upper = code.toUpperCase();
+    const key = `${upper}::${bucket}`;
+    const set = this.gameChatListeners.get(key);
+    if (!set || set.size === 0) return;
+    const all = this.readGameChatAll(upper);
+    const list = this.toSortedChatList(all[bucket]);
+    for (const cb of set) cb(list);
+  }
+
+  private emitAllGameChats(code: string): void {
+    const upper = code.toUpperCase();
+    const prefix = `${upper}::`;
+    const all = this.readGameChatAll(upper);
+    for (const [key, set] of this.gameChatListeners.entries()) {
+      if (!key.startsWith(prefix)) continue;
+      const bucket = key.slice(prefix.length);
+      const list = this.toSortedChatList(all[bucket]);
+      for (const cb of set) cb(list);
+    }
+  }
+
+  async sendGameChatMessage(
+    code: string,
+    bucket: string,
+    msgId: string,
+    payload: { uid: string; name: string; color?: string; text: string }
+  ): Promise<void> {
+    const all = this.readGameChatAll(code);
+    if (!all[bucket]) all[bucket] = {};
+    all[bucket][msgId] = {
+      uid: payload.uid,
+      name: payload.name.slice(0, 20),
+      ...(payload.color ? { color: payload.color } : {}),
+      text: payload.text.slice(0, 80),
+      at: this.getServerNow(),
+    };
+    this.writeGameChat(code, all, bucket);
+  }
+
+  subscribeGameChat(
+    code: string,
+    bucket: string,
+    onUpdate: (messages: GameChatMessage[]) => void
+  ): () => void {
+    const upper = code.toUpperCase();
+    const key = `${upper}::${bucket}`;
+    let set = this.gameChatListeners.get(key);
+    if (!set) {
+      set = new Set();
+      this.gameChatListeners.set(key, set);
+    }
+    set.add(onUpdate);
+    onUpdate(this.toSortedChatList(this.readGameChatAll(upper)[bucket]));
+    return () => {
+      set?.delete(onUpdate);
+      if (set && set.size === 0) {
+        this.gameChatListeners.delete(key);
+      }
+    };
+  }
+
+  async clearGameChat(code: string, bucket?: string): Promise<void> {
+    if (!bucket) {
+      this.writeGameChat(code, null);
+      return;
+    }
+    const all = this.readGameChatAll(code);
+    if (!(bucket in all)) return;
+    delete all[bucket];
+    this.writeGameChat(code, Object.keys(all).length > 0 ? all : null, bucket);
   }
 
   async recordHistory(entry: GameHistoryEntry): Promise<void> {

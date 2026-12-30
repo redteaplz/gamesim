@@ -133,6 +133,51 @@ export function summarizeHand(cards: readonly TimeBombCardKind[]): TimeBombHandS
   return { defuse, safe, bomb };
 }
 
+/**
+ * Restores face-down slot arrays stripped by Firebase RTDB (when older builds wrote
+ * all-null slot objects) and guards empty history arrays against RTDB deletion.
+ */
+export function normalizeTimeBombState(
+  state: TimeBombGameState,
+  hostSecret?: TimeBombHostSecret | null
+): boolean {
+  let repaired = false;
+  if (!Array.isArray(state.history)) {
+    state.history = [];
+  }
+  if (!Array.isArray(state.playerOrder)) {
+    state.playerOrder = Object.keys(state.players || {});
+    repaired = true;
+  }
+  state.players = state.players || {};
+  for (const uid of state.playerOrder) {
+    const pub = state.players[uid];
+    if (!pub) continue;
+    const hiddenLen = hostSecret?.hiddenHands?.[uid]?.length ?? state.cardsPerPlayer ?? 0;
+    if (!Array.isArray(pub.slots) || (pub.slots.length === 0 && hiddenLen > 0)) {
+      pub.slots = Array.from({ length: hiddenLen }, (_, idx) => ({
+        idx,
+        revealed: null,
+        cutBy: null,
+        cutAt: null,
+      }));
+      repaired = true;
+    } else {
+      pub.slots = pub.slots.map((slot, idx) =>
+        slot && typeof slot === 'object'
+          ? {
+              idx: typeof slot.idx === 'number' ? slot.idx : idx,
+              revealed: slot.revealed ?? null,
+              cutBy: slot.cutBy ?? null,
+              cutAt: slot.cutAt ?? null,
+            }
+          : { idx, revealed: null, cutBy: null, cutAt: null }
+      );
+    }
+  }
+  return repaired;
+}
+
 function collectRemainingDeck(
   state: TimeBombGameState,
   hostSecret: TimeBombHostSecret
@@ -140,9 +185,9 @@ function collectRemainingDeck(
   const remaining: TimeBombCardKind[] = [];
   for (const uid of state.playerOrder) {
     const pub = state.players[uid];
-    const hidden = hostSecret.hiddenHands[uid] || [];
+    const hidden = hostSecret.hiddenHands?.[uid] || [];
     for (let i = 0; i < hidden.length; i++) {
-      if (!pub?.slots[i]?.revealed) {
+      if (!pub?.slots?.[i]?.revealed) {
         remaining.push(hidden[i]);
       }
     }
@@ -171,7 +216,8 @@ function dealIntoRound(
   for (const uid of state.playerOrder) {
     const myCards = shuffle(hands[uid] || []);
     hostSecret.hiddenHands[uid] = myCards;
-    state.players[uid].slots = myCards.map(() => ({
+    state.players[uid].slots = myCards.map((_, idx) => ({
+      idx,
       revealed: null,
       cutBy: null,
       cutAt: null,
@@ -305,9 +351,14 @@ function finalizeGame(
     const pub = state.players[uid];
     if (!pub) continue;
     pub.revealedRole = hostSecret.roles[uid];
-    const hidden = hostSecret.hiddenHands[uid] || [];
-    pub.slots = pub.slots.map((slot, idx) =>
-      slot.revealed ? slot : { ...slot, revealed: hidden[idx] ?? 'safe' }
+    const hidden = hostSecret.hiddenHands?.[uid] || [];
+    const baseSlots = Array.isArray(pub.slots) && pub.slots.length > 0
+      ? pub.slots
+      : hidden.map((_, idx) => ({ idx, revealed: null, cutBy: null, cutAt: null }));
+    pub.slots = baseSlots.map((slot, idx) =>
+      slot?.revealed
+        ? { ...slot, idx: typeof slot.idx === 'number' ? slot.idx : idx }
+        : { idx, revealed: hidden[idx] ?? 'safe', cutBy: slot?.cutBy ?? null, cutAt: slot?.cutAt ?? null }
     );
   }
   state.updatedAt = now;
@@ -424,6 +475,7 @@ export function applyTimeBombAction(
 
     const card = targetHidden[slotIndex];
     targetPub.slots[slotIndex] = {
+      idx: slotIndex,
       revealed: card,
       cutBy: action.uid,
       cutAt: now,
