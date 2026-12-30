@@ -187,7 +187,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const pickAudioRef = useRef<HTMLAudioElement | null>(null);
-  const feedEndRef = useRef<HTMLDivElement | null>(null);
+  const feedListRef = useRef<HTMLDivElement | null>(null);
   const playedRoundKeyRef = useRef<string>('');
   const hasAudioEndedRef = useRef(false);
   const lastAudioRoundRef = useRef<string | null>(null);
@@ -340,9 +340,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
     stopPickPreview();
   }, [gameState?.roundIndex, gameState?.phase]);
 
-  // Auto-scroll guess feed
+  // Auto-scroll only the internal guess feed (never pulls the outer page)
   useEffect(() => {
-    feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (feedListRef.current) {
+      feedListRef.current.scrollTop = feedListRef.current.scrollHeight;
+    }
   }, [guessFeed.length]);
 
   // Sync round audio playback (plays once per round, never loops or replays;
@@ -2156,7 +2158,10 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
               </div>
 
               {/* Live Gartic Guess Chat Feed */}
-              <div className="max-h-24 space-y-1 overflow-y-auto rounded-xl border border-stone-100 bg-stone-50/80 px-2.5 py-2 sm:max-h-28">
+              <div
+                ref={feedListRef}
+                className="max-h-24 space-y-1 overflow-y-auto rounded-xl border border-stone-100 bg-stone-50/80 px-2.5 py-2 sm:max-h-28"
+              >
                 {guessFeed.length === 0 ? (
                   <p className="py-1 text-center text-[11px] font-medium text-stone-400">
                     {isPicker
@@ -2195,7 +2200,6 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                     );
                   })
                 )}
-                <div ref={feedEndRef} />
               </div>
 
               {/* Private Close / Artist Nudge */}

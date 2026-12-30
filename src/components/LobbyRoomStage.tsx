@@ -1714,6 +1714,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             r: localRoom,
             carry: currentPlayer?.pos?.carry ?? null,
             hp: currentPlayer?.pos?.hp ?? null,
+            ...(inGarden ? { fish: null } : {}),
           }
         : {}),
       t: getNowRef.current(),
@@ -2082,6 +2083,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       r: 'garden',
       carry: null,
       hp: liveMe?.pos?.hp ?? null,
+      fish: null,
       t: now,
     });
   };
@@ -3653,6 +3655,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 r: 'garden',
                 carry: currentPlayer?.pos?.carry ?? null,
                 hp: currentPlayer?.pos?.hp ?? null,
+                fish: null,
                 t: getNowRef.current(),
               });
             }}
@@ -3680,6 +3683,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 r: 'garden',
                 carry: liveMe?.pos?.carry ?? null,
                 hp: liveMe?.pos?.hp ?? null,
+                fish: null,
                 t: getNowRef.current(),
               });
             }}

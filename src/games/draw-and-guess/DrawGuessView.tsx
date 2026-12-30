@@ -113,7 +113,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
   const [returning, setReturning] = useState(false);
   const [closeFlash, setCloseFlash] = useState(false);
 
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatListRef = useRef<HTMLDivElement | null>(null);
   const processedActionsRef = useRef<Set<string>>(new Set());
   const actionQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastHintCountRef = useRef<number>(0);
@@ -207,7 +207,9 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
   }, [room.feed, feedBucketKey, currentUserId]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    if (chatListRef.current) {
+      chatListRef.current.scrollTop = chatListRef.current.scrollHeight;
+    }
   }, [feedMessages.length]);
 
   const elapsedMs =
@@ -1274,7 +1276,10 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
               </span>
             </div>
 
-            <div className="flex-1 space-y-1.5 overflow-y-auto px-3 py-2 text-xs">
+            <div
+              ref={chatListRef}
+              className="flex-1 space-y-1.5 overflow-y-auto px-3 py-2 text-xs"
+            >
               {feedMessages.length === 0 && (
                 <div className="py-8 text-center text-[11px] font-bold text-stone-400">
                   在下方輸入你的答案！
@@ -1318,7 +1323,6 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                   </div>
                 );
               })}
-              <div ref={chatEndRef} />
             </div>
 
             <form
