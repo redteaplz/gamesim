@@ -18,12 +18,17 @@ import {
 import { OutfitCardPreview } from './OutfitGraphic';
 import { IngredientIcon } from './hotpot/IngredientIcon';
 import {
+  getIngredientById,
   pickGachaIngredient,
   type HotpotIngredientDef,
 } from './hotpot/hotpotData';
 
+export const GACHA_JACKPOT_WINNER_PTS = 50;
+export const GACHA_JACKPOT_ALL_PTS = 20;
+
 export type GachaponReward =
   | { kind: 'outfit'; outfit: AnimeOutfitDef; isNew: boolean }
+  | { kind: 'jackpot'; bonusPts: number; allPts: number }
   | { kind: 'ingredient'; ingredient: HotpotIngredientDef };
 
 type ModalTab = 'gacha' | 'exchange' | 'outfits';
@@ -191,7 +196,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
       window.setTimeout(() => {
         let reward: GachaponReward;
         const roll = Math.random();
-        // Equal odds for all 10 anime outfits; fixed ingredient bands
+        // Equal odds for all anime outfits (24%), dream (15%), jackpot (5%), sea_bream/fresh_beef (20%), common (36%)
         const outfitHit = rollGachaOutfit(roll, ownedOutfits);
         if (outfitHit) {
           reward = {
@@ -202,8 +207,18 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
         } else if (roll < 0.39) {
           const picked = pickGachaIngredient(collectedDreamIds, 'dream');
           reward = { kind: 'ingredient', ingredient: picked };
+        } else if (roll < 0.44) {
+          reward = {
+            kind: 'jackpot',
+            bonusPts: GACHA_JACKPOT_WINNER_PTS,
+            allPts: GACHA_JACKPOT_ALL_PTS,
+          };
         } else if (roll < 0.64) {
-          const picked = pickGachaIngredient(collectedDreamIds, 'mine');
+          // Independent 20% band: 10% sea_bream, 10% fresh_beef
+          const picked =
+            Math.random() < 0.5
+              ? getIngredientById('sea_bream')!
+              : getIngredientById('fresh_beef')!;
           reward = { kind: 'ingredient', ingredient: picked };
         } else {
           const picked = pickGachaIngredient(collectedDreamIds, 'common');
@@ -218,10 +233,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
     );
   };
 
-  const isPetFoodReward =
-    lastReward?.kind === 'ingredient' &&
-    (lastReward.ingredient.id === 'cat_food' ||
-      lastReward.ingredient.id === 'dog_food');
+  const isJackpotReward = lastReward?.kind === 'jackpot';
 
   return (
     <AnimatePresence>
@@ -431,7 +443,11 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                           className="relative flex flex-col items-center gap-1"
                         >
                           <div className="relative z-10 flex items-center gap-1">
-                            {lastReward.kind === 'outfit' ? (
+                            {lastReward.kind === 'jackpot' ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-emerald-500 via-amber-400 to-yellow-400 px-3 py-0.5 text-[10.5px] font-black text-stone-950 shadow-sm">
+                                <Sparkles className="h-3 w-3" /> 超級大獎・天降鈔票！
+                              </span>
+                            ) : lastReward.kind === 'outfit' ? (
                               <>
                                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/90 px-2 py-0.5 text-[10px] font-black text-stone-950 shadow-xs">
                                   <Sparkles className="h-3 w-3" /> 動漫聯名時裝
@@ -445,16 +461,14 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                             ) : (
                               <div className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-900 shadow-xs">
                                 <Sparkles className="h-3 w-3" />
-                                {lastReward.ingredient.id === 'cat_food'
-                                  ? '獲得貓罐頭！'
-                                  : lastReward.ingredient.id === 'dog_food'
-                                    ? '獲得狗骨頭！'
-                                    : '獲得食材！'}
+                                獲得食材！
                               </div>
                             )}
                           </div>
                           <div className="relative z-10 mt-1 leading-none drop-shadow">
-                            {lastReward.kind === 'outfit' ? (
+                            {lastReward.kind === 'jackpot' ? (
+                              <div className="animate-bounce text-4xl leading-none">💰</div>
+                            ) : lastReward.kind === 'outfit' ? (
                               <OutfitCardPreview outfitId={lastReward.outfit.id} size={66} />
                             ) : (
                               <IngredientIcon
@@ -464,21 +478,25 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                               />
                             )}
                           </div>
-                          <div className="relative z-10 text-sm font-black text-stone-900">
-                            {lastReward.kind === 'outfit'
-                              ? lastReward.outfit.name
-                              : lastReward.ingredient.name}
+                          <div className={`relative z-10 text-sm font-black ${isJackpotReward ? 'text-emerald-700' : 'text-stone-900'}`}>
+                            {lastReward.kind === 'jackpot'
+                              ? `中大獎！+${lastReward.bonusPts} 積分`
+                              : lastReward.kind === 'outfit'
+                                ? lastReward.outfit.name
+                                : lastReward.ingredient.name}
                           </div>
                           <div className="relative z-10 text-[10px] font-bold text-stone-600">
-                            {lastReward.kind === 'outfit'
-                              ? `《${lastReward.outfit.series}》・${
-                                  lastReward.isNew ? '已收入衣櫥！' : `全圖鑑已集齊，返還 ${OUTFIT_DUPLICATE_REFUND_PTS} 積分`
-                                }`
-                              : isPetFoodReward
-                                ? lastReward.ingredient.id === 'cat_food'
-                                  ? '已拿到手上！快去餵橘貓吧～'
-                                  : '已拿到手上！快去餵邊牧吧～'
-                                : '已拿到手上！回中央下鍋試試看～'}
+                            {lastReward.kind === 'jackpot'
+                              ? `天降鈔票雨！其他房內玩家也獲得 +${lastReward.allPts} 積分`
+                              : lastReward.kind === 'outfit'
+                                ? `《${lastReward.outfit.series}》・${
+                                    lastReward.isNew ? '已收入衣櫥！' : `全圖鑑已集齊，返還 ${OUTFIT_DUPLICATE_REFUND_PTS} 積分`
+                                  }`
+                                : lastReward.ingredient.id === 'sea_bream'
+                                  ? '已拿到手上！可餵橘貓或回中央下鍋～'
+                                  : lastReward.ingredient.id === 'fresh_beef'
+                                    ? '已拿到手上！可餵邊牧或回中央下鍋～'
+                                    : '已拿到手上！回中央下鍋試試看～'}
                           </div>
                           {lastReward.kind === 'outfit' && (
                             <button

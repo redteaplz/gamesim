@@ -969,6 +969,121 @@ export function drawAnimeOutfitPixi(
       return { visible: true };
     }
 
+    case 'ani_cooking_master': {
+      // Back: golden culinary radiance halo + Mao's spiky dark-brown hair + fluttering crimson headband tails!
+      backG.circle(0, -24, 17.5).fill({ color: 0xfde047, alpha: 0.14 });
+      backG.circle(0, -24, 16.5).stroke({ color: 0xfbbf24, width: 1.2, alpha: 0.55 });
+      // Flowing crimson headband tails trailing behind head
+      backG
+        .moveTo(-12.5, -33.2)
+        .quadraticCurveTo(-20.5, -34.0, -23.5, -26.5)
+        .lineTo(-20.2, -25.2)
+        .quadraticCurveTo(-17.8, -30.5, -11.5, -30.8)
+        .closePath()
+        .fill(0xdc2626)
+        .stroke({ color: 0x7f1d1d, width: 1.0, join: 'round' });
+      backG
+        .moveTo(-12.0, -31.6)
+        .quadraticCurveTo(-19.0, -29.0, -20.5, -20.5)
+        .lineTo(-17.4, -20.2)
+        .quadraticCurveTo(-16.2, -26.5, -11.0, -29.5)
+        .closePath()
+        .fill(0xb91c1c)
+        .stroke({ color: 0x7f1d1d, width: 1.0, join: 'round' });
+      // Mao's energetic spiky dark-brown hair silhouette
+      backG
+        .poly([
+          -14.5, -30.5, -19.2, -35.8, -13.5, -37.2, -15.2, -43.5, -7.8, -39.2,
+          -3.2, -45.2, 1.5, -39.5, 7.6, -44.8, 9.2, -38.5, 16.2, -41.0, 13.8, -34.2, 17.0, -30.8,
+        ])
+        .fill(0x3b2316)
+        .stroke({ color: 0x1c1917, width: 1.2, join: 'round' });
+
+      // Front: spiky bangs + iconic red chef headband + royal-blue & white Chinese chef tunic + red sash + prominent side 「特」 armband!
+      frontG
+        .moveTo(-13.6, -33.2)
+        .quadraticCurveTo(-12.5, -38.4, 0, -38.4)
+        .quadraticCurveTo(12.5, -38.4, 13.6, -33.2)
+        .quadraticCurveTo(9.2, -35.5, 5.2, -33.2)
+        .quadraticCurveTo(1.5, -36.2, -2.5, -33.0)
+        .quadraticCurveTo(-7.2, -35.6, -13.6, -33.2)
+        .closePath()
+        .fill(0x4a2c1c)
+        .stroke({ color: 0x1c1917, width: 0.95, join: 'round' });
+      // Signature crimson forehead headband (紅頭帶)
+      frontG
+        .moveTo(-14.3, -33.8)
+        .quadraticCurveTo(0, -35.8, 14.3, -33.8)
+        .lineTo(14.1, -31.1)
+        .quadraticCurveTo(0, -33.1, -14.1, -31.1)
+        .closePath()
+        .fill(0xdc2626)
+        .stroke({ color: 0x7f1d1d, width: 0.95, join: 'round' });
+      frontG.moveTo(-10.5, -33.2).quadraticCurveTo(0, -34.6, 10.5, -33.2).stroke({ color: 0xfca5a5, width: 0.75, alpha: 0.65 });
+
+      // Royal-blue Chinese martial-chef tunic (中式藍白功夫廚師服)
+      drawFittedTunicPath(frontG, topY, -0.2)
+        .fill(0x1d4ed8)
+        .stroke({ color: 0x172554, width: 2.0, join: 'round' });
+      // Crisp white inner undershirt V + Mandarin stand collar
+      frontG
+        .moveTo(-11.2, topY)
+        .quadraticCurveTo(0, -18.2, 11.2, topY)
+        .lineTo(9.8, -17.4)
+        .quadraticCurveTo(0, -15.0, -9.8, -17.4)
+        .closePath()
+        .fill(0xf8fafc)
+        .stroke({ color: 0x1e3a8a, width: 0.95 });
+      // Traditional Chinese diagonal white-trimmed front overlap & gold frog buttons (盤扣)
+      frontG
+        .moveTo(0.8, -18.0)
+        .lineTo(8.5, -14.8)
+        .lineTo(8.5, -9.8)
+        .stroke({ color: 0xf8fafc, width: 1.5, cap: 'round', join: 'round' });
+      frontG.moveTo(3.2, -16.8).lineTo(6.2, -15.6).stroke({ color: 0xfacc15, width: 1.2, cap: 'round' });
+      frontG.circle(6.4, -15.5, 0.9).fill(0xfacc15);
+      frontG.moveTo(5.6, -13.6).lineTo(8.4, -13.6).stroke({ color: 0xfacc15, width: 1.2, cap: 'round' });
+      frontG.circle(8.6, -13.6, 0.9).fill(0xfacc15);
+      frontG.moveTo(5.6, -11.4).lineTo(8.4, -11.4).stroke({ color: 0xfacc15, width: 1.2, cap: 'round' });
+      frontG.circle(8.6, -11.4, 0.9).fill(0xfacc15);
+
+      // Crimson waist sash (紅腰帶) & knotted ribbon tail
+      frontG
+        .moveTo(-13.8, -10.2)
+        .quadraticCurveTo(0, -7.2, 13.8, -10.2)
+        .lineTo(13.2, -7.6)
+        .quadraticCurveTo(0, -4.6, -13.2, -7.6)
+        .closePath()
+        .fill(0xdc2626)
+        .stroke({ color: 0x7f1d1d, width: 0.9 });
+      frontG.moveTo(-12.6, -8.8).quadraticCurveTo(0, -6.0, 12.6, -8.8).stroke({ color: 0xfacc15, width: 0.7, alpha: 0.85 });
+      frontG.circle(5.5, -7.4, 1.8).fill(0xef4444).stroke({ color: 0x7f1d1d, width: 0.75 });
+      frontG.poly([4.8, -6.2, 3.2, -3.5, 5.4, -4.2]).fill(0xb91c1c);
+      frontG.poly([6.2, -6.2, 8.2, -3.8, 6.4, -4.0]).fill(0xdc2626);
+
+      // HERO DETAIL: Prominent side-profile Special-Class Chef Emblem (特級廚師臂章) with crisp golden 「特」!
+      const bx = -7.0;
+      const by = -14.0;
+      // Golden dragon-rimmed circular armband medallion
+      frontG.circle(bx, by, 5.4).fill(0xfacc15).stroke({ color: 0x78350f, width: 1.1 });
+      frontG.circle(bx, by, 4.35).fill(0xb91c1c).stroke({ color: 0xfef08a, width: 0.65 });
+      // Crisp vector 「特」 (left radical 牛/牜 + right radical 寺) in bright gold-white!
+      const tk = { color: 0xfef08a, width: 0.95, cap: 'round' as const, join: 'round' as const };
+      // Left radical 牜
+      frontG.moveTo(bx - 2.6, by - 2.1).lineTo(bx - 3.0, by - 0.6).stroke(tk);
+      frontG.moveTo(bx - 2.7, by - 1.1).lineTo(bx - 0.9, by - 1.1).stroke(tk);
+      frontG.moveTo(bx - 1.7, by - 2.6).lineTo(bx - 1.7, by + 2.6).stroke(tk);
+      frontG.moveTo(bx - 2.9, by + 0.9).lineTo(bx - 0.7, by + 0.1).stroke(tk);
+      // Right radical 寺 (top 土 + bottom 寸)
+      frontG.moveTo(bx + 0.2, by - 1.7).lineTo(bx + 2.7, by - 1.7).stroke(tk);
+      frontG.moveTo(bx + 1.45, by - 2.6).lineTo(bx + 1.45, by - 0.5).stroke(tk);
+      frontG.moveTo(bx - 0.1, by - 0.5).lineTo(bx + 3.0, by - 0.5).stroke(tk);
+      frontG.moveTo(bx + 0.0, by + 0.8).lineTo(bx + 2.9, by + 0.8).stroke(tk);
+      frontG.moveTo(bx + 2.1, by - 0.4).lineTo(bx + 2.1, by + 2.5).lineTo(bx + 1.2, by + 2.2).stroke(tk);
+      frontG.circle(bx + 0.65, by + 1.75, 0.45).fill(0xfef08a);
+      return { visible: true };
+    }
+
     default:
       return { visible: false };
   }

@@ -14,7 +14,8 @@ export type ParticleKind =
   | 'footprint'
   | 'pawPrint'
   | 'petal'
-  | 'bubble';
+  | 'bubble'
+  | 'bill';
 
 interface Particle {
   active: boolean;
@@ -209,6 +210,19 @@ export class ParticleSystem {
           .fill({ color: p.color, alpha: 0.22 })
           .stroke({ color: p.color, width: 0.16, alpha: 0.9 });
         g.circle(-0.34, -0.34, 0.24).fill({ color: 0xffffff, alpha: 0.88 });
+        break;
+      case 'bill':
+        // Crisp fluttering banknote (鈔票) with dark rim, center oval medallion, and security lines
+        g.roundRect(-1.45, -0.82, 2.9, 1.64, 0.2)
+          .fill({ color: p.color, alpha: 0.98 })
+          .stroke({ color: p.color === 0xfbbf24 ? 0x92400e : 0x14532d, width: 0.18, alpha: 0.92 });
+        g.roundRect(-1.18, -0.58, 2.36, 1.16, 0.12)
+          .stroke({ color: 0xfefce8, width: 0.1, alpha: 0.65 });
+        g.ellipse(0, 0, 0.42, 0.5)
+          .fill({ color: p.color === 0xfbbf24 ? 0xfef3c7 : 0xbbf7d0, alpha: 0.95 });
+        g.rect(-0.1, -0.28, 0.2, 0.56).fill({ color: p.color === 0xfbbf24 ? 0x92400e : 0x15803d, alpha: 0.8 });
+        g.rect(-0.98, -0.1, 0.4, 0.2).fill({ color: 0xfefce8, alpha: 0.75 });
+        g.rect(0.58, -0.1, 0.4, 0.2).fill({ color: 0xfefce8, alpha: 0.75 });
         break;
     }
 
@@ -445,6 +459,33 @@ export class ParticleSystem {
         vRot: (Math.random() - 0.5) * 7,
         swayAmp: 14 + Math.random() * 18,
         swayFreq: 2.4 + Math.random() * 2,
+      });
+    }
+  }
+
+  public emitMoneyRain(stageW: number, stageH: number, count = 64): void {
+    const billPalette = [0x22c55e, 0x16a34a, 0x4ade80, 0xfbbf24];
+    for (let i = 0; i < count; i++) {
+      const isSparkle = i % 5 === 0;
+      const isGoldBill = i % 4 === 0;
+      const groundY = stageH * (0.72 + Math.random() * 0.2);
+      this.emit({
+        kind: isSparkle ? 'sparkle' : 'bill',
+        x: Math.random() * stageW,
+        y: -18 - Math.random() * (stageH * 0.45),
+        vx: (Math.random() - 0.5) * 34,
+        vy: isSparkle ? 65 + Math.random() * 55 : 78 + Math.random() * 68,
+        gravity: isSparkle ? 14 : 24,
+        size: isSparkle ? 3.8 + Math.random() * 2.2 : 6.2 + Math.random() * 2.4,
+        endSize: isSparkle ? 0.6 : 5.4,
+        maxLife: 2.6 + Math.random() * 1.4,
+        color: isSparkle ? 0xfde047 : isGoldBill ? 0xfbbf24 : billPalette[i % 3],
+        alpha: 0.98,
+        rotation: (Math.random() - 0.5) * 1.2,
+        vRot: (Math.random() - 0.5) * 4.2,
+        swayAmp: 20 + Math.random() * 24,
+        swayFreq: 2.2 + Math.random() * 1.8,
+        groundY: isSparkle ? undefined : groundY,
       });
     }
   }

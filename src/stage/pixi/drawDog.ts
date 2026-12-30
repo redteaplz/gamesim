@@ -689,31 +689,48 @@ export class LobbyDogEntity {
       return;
     }
 
-    // --- 1. Fluffy Border Collie Tail (smooth natural feathered brush wag rooted inside hip) ---
-    const tailBaseX = (isSit ? -8.2 : -11.5) * s;
-    const tailBaseY = (isSit ? -6.5 : -11.0) * s + baseY;
-    const wag = Math.sin(timeSec * tailFreq) * (tailAmp * 0.58) * s;
-    const baseAngle =
+    // --- 1. Fluffy Feathered Border Collie Brush Tail (tapered S-curve plume with soft white tip) ---
+    const tailBaseX = (isSit ? -7.8 : -11.2) * s;
+    const tailBaseY = (isSit ? -5.8 : -9.8) * s + baseY;
+    const wagWave = Math.sin(timeSec * tailFreq);
+    const wagNorm = wagWave * (tailAmp / 10);
+    // Natural Border Collie tail: low-sweeping S-curve when calm/seated, lifted curving plume when happy/active
+    const tailLift =
       isHappy || isFrisbee || isBubble || isBegSit
-        ? -2.12
+        ? 9.5
         : isBall
-          ? -2.35
+          ? 6.5
           : isSit
-            ? -2.55
-            : -2.42;
-    const tailAngle = baseAngle + wag * 0.055;
-    const tailLen = (isSit ? 15.5 : 17.5) * s;
-    const cpX = tailBaseX + Math.cos(tailAngle + 0.22) * tailLen * 0.58;
-    const cpY = tailBaseY + Math.sin(tailAngle + 0.22) * tailLen * 0.58;
-    const tailTipX = tailBaseX + Math.cos(tailAngle) * tailLen;
-    const tailTipY = tailBaseY + Math.sin(tailAngle) * tailLen;
-    g.moveTo(tailBaseX, tailBaseY)
-      .quadraticCurveTo(cpX, cpY, tailTipX, tailTipY)
-      .stroke({ color: OUTLINE, width: 7.8 * s, cap: 'round' });
-    g.moveTo(tailBaseX, tailBaseY)
-      .quadraticCurveTo(cpX, cpY, tailTipX, tailTipY)
-      .stroke({ color: COAT_BLACK, width: 5.4 * s, cap: 'round' });
-    g.circle(tailTipX, tailTipY, 2.9 * s).fill(COAT_WHITE);
+            ? 2.2
+            : 4.5;
+    const tMidX = tailBaseX - (isSit ? 9.5 : 10.5) * s + wagNorm * 1.4 * s;
+    const tMidY = tailBaseY + (isSit ? 1.8 : 0.6) * s - tailLift * 0.35 * s + wagNorm * 2.2 * s;
+    const tTipX = tailBaseX - (isSit ? 17.2 : 19.0) * s + wagNorm * 2.6 * s;
+    const tTipY = tailBaseY - tailLift * s + wagNorm * 4.5 * s;
+
+    // Upper edge of feathered plume -> tip -> fluffy feathered lower edge back to hip
+    g.beginPath()
+      .moveTo(tailBaseX, tailBaseY - 2.2 * s)
+      .quadraticCurveTo(tMidX + 1.2 * s, tMidY - 3.6 * s, tTipX, tTipY)
+      .quadraticCurveTo(tMidX - 1.8 * s, tMidY + 5.2 * s, tailBaseX, tailBaseY + 2.6 * s)
+      .closePath()
+      .fill(COAT_BLACK)
+      .stroke({ color: OUTLINE, width: 1.45 * s, join: 'round' });
+    // Subtle charcoal highlight streak along upper plume
+    g.moveTo(tailBaseX - 1.5 * s, tailBaseY - 1.0 * s)
+      .quadraticCurveTo(tMidX + 0.4 * s, tMidY - 1.8 * s, (tMidX + tTipX) * 0.5, (tMidY + tTipY) * 0.5 - 0.5 * s)
+      .stroke({ color: COAT_CHARCOAL, width: 1.8 * s, cap: 'round', alpha: 0.75 });
+    // Tapered fluffy white brush tip (blends naturally into plume instead of a hard ball!)
+    const whiteStartX = tMidX * 0.38 + tTipX * 0.62;
+    const whiteStartY = tMidY * 0.38 + tTipY * 0.62;
+    g.beginPath()
+      .moveTo(whiteStartX + 1.2 * s, whiteStartY - 1.9 * s)
+      .quadraticCurveTo((whiteStartX + tTipX) * 0.5 + 0.4 * s, (whiteStartY + tTipY) * 0.5 - 2.4 * s, tTipX, tTipY)
+      .quadraticCurveTo((whiteStartX + tTipX) * 0.5 - 0.8 * s, (whiteStartY + tTipY) * 0.5 + 2.8 * s, whiteStartX - 0.6 * s, whiteStartY + 2.3 * s)
+      .quadraticCurveTo(whiteStartX + 1.4 * s, whiteStartY + 0.2 * s, whiteStartX + 1.2 * s, whiteStartY - 1.9 * s)
+      .closePath()
+      .fill(COAT_WHITE)
+      .stroke({ color: OUTLINE, width: 1.15 * s, join: 'round' });
 
     // --- 2. Back legs ---
     const strideA = isWalk || isFrisbee ? Math.sin(this.walkPhase || timeSec * 14) * 5 * s : 0;
@@ -770,38 +787,62 @@ export class LobbyDogEntity {
       g.roundRect(-1.5 * s, -3.2 * s + baseY, 5.2 * s, 6.8 * s, 2.5 * s)
         .fill(COAT_WHITE)
         .stroke({ color: OUTLINE, width: 1.2 * s });
-      // Raised white paw waving gently forward for handshake!
-      const wave = Math.sin(timeSec * 12) * 3.8 * s;
-      const shStartX = 6.2 * s;
-      const shStartY = -7.8 * s + baseY;
-      const shEndX = 18.8 * s;
-      const shEndY = (-12.5 + wave) * s + baseY;
-      g.moveTo(shStartX, shStartY)
-        .lineTo(shEndX, shEndY)
+
+      // Natural articulated seated dog forelimb offering a gentle handshake:
+      // smooth bobbing wave -> black upper shoulder -> bent elbow -> curved white forearm -> slightly drooping curled paw!
+      const bobWave = Math.sin(timeSec * 6.8);
+      const liftY = bobWave * 2.2 * s;
+      const shoulderX = 5.4 * s;
+      const shoulderY = -10.8 * s + baseY;
+      const elbowX = 9.4 * s;
+      const elbowY = -6.6 * s + baseY + liftY * 0.35;
+      const wristX = 16.4 * s;
+      const wristY = -9.6 * s + baseY + liftY;
+      const pawX = 18.6 * s;
+      const pawY = -8.6 * s + baseY + liftY + Math.max(0, bobWave) * 0.8 * s;
+
+      // Upper arm (dark black coat from shoulder to elbow)
+      g.moveTo(shoulderX, shoulderY)
+        .quadraticCurveTo(7.2 * s, -7.2 * s + baseY, elbowX, elbowY)
         .stroke({ color: OUTLINE, width: 7.4 * s, cap: 'round' });
-      g.moveTo(shStartX, shStartY)
-        .lineTo(shEndX, shEndY)
-        .stroke({ color: COAT_WHITE, width: 4.9 * s, cap: 'round' });
-      // Cute paw pad facing forward + golden shake sparkles!
-      g.circle(shEndX + 1.0 * s, shEndY + 0.6 * s, 2.2 * s)
+      g.moveTo(shoulderX, shoulderY)
+        .quadraticCurveTo(7.2 * s, -7.2 * s + baseY, elbowX, elbowY)
+        .stroke({ color: COAT_BLACK, width: 4.8 * s, cap: 'round' });
+
+      // Curved white forearm from bent elbow sweeping gently up-forward to wrist
+      g.moveTo(elbowX, elbowY)
+        .quadraticCurveTo(13.2 * s, -6.4 * s + baseY + liftY * 0.75, wristX, wristY)
+        .stroke({ color: OUTLINE, width: 6.8 * s, cap: 'round' });
+      g.moveTo(elbowX, elbowY)
+        .quadraticCurveTo(13.2 * s, -6.4 * s + baseY + liftY * 0.75, wristX, wristY)
+        .stroke({ color: COAT_WHITE, width: 4.4 * s, cap: 'round' });
+
+      // Softly bent white paw & delicate pink paw pad underneath
+      g.ellipse(pawX, pawY, 3.3 * s, 2.3 * s)
         .fill(COAT_WHITE)
-        .stroke({ color: OUTLINE, width: 1.0 * s });
-      g.circle(shEndX + 1.3 * s, shEndY + 0.8 * s, 1.15 * s).fill(TONGUE);
-      const spA = 0.55 + Math.abs(Math.sin(timeSec * 10)) * 0.45;
+        .stroke({ color: OUTLINE, width: 1.2 * s });
+      // Subtle toe crease lines
+      g.moveTo(pawX + 1.4 * s, pawY - 0.8 * s)
+        .lineTo(pawX + 2.8 * s, pawY - 0.2 * s)
+        .moveTo(pawX + 1.2 * s, pawY + 0.6 * s)
+        .lineTo(pawX + 2.6 * s, pawY + 1.0 * s)
+        .stroke({ color: OUTLINE, width: 0.75 * s, cap: 'round' });
+      g.ellipse(pawX - 0.2 * s, pawY + 1.3 * s, 1.3 * s, 0.8 * s).fill(TONGUE);
+
+      // Gentle golden sparkle near the offered paw
+      const spA = 0.5 + Math.abs(Math.sin(timeSec * 6.8)) * 0.45;
+      const sx = pawX + 5.2 * s;
+      const sy = pawY - 5.2 * s;
       g.poly([
-        shEndX + 5.5 * s, shEndY - 6.5 * s,
-        shEndX + 6.4 * s, shEndY - 4.2 * s,
-        shEndX + 8.7 * s, shEndY - 3.3 * s,
-        shEndX + 6.4 * s, shEndY - 2.4 * s,
-        shEndX + 5.5 * s, shEndY - 0.1 * s,
-        shEndX + 4.6 * s, shEndY - 2.4 * s,
-        shEndX + 2.3 * s, shEndY - 3.3 * s,
-        shEndX + 4.6 * s, shEndY - 4.2 * s,
+        sx, sy - 3.2 * s,
+        sx + 0.85 * s, sy - 0.9 * s,
+        sx + 3.1 * s, sy,
+        sx + 0.85 * s, sy + 0.9 * s,
+        sx, sy + 3.2 * s,
+        sx - 0.85 * s, sy + 0.9 * s,
+        sx - 3.1 * s, sy,
+        sx - 0.85 * s, sy - 0.9 * s,
       ]).fill({ color: 0xfde047, alpha: spA });
-      // Cute motion arc lines near paw
-      g.beginPath()
-        .arc(shEndX - 1 * s, shEndY, 6.2 * s, -0.75, 0.2)
-        .stroke({ color: 0xfef08a, width: 1.3 * s, alpha: 0.75, cap: 'round' });
     } else if (isSit) {
       g.roundRect(-1.5 * s, -3.2 * s + baseY, 5.2 * s, 6.8 * s, 2.5 * s)
         .fill(COAT_WHITE)
