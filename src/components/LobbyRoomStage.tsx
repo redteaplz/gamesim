@@ -480,7 +480,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   });
 
   const [visuals, setVisuals] = useState<Record<string, LocalVisualState>>({});
-  const [clockNow, setClockNow] = useState(() => Date.now());
+  const [clockNow, setClockNow] = useState(() => (getNow ? getNow() : Date.now()));
   const [activeKick, setActiveKick] = useState<{
     event: KickEvent;
     startedAt: number;
@@ -855,7 +855,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   // Sync incoming player.pos & player.chat updates into local visual targets
   useEffect(() => {
     if (!isWaiting) return;
-    const now = Date.now();
+    const now = getNowRef.current();
     const activeIds = new Set(sortedPlayers.map((p) => p.id));
     let anyNewDrop = false;
     let anyNewChat = false;
@@ -1348,7 +1348,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     if (!hasActiveTransition) return;
 
     const timer = window.setInterval(() => {
-      const now = Date.now();
+      const now = getNowRef.current();
       setClockNow(now);
       setVisuals((prev) => {
         let changed = false;
@@ -4249,6 +4249,10 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         carriedItemName={myCarriedIngredient?.name ?? null}
         collectedDreamIds={collectedDreamIds}
         onPullResult={(reward: GachaponReward, costPts: number) => {
+          if ((currentPlayer?.plazaPts ?? 0) < costPts) {
+            showPlazaNotice('⚠️ 積分不足，無法完成這次扭蛋');
+            return;
+          }
           if (reward.kind === 'jackpot') {
             const now = getNowRef.current();
             const curPose = {
@@ -4346,8 +4350,30 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         }}
         onBuyToy={(toyId, costPts) => {
           const now = getNowRef.current();
+          const clearGachaPose =
+            currentPlayer?.pos?.pr === 'coffee' ||
+            currentPlayer?.pos?.em === '🎰 轉蛋中...';
           onUpdatePlazaPlayer?.(
-            { toy: toyId, toyAt: now },
+            {
+              toy: toyId,
+              toyAt: now,
+              ...(clearGachaPose
+                ? {
+                    pos: {
+                      x: currentPlayer?.pos?.x ?? 50,
+                      y: currentPlayer?.pos?.y ?? 60,
+                      c: null,
+                      pr: null,
+                      em: null,
+                      ef: null,
+                      r: currentPlayer?.pos?.r ?? 'plaza',
+                      carry: currentPlayer?.pos?.carry ?? null,
+                      hp: currentPlayer?.pos?.hp ?? null,
+                      t: now,
+                    },
+                  }
+                : {}),
+            },
             { plazaPtsDelta: -costPts }
           );
           setGachaponOpen(false);
@@ -4372,6 +4398,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             effectId === 'cat_form'
               ? catBreeds[Math.floor(Math.random() * catBreeds.length)]
               : null;
+          const clearGachaPose =
+            currentPlayer?.pos?.pr === 'coffee' ||
+            currentPlayer?.pos?.em === '🎰 轉蛋中...';
           onUpdatePlazaPlayer?.(
             {
               soupBuff: {
@@ -4381,6 +4410,22 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 t: now,
                 ...(pickedCat ? { catVariant: pickedCat.id } : {}),
               },
+              ...(clearGachaPose
+                ? {
+                    pos: {
+                      x: currentPlayer?.pos?.x ?? 50,
+                      y: currentPlayer?.pos?.y ?? 60,
+                      c: null,
+                      pr: null,
+                      em: null,
+                      ef: null,
+                      r: currentPlayer?.pos?.r ?? 'plaza',
+                      carry: currentPlayer?.pos?.carry ?? null,
+                      hp: currentPlayer?.pos?.hp ?? null,
+                      t: now,
+                    },
+                  }
+                : {}),
             },
             { plazaPtsDelta: -costPts }
           );

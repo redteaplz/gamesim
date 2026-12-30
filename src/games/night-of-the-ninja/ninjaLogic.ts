@@ -417,6 +417,20 @@ function advanceQueue(
           continue;
         }
         item.step = 'pick_discard';
+        if (!privateStates[actor.id]) {
+          privateStates[actor.id] = {
+            uid: actor.id,
+            round: state.round,
+            house: hostSecret.houses[actor.id],
+            draftPack: [],
+            hand: [...(hostSecret.hands[actor.id] || [])],
+            honorTokens: [...(hostSecret.tokensByPlayer[actor.id] || [])],
+            totalScore: sumTokens(hostSecret.tokensByPlayer[actor.id]),
+            intelNotes: [],
+            activePrompt: null,
+            toast: null,
+          };
+        }
         privateStates[actor.id].activePrompt = {
           kind: 'gravedigger_pick',
           cardId: item.card.id,
@@ -848,6 +862,7 @@ export function applyNinjaAction(
       const nameB = state.players[idB]?.name || '';
       item.step = 'decide';
       item.peekTargetIds = [idA, idB];
+      state.phaseEndsAt = now + state.actionTimeSec * 1000;
       priv.activePrompt = {
         kind: 'shapeshifter_decide',
         cardId: item.card.id,
@@ -906,6 +921,7 @@ export function applyNinjaAction(
     if (cardType === 'troublemaker') {
       item.step = 'decide';
       item.peekTargetIds = [targetId];
+      state.phaseEndsAt = now + state.actionTimeSec * 1000;
       priv.activePrompt = {
         kind: 'troublemaker_decide',
         cardId: item.card.id,
@@ -926,9 +942,12 @@ export function applyNinjaAction(
 
     if (cardType === 'spirit_merchant') {
       const targetTokens = hostSecret.tokensByPlayer[targetId] || [];
-      const peekVal = randomPick(targetTokens);
+      const peekIdx =
+        targetTokens.length > 0 ? Math.floor(Math.random() * targetTokens.length) : -1;
+      const peekVal = peekIdx >= 0 ? targetTokens[peekIdx] : null;
       item.step = 'decide';
       item.peekTargetIds = [targetId];
+      state.phaseEndsAt = now + state.actionTimeSec * 1000;
       priv.activePrompt = {
         kind: 'spirit_merchant_decide',
         cardId: item.card.id,
@@ -937,6 +956,7 @@ export function applyNinjaAction(
           { playerId: targetId, playerName: target.name, house: targetHouse },
         ],
         peekedTokenCount: targetTokens.length,
+        ...(peekIdx >= 0 ? { peekedTokenIndex: peekIdx } : {}),
         ...(peekVal !== null ? { peekedTokenValue: peekVal } : {}),
       };
       addIntel(
@@ -989,6 +1009,7 @@ export function applyNinjaAction(
     if (cardType === 'shinobi') {
       item.step = 'decide';
       item.peekTargetIds = [targetId];
+      state.phaseEndsAt = now + state.actionTimeSec * 1000;
       priv.activePrompt = {
         kind: 'shinobi_decide',
         cardId: item.card.id,
@@ -1091,7 +1112,17 @@ export function applyNinjaAction(
       const oppT = hostSecret.tokensByPlayer[tid] || [];
       if (action.confirm && myT.length > 0 && oppT.length > 0) {
         const i = Math.floor(Math.random() * myT.length);
-        const j = Math.floor(Math.random() * oppT.length);
+        let j =
+          typeof prompt.peekedTokenIndex === 'number' &&
+          prompt.peekedTokenIndex >= 0 &&
+          prompt.peekedTokenIndex < oppT.length &&
+          (prompt.peekedTokenValue === undefined ||
+            oppT[prompt.peekedTokenIndex] === prompt.peekedTokenValue)
+            ? prompt.peekedTokenIndex
+            : prompt.peekedTokenValue !== undefined
+              ? oppT.indexOf(prompt.peekedTokenValue)
+              : -1;
+        if (j < 0) j = Math.floor(Math.random() * oppT.length);
         const tmp = myT[i];
         myT[i] = oppT[j];
         oppT[j] = tmp;
@@ -1227,8 +1258,10 @@ export function tickNinjaSimulation(
 
   // Timeout fallbacks so the room never stalls
   if (state.phase === 'draft_1' || state.phase === 'draft_2') {
+    const startPhase = state.phase;
     let changed = false;
     for (const uid of state.playerOrder) {
+      if (state.phase !== startPhase) break;
       if (!hostSecret.draftPicks[uid]) {
         const pick = randomPick(hostSecret.draftPacks[uid] || []);
         if (pick) {
@@ -1247,8 +1280,12 @@ export function tickNinjaSimulation(
   }
 
   if (state.phase === 'phase_call') {
+    const startNightPhase = state.nightPhase;
     let changed = false;
     for (const uid of state.playerOrder) {
+      if (state.phase !== 'phase_call' || state.nightPhase !== startNightPhase) {
+        break;
+      }
       const p = state.players[uid];
       if (p?.alive && !p.hasSubmitted) {
         applyNinjaAction(

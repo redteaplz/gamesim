@@ -282,7 +282,12 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
         stateCopy.phase === 'phase_call' ||
         stateCopy.phase === 'react_window' ||
         stateCopy.phase === 'phase_resolve';
+      const startPhase = stateCopy.phase;
+      const startNightPhase = stateCopy.nightPhase;
       for (const uid of stateCopy.playerOrder || []) {
+        if (stateCopy.phase !== startPhase || stateCopy.nightPhase !== startNightPhase) {
+          break;
+        }
         const pub = stateCopy.players[uid];
         if (!pub || pub.isBot) continue;
         const isOffline = roomPlayersRef.current?.[uid]?.online === false;
@@ -403,7 +408,11 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
       fired = true;
       const st = latestStateRef.current;
       const hs = hostSecretRef.current;
-      if (!st || !hs || st.phase === 'finished') return;
+      if (!st || !hs) {
+        if (botTickKeyRef.current === botKey) botTickKeyRef.current = '';
+        return;
+      }
+      if (st.phase === 'finished') return;
       const bots = (st.playerOrder || []).filter((id) => st.players[id]?.isBot);
       for (const botId of bots) {
         const act = chooseBotAction(st, hs, hostPrivatesRef.current, botId);
@@ -412,7 +421,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
             .submitPrivateAction(roomCode, generateId('nb'), {
               ...act,
             })
-            .catch(() => {});
+            .catch(() => {
+              if (botTickKeyRef.current === botKey) botTickKeyRef.current = '';
+            });
         }
       }
     }, 1100 + Math.random() * 800);

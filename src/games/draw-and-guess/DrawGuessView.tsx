@@ -115,6 +115,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const processedActionsRef = useRef<Set<string>>(new Set());
+  const actionQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastHintCountRef = useRef<number>(0);
   const stateRef = useRef<DrawGuessGameState | null>(state);
   const playersRef = useRef<PlayerState[]>(players);
@@ -295,8 +296,11 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
   };
 
   // --- Host Helper: Reveal round answer ---
-  const enterRevealPhase = async (reason: 'all_solved' | 'timeout' | 'drawer_left') => {
-    const cur = stateRef.current;
+  const enterRevealPhase = async (
+    reason: 'all_solved' | 'timeout' | 'drawer_left',
+    overrideState?: DrawGuessGameState
+  ) => {
+    const cur = overrideState ?? stateRef.current;
     if (!isHost || !cur || cur.phase === 'reveal' || cur.phase === 'finished') return;
     if (advancingRef.current) return;
     advancingRef.current = true;
@@ -315,6 +319,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
         lastRoundEndReason: reason,
         revealedHint: Array.from(word).join(' '),
       };
+      stateRef.current = nextState;
       await adapter.setGameState(
         room.meta.code,
         nextState as unknown as Record<string, unknown>
@@ -373,6 +378,8 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
       }
 
       const now = adapter.getServerNow();
+      const presentIds = new Set(playersRef.current.map((p) => p.id));
+      const activeTurnOrder = (cur.turnOrder || []).filter((id) => presentIds.has(id));
       const {
         state: nextState,
         drawerState,
@@ -382,7 +389,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
         settings,
         now,
         roundIndex: nextIndex,
-        turnOrder: cur.turnOrder,
+        turnOrder: activeTurnOrder.length > 0 ? activeTurnOrder : cur.turnOrder,
         usedWords: cur.usedWords,
         drawVersion: (cur.drawVersion || 0) + 1,
       });
@@ -414,24 +421,31 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
     return adapter.subscribePrivateActions(room.meta.code, (actionsMap) => {
       const entries = Object.entries(actionsMap || {});
       if (entries.length === 0) return;
-      const toClear: string[] = [];
 
       const run = async () => {
+        const toClear: string[] = [];
         for (const [msgId, raw] of entries) {
           if (processedActionsRef.current.has(msgId)) continue;
-          processedActionsRef.current.add(msgId);
-          toClear.push(msgId);
 
           const uid = String(raw.uid || '');
           const type = String(raw.type || '');
           const cur = stateRef.current;
           const secret = hostSecretRef.current;
-          if (!cur || !uid) continue;
+          if (!cur || !uid) {
+            processedActionsRef.current.add(msgId);
+            toClear.push(msgId);
+            continue;
+          }
 
           if (type === 'choose_word' && cur.phase === 'choosing' && uid === cur.drawerId) {
+            if (!secret?.choices || secret.choices.length === 0) {
+              continue;
+            }
+            processedActionsRef.current.add(msgId);
+            toClear.push(msgId);
             const pickedWord = String(raw.word || '');
             const matched =
-              secret?.choices?.find((c) => c.word === pickedWord) || secret?.choices?.[0];
+              secret.choices.find((c) => c.word === pickedWord) || secret.choices[0];
             if (matched) {
               await beginDrawingPhase(matched);
             }
@@ -439,10 +453,15 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
           }
 
           if (type === 'guess' && cur.phase === 'drawing') {
+            if (!secret?.secretWord) {
+              continue;
+            }
+            processedActionsRef.current.add(msgId);
+            toClear.push(msgId);
             if (uid === cur.drawerId) continue;
             if (cur.solved?.[uid]) continue;
             const text = String(raw.text || '').trim().slice(0, 40);
-            if (!text || !secret?.secretWord) continue;
+            if (!text) continue;
             const msgRound = Number(raw.roundIndex ?? cur.roundIndex);
             if (msgRound !== cur.roundIndex) continue;
 
@@ -461,21 +480,43 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
               );
               const drawerGain = calculateDrawerBonusPerSolve(guessers.length);
 
+              const solvedEntry = {
+                playerId: uid,
+                name: playerName,
+                order,
+                points: pts,
+                responseMs: elapsed,
+              };
               const nextSolved = {
                 ...(cur.solved || {}),
-                [uid]: {
-                  playerId: uid,
-                  name: playerName,
-                  order,
-                  points: pts,
-                  responseMs: elapsed,
-                },
+                [uid]: solvedEntry,
               };
               const nextDrawerEarned = (cur.drawerPointsEarned || 0) + drawerGain;
               const drawerPlayerState = playersRef.current.find((p) => p.id === cur.drawerId);
 
+              const updatedCur: DrawGuessGameState = {
+                ...cur,
+                solved: nextSolved,
+                drawerPointsEarned: nextDrawerEarned,
+              };
+              stateRef.current = updatedCur;
+              playersRef.current = playersRef.current.map((p) => {
+                if (p.id === uid) {
+                  return {
+                    ...p,
+                    score: (p.score || 0) + pts,
+                    correctCount: (p.correctCount || 0) + 1,
+                    totalResponseMs: (p.totalResponseMs || 0) + elapsed,
+                  };
+                }
+                if (p.id === cur.drawerId) {
+                  return { ...p, score: (p.score || 0) + drawerGain };
+                }
+                return p;
+              });
+
               const patchUpdates: Record<string, unknown> = {
-                [`state/solved/${uid}`]: nextSolved[uid],
+                [`state/solved/${uid}`]: solvedEntry,
                 'state/drawerPointsEarned': nextDrawerEarned,
                 [`players/${uid}/score`]: (player?.score || 0) + pts,
                 [`players/${uid}/correctCount`]: (player?.correctCount || 0) + 1,
@@ -505,7 +546,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                 guessers.length > 0 &&
                 guessers.every((g) => Boolean(nextSolved[g.id]));
               if (allSolved) {
-                await enterRevealPhase('all_solved');
+                await enterRevealPhase('all_solved', updatedCur);
               }
             } else if (match === 'close') {
               await adapter
@@ -548,7 +589,11 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                 }
               );
             }
+            continue;
           }
+
+          processedActionsRef.current.add(msgId);
+          toClear.push(msgId);
         }
 
         if (toClear.length > 0 && adapter.clearPrivateActions) {
@@ -557,7 +602,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
         pruneProcessedIds(processedActionsRef.current, 200, 100);
       };
 
-      void run();
+      actionQueueRef.current = actionQueueRef.current.then(run).catch(() => {});
     });
   }, [isHost, adapter, room.meta.code]);
 
@@ -566,6 +611,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
     if (!isHost || !state) return;
     const now = adapter.getServerNow();
     const drawer = playersRef.current.find((p) => p.id === state.drawerId);
+    const drawerMissing = !drawer;
     const drawerOfflinePastGrace = Boolean(
       drawer &&
         !drawer.isBot &&
@@ -578,11 +624,9 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
     );
 
     if (state.phase === 'choosing') {
-      if (drawerOfflinePastGrace) {
+      if (drawerMissing || drawerOfflinePastGrace) {
         chooseEmptySinceRef.current = null;
-        const choice = hostSecret?.choices?.[0];
-        if (choice) void beginDrawingPhase(choice);
-        else void enterRevealPhase('drawer_left');
+        void enterRevealPhase('drawer_left');
         return;
       }
       if (remainingSec <= 0) {
@@ -605,7 +649,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
     chooseEmptySinceRef.current = null;
 
     if (state.phase === 'drawing') {
-      if (drawerOfflinePastGrace) {
+      if (drawerMissing || drawerOfflinePastGrace) {
         void enterRevealPhase('drawer_left');
         return;
       }

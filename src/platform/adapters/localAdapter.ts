@@ -546,8 +546,35 @@ export class LocalRoomAdapter implements RoomAdapter {
       return;
     }
     if (room.meta.hostId === playerId) {
-      remaining.sort((a, b) => a.joinedAt - b.joinedAt);
-      room.meta.hostId = remaining[0].id;
+      const playingIdSet =
+        Array.isArray(room.meta.playingPlayerIds) &&
+        room.meta.playingPlayerIds.length > 0
+          ? new Set(room.meta.playingPlayerIds)
+          : null;
+      remaining.sort((a, b) => {
+        const aOnline = a.online === false ? 1 : 0;
+        const bOnline = b.online === false ? 1 : 0;
+        if (aOnline !== bOnline) return aOnline - bOnline;
+        if (playingIdSet) {
+          const aPlaying = playingIdSet.has(a.id) ? 0 : 1;
+          const bPlaying = playingIdSet.has(b.id) ? 0 : 1;
+          if (aPlaying !== bPlaying) return aPlaying - bPlaying;
+        }
+        return a.joinedAt - b.joinedAt;
+      });
+      const nextHost = remaining[0];
+      room.meta.hostId = nextHost.id;
+      if (
+        playingIdSet &&
+        room.meta.status === 'playing' &&
+        !playingIdSet.has(nextHost.id)
+      ) {
+        room.meta.status = 'waiting';
+        room.meta.playingPlayerIds = undefined;
+        room.meta.playingPlayerMap = undefined;
+        room.state = null;
+        room.actions = null;
+      }
     }
     this.writeRoom(upper, room);
   }

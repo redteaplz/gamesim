@@ -207,4 +207,16 @@ describe('werewolfLogic', () => {
     // Reject wrong count
     expect(validateWerewolfCustomDeck(['werewolf', 'seer'], 3).ok).toBe(false);
   });
+
+  it('never deals a single unpaired mason across all presets and player counts 3..10', () => {
+    const presets = ['standard', 'chaos', 'tanner'] as const;
+    for (const preset of presets) {
+      for (let count = 3; count <= 10; count++) {
+        const deck = buildWerewolfDeck(count, preset);
+        const masonCount = deck.filter((r) => r === 'mason').length;
+        expect(masonCount === 0 || masonCount === 2).toBe(true);
+        expect(deck.length).toBe(count + 3);
+      }
+    }
+  });
 });

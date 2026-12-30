@@ -130,6 +130,13 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
 }) => {
   const [tab, setTab] = useState<ModalTab>('gacha');
   const [phase, setPhase] = useState<GachaPhase>('idle');
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+    if (!open && phase !== 'idle') {
+      setPhase('idle');
+    }
+  }
   const [capsulePalette, setCapsulePalette] = useState(CAPSULE_COLORS[0]);
   const [lastReward, setLastReward] = useState<GachaponReward | null>(null);
   const timersRef = useRef<number[]>([]);
@@ -290,14 +297,18 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                   <button
                     key={item.id}
                     type="button"
+                    disabled={busy && !active}
                     onClick={() => {
+                      if (busy) return;
                       sfx.click();
                       setTab(item.id);
                     }}
-                    className={`cursor-pointer truncate rounded-xl px-1.5 py-1.5 text-[11px] font-black transition ${
+                    className={`rounded-xl px-1.5 py-1.5 text-[11px] font-black transition ${
                       active
-                        ? 'bg-stone-900 text-white shadow-xs'
-                        : 'text-stone-600 hover:bg-stone-200/70'
+                        ? 'cursor-pointer truncate bg-stone-900 text-white shadow-xs'
+                        : busy
+                          ? 'cursor-not-allowed truncate text-stone-400 opacity-60'
+                          : 'cursor-pointer truncate text-stone-600 hover:bg-stone-200/70'
                     }`}
                   >
                     {item.label}

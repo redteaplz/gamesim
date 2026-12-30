@@ -409,4 +409,86 @@ describe('ninjaLogic', () => {
     expect(tickNinjaSimulation(state, hostSecret, privateStates, 4000)).toBe(true);
     expect(state.playQueue[0]?.resolved ?? true).toBe(true);
   });
+
+  it('does not double-transition draft_1 timeout into draft_2 auto-picks', async () => {
+    const { tickNinjaSimulation } = await import('./ninjaLogic');
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialNinjaGame(
+      players,
+      { targetScore: 10, actionTimeSec: 25, autoNextRound: true },
+      1000
+    );
+    const [p1, , p3, p4] = players.map((p) => p.id);
+    // p1, p3, p4 pick normally; p2 times out
+    for (const uid of [p1, p3, p4]) {
+      const card = hostSecret.draftPacks[uid][0];
+      expect(
+        applyNinjaAction(
+          state,
+          hostSecret,
+          privateStates,
+          { uid, type: 'draft_pick', cardId: card.id },
+          1500
+        )
+      ).toBe(true);
+    }
+    state.phaseEndsAt = 2000;
+    expect(tickNinjaSimulation(state, hostSecret, privateStates, 2500)).toBe(true);
+    expect(state.phase).toBe('draft_2');
+    // Nobody should have been auto-picked in draft_2 during the draft_1 timeout tick
+    expect(Object.keys(hostSecret.draftPicks)).toEqual([]);
+  });
+
+  it('spirit_merchant resets phaseEndsAt on decide step and swaps the exact peeked token', () => {
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialNinjaGame(
+      players,
+      { targetScore: 10, actionTimeSec: 25, autoNextRound: true },
+      1000
+    );
+    const actorId = players[0].id;
+    const targetId = players[1].id;
+    hostSecret.tokensByPlayer[actorId] = [1];
+    hostSecret.tokensByPlayer[targetId] = [2, 3, 4];
+    state.phase = 'phase_resolve';
+    state.nightPhase = 'trickster';
+    state.activeQueueIdx = 0;
+    state.phaseEndsAt = 1500;
+    state.playQueue = [
+      {
+        playerId: actorId,
+        card: { id: 'c_sm2', type: 'spirit_merchant', timing: 'trickster', priority: 4 },
+        resolved: false,
+        step: 'pick_target',
+        peekTargetIds: [],
+      },
+    ];
+
+    expect(
+      applyNinjaAction(
+        state,
+        hostSecret,
+        privateStates,
+        { uid: actorId, type: 'resolve_target', targetId },
+        2000
+      )
+    ).toBe(true);
+    expect(state.phaseEndsAt).toBe(27000);
+    const prompt = privateStates[actorId].activePrompt;
+    const peekedVal = prompt?.peekedTokenValue;
+    expect(typeof peekedVal).toBe('number');
+    expect(typeof prompt?.peekedTokenIndex).toBe('number');
+
+    expect(
+      applyNinjaAction(
+        state,
+        hostSecret,
+        privateStates,
+        { uid: actorId, type: 'resolve_decision', confirm: true },
+        3000
+      )
+    ).toBe(true);
+    expect(hostSecret.tokensByPlayer[actorId][0]).toBe(peekedVal);
+    expect(hostSecret.tokensByPlayer[targetId][prompt!.peekedTokenIndex!]).toBe(1);
+  });
 });

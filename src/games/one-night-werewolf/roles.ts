@@ -320,7 +320,13 @@ export function buildWerewolfDeck(
     ];
   }
 
-  return pool.slice(0, target);
+  const deck = pool.slice(0, target);
+  if (deck.filter((r) => r === 'mason').length === 1) {
+    const masonIdx = deck.indexOf('mason');
+    const replacement = pool.slice(target).find((r) => r !== 'mason') ?? 'villager';
+    deck[masonIdx] = replacement;
+  }
+  return deck;
 }
 
 export const WEREWOLF_CLAIM_PRESETS: string[] = [

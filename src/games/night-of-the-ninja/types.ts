@@ -176,6 +176,7 @@ export interface NinjaActivePrompt {
   targetIds: string[];
   peekedHouses: Array<{ playerId: string; playerName: string; house: HouseCard }>;
   peekedTokenCount?: number;
+  peekedTokenIndex?: number;
   peekedTokenValue?: number;
   discardOptions?: NinjaCardInstance[];
 }

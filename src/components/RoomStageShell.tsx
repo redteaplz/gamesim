@@ -216,12 +216,13 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         (p) => !p.isBot && p.online !== false && p.id !== room.meta.hostId
       );
       if (onlineInGame.length > 0) return onlineInGame[0];
+      if (isPlaying) return null;
     }
     const onlineReal = players.filter(
       (p) => !p.isBot && p.online !== false && p.id !== room.meta.hostId
     );
     return onlineReal[0] || null;
-  }, [players, gamePlayers, playingIdSet, room.meta.hostId, isStrictHost]);
+  }, [players, gamePlayers, playingIdSet, isPlaying, room.meta.hostId, isStrictHost]);
 
   const nextHostCandidateId = nextHostCandidate?.id ?? null;
 
@@ -748,6 +749,14 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
             const onReplay = gameModule.prepareStartPatch
               ? async () => {
                   if (room.meta.hostId !== currentUserId || !gameModule.prepareStartPatch) return;
+                  const activeCount = gamePlayers.filter(
+                    (p) => p.online !== false || p.isBot
+                  ).length;
+                  const validationError = gameModule.validateStart?.(activeCount);
+                  if (validationError) {
+                    window.alert(validationError);
+                    return;
+                  }
                   const startedAt = adapter.getServerNow();
                   const prepared = await gameModule.prepareStartPatch({
                     participants: gamePlayers,

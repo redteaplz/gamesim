@@ -1112,10 +1112,12 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       setDraftTimeBombSettings({ ...timeBombSettings });
       setDraftNinjaSettings({ ...ninjaSettings });
       setDraftDrawGuessSettings({ ...drawGuessSettings });
+      setDraftWerewolfSettings({ ...werewolfSettings });
+      setDraftTakeFiveSettings({ ...takeFiveSettings });
       if (isMusicQuiz) {
         setDraftMusicSettings({ ...musicSettings });
         setDraftQuizSettings(buildDefaultQuizSettings());
-      } else if (isTimeBomb || isNinja || isDrawGuess) {
+      } else if (isTimeBomb || isNinja || isDrawGuess || isWerewolf || isTakeFive) {
         setDraftQuizSettings(buildDefaultQuizSettings());
         setDraftMusicSettings(buildDefaultMusicSettings());
       } else {
@@ -1236,6 +1238,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     setDraftTimeBombSettings(null);
     setDraftNinjaSettings(null);
     setDraftDrawGuessSettings(null);
+    setDraftWerewolfSettings(null);
+    setDraftTakeFiveSettings(null);
     setDraftMusicTracks(null);
   };
 
@@ -1376,6 +1380,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         if (switchingGame) {
           await adapter.updateMeta(room.meta.code, {
             gameId: 'draw-and-guess',
+            strictHost: true,
             settings: nextDraw as unknown as Record<string, unknown>,
           });
         } else {
@@ -1403,6 +1408,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         if (switchingGame) {
           await adapter.updateMeta(room.meta.code, {
             gameId: 'time-bomb',
+            strictHost: true,
             settings: nextTb as unknown as Record<string, unknown>,
           });
         } else {
@@ -1430,6 +1436,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         if (switchingGame) {
           await adapter.updateMeta(room.meta.code, {
             gameId: 'night-of-the-ninja',
+            strictHost: true,
             settings: nextNinja as unknown as Record<string, unknown>,
           });
         } else {
@@ -1457,6 +1464,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         if (switchingGame) {
           await adapter.updateMeta(room.meta.code, {
             gameId: 'one-night-werewolf',
+            strictHost: true,
             settings: nextWw as unknown as Record<string, unknown>,
           });
         } else {
@@ -1484,6 +1492,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         if (switchingGame) {
           await adapter.updateMeta(room.meta.code, {
             gameId: 'take-five',
+            strictHost: true,
             settings: nextTf as unknown as Record<string, unknown>,
           });
         } else {
@@ -1535,6 +1544,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         if (switchingGame) {
           await adapter.updateMeta(room.meta.code, {
             gameId: 'music-quiz',
+            strictHost: false,
             settings: nextMusic as unknown as Record<string, unknown>,
           });
         } else {
@@ -1563,6 +1573,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           hasSecretBankAccess && draftSecretEnabled !== null
             ? draftSecretEnabled
             : secretBankEnabled;
+        const nextStrictHost = switchingGame
+          ? Boolean(hasSecretBankAccess && nextSecretEnabled)
+          : Boolean(room.meta.strictHost);
         const effectiveMax = countAvailableQuestions(
           nextBankIds,
           nextSecretEnabled ? secretCount : 0,
@@ -1578,7 +1591,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           await adapter.saveCustomQuiz(room.meta.code, pcshQuestions);
           onCustomQuestionsLoaded(pcshQuestions);
         }
-        if (!room.meta.strictHost) {
+        if (!nextStrictHost) {
           await ensureQuestionBanksLoaded(nextBankIds);
         }
         const next: QuizSettings = {
@@ -1588,10 +1601,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           bankName: formatSelectedBankNames(nextBankIds, extraBanks),
           difficulties: nextDifficulties,
           questionCount: nextQuestionCount,
-          totalAvailable: room.meta.strictHost && nextSecretEnabled
+          totalAvailable: nextStrictHost && nextSecretEnabled
             ? countAvailableQuestions(nextBankIds, 0, extraBanks, nextDifficulties)
             : effectiveMax,
-          questionIds: room.meta.strictHost
+          questionIds: nextStrictHost
             ? []
             : buildMultiBankQuestionIds(
                 nextBankIds,
@@ -1605,6 +1618,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
         if (switchingGame) {
           await adapter.updateMeta(room.meta.code, {
             gameId: 'quick-quiz',
+            strictHost: nextStrictHost,
             settings: next as unknown as Record<string, unknown>,
           });
         } else {
@@ -1925,7 +1939,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   };
 
   // --- Start Game (supports Quick Quiz, Music Quiz, Time Bomb, Night of the Ninja, Draw & Guess, One Night Werewolf & Take Five) ---
-  const participantCount = isNewYear ? readyParticipants.length : players.length;
+  const activeOrBotPlayers = players.filter((p) => p.online !== false || p.isBot);
+  const participantCount = isNewYear ? readyParticipants.length : activeOrBotPlayers.length;
   const cardNeedsMorePlayers =
     ((isTimeBomb || isNinja) && participantCount < 4) ||
     (isWerewolf && participantCount < 3) ||
@@ -2071,7 +2086,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
             ? timeBombSettings
             : isNinja
               ? ninjaSettings
-              : werewolfSettings
+              : isTakeFive
+                ? takeFiveSettings
+                : werewolfSettings
       ) as unknown as Record<string, unknown>;
 
       const prepared = await activeModule.prepareStartPatch({

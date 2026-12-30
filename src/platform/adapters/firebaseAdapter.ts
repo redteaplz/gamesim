@@ -465,17 +465,45 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     }
 
     const metaPatch: Record<string, unknown> = {};
+    let rootPatch: Record<string, unknown> | null = null;
     if (room.meta?.hostId === playerId) {
+      const playingIdSet =
+        Array.isArray(room.meta.playingPlayerIds) &&
+        room.meta.playingPlayerIds.length > 0
+          ? new Set(room.meta.playingPlayerIds)
+          : null;
       otherRealPlayers.sort((a, b) => {
         const aOnline = a.online === false ? 1 : 0;
         const bOnline = b.online === false ? 1 : 0;
         if (aOnline !== bOnline) return aOnline - bOnline;
+        if (playingIdSet) {
+          const aPlaying = playingIdSet.has(a.id) ? 0 : 1;
+          const bPlaying = playingIdSet.has(b.id) ? 0 : 1;
+          if (aPlaying !== bPlaying) return aPlaying - bPlaying;
+        }
         return (a.joinedAt || 0) - (b.joinedAt || 0);
       });
-      metaPatch.hostId = otherRealPlayers[0].id;
+      const nextHost = otherRealPlayers[0];
+      metaPatch.hostId = nextHost.id;
+      if (
+        playingIdSet &&
+        room.meta.status === 'playing' &&
+        !playingIdSet.has(nextHost.id)
+      ) {
+        metaPatch.status = 'waiting';
+        metaPatch.playingPlayerIds = null;
+        metaPatch.playingPlayerMap = null;
+        rootPatch = { state: null, actions: null };
+      }
     }
     if (room.meta?.wardrobeLock?.playerId === playerId) {
       metaPatch.wardrobeLock = null;
+    }
+    if (rootPatch) {
+      await Promise.all([
+        remove(ref(this.db, this.roomPath(upper, 'state'))).catch(() => {}),
+        remove(ref(this.db, this.roomPath(upper, 'actions'))).catch(() => {}),
+      ]);
     }
     if (Object.keys(metaPatch).length > 0) {
       await update(ref(this.db, this.roomPath(upper, 'meta')), metaPatch).catch(
