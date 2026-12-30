@@ -123,6 +123,9 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   }, [isPlaying, status, rawPlayingIds]);
   const isSpectatingInWaiting =
     playingIdSet !== null && !playingIdSet.has(currentUserId);
+  if (spectatorOpen && !isSpectatingInWaiting) {
+    setSpectatorOpen(false);
+  }
   const effectiveIsWaiting = isWaiting || isSpectatingInWaiting;
   const showStage = effectiveIsWaiting || (isPlaying && !isCardGame);
   const isStrictHost = Boolean(room.meta.strictHost);
