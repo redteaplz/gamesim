@@ -1210,7 +1210,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                         ? `答對了！第 ${myResult.solveRank} 名，+${formatScore(myResult.pointsEarned)} 分`
                         : `答對了！+${formatScore(myResult.pointsEarned)} 分`}
                     </>
-                  ) : myResult?.optionIndex === null ? (
+                  ) : myResult?.optionIndex == null ? (
                     <>
                       <Clock className="h-4 w-4 text-rose-500" />
                       時間到未作答（+0 分）
@@ -1317,7 +1317,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                       {p.name}
                     </div>
                     <div className="text-[11px] font-medium text-stone-500">
-                      {rr?.isCorrect && rr.elapsedMs !== null
+                      {rr?.isCorrect && typeof rr.elapsedMs === 'number'
                         ? `✓ ${formatSeconds(rr.elapsedMs)}`
                         : '—'}
                     </div>

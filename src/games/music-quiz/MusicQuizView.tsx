@@ -2428,7 +2428,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                           ? rr.pointsEarned > 0
                             ? '🎤 出題得分'
                             : '💥 無人答對扣分'
-                          : rr?.isCorrect && rr.elapsedMs !== null
+                          : rr?.isCorrect && typeof rr.elapsedMs === 'number'
                             ? `✓ 第 ${rr.solveRank} 名（${formatSeconds(rr.elapsedMs)}）`
                             : '—'}
                       </div>

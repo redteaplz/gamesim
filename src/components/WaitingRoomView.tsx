@@ -2,6 +2,8 @@ import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'rea
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BookOpen,
+  Check,
+  ChevronRight,
   Crown,
   Eye,
   Loader2,
@@ -14,6 +16,7 @@ import {
   Target,
   X,
 } from 'lucide-react';
+import { getGameVisual } from './gameVisuals';
 import { QuickChatPanel } from './waiting/QuickChatPanel';
 import { KickConfirmModal, LeaveConfirmModal } from './waiting/WaitingRoomModals';
 import {
@@ -284,6 +287,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     null
   );
   const [savingSettings, setSavingSettings] = useState(false);
+  const [gamePickerOpen, setGamePickerOpen] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
   const [kickTarget, setKickTarget] = useState<PlayerState | null>(null);
@@ -3102,40 +3106,165 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
                   </div>
                 )}
 
-                {/* In-Room Game Switcher (compact dropdown) */}
+                {/* In-Room Game Switcher (home-style card + picker sheet) */}
                 <div className="mb-4">
                   <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-700">
-                    <label htmlFor="room-game-switcher">切換遊戲</label>
+                    <span>切換遊戲</span>
                     {draftGameId && draftGameId !== room.meta.gameId && (
                       <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-[11px] font-extrabold text-amber-800">
                         套用後切換為「{modalGameMeta.title}」
                       </span>
                     )}
                   </div>
-                  <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
-                    <select
-                      id="room-game-switcher"
-                      value={modalGameId}
-                      disabled={!isHost || loadingPlaylistId !== null || savingSettings}
-                      onChange={(e) => handleSelectDraftGame(e.target.value)}
-                      className="w-full cursor-pointer rounded-2xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm font-black text-stone-900 shadow-xs outline-none transition focus:border-stone-900 focus:ring-2 focus:ring-stone-900/10 disabled:cursor-not-allowed disabled:bg-stone-100 disabled:text-stone-500"
-                    >
-                      {GAME_REGISTRY.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.icon} {g.title}
-                          {g.beta ? '（BETA）' : ''} — {g.durationLabel}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="flex shrink-0 items-center gap-1.5 text-[11px] font-bold text-stone-500">
-                      <span className="rounded-full bg-stone-100 px-2.5 py-1">
-                        {modalGameMeta.minPlayers}–{modalGameMeta.maxPlayers} 人
-                      </span>
-                      <span className="rounded-full bg-stone-100 px-2.5 py-1">
-                        {modalGameMeta.durationLabel}
-                      </span>
-                    </div>
-                  </div>
+                  {(() => {
+                    const activeVisual = getGameVisual(modalGameMeta);
+                    const canSwitch = isHost && loadingPlaylistId === null && !savingSettings;
+                    return (
+                      <button
+                        type="button"
+                        disabled={!canSwitch}
+                        onClick={() => {
+                          if (!canSwitch) return;
+                          sfx.click();
+                          setGamePickerOpen(true);
+                        }}
+                        className={`group flex w-full items-center gap-3.5 rounded-2xl border border-stone-200/90 bg-white p-3 text-left shadow-xs transition ${
+                          canSwitch
+                            ? 'cursor-pointer hover:border-rose-300 hover:shadow-sm active:scale-[0.99]'
+                            : 'cursor-not-allowed opacity-75'
+                        }`}
+                      >
+                        <div
+                          className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-sm ${activeVisual.gradient}`}
+                        >
+                          {activeVisual.renderIcon()}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-black text-stone-900 sm:text-[15px]">
+                              {modalGameMeta.title}
+                            </span>
+                            {modalGameMeta.beta && (
+                              <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-black tracking-wide text-amber-800 ring-1 ring-amber-300/70">
+                                BETA
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 truncate text-xs font-medium text-stone-500">
+                            {activeVisual.tagline}
+                          </div>
+                          <div className="mt-0.5 text-[11px] font-medium text-stone-400">
+                            {activeVisual.playerRangeLabel}・{modalGameMeta.durationLabel}
+                          </div>
+                        </div>
+                        {canSwitch && (
+                          <div className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-stone-100 px-2.5 py-1 text-[11px] font-black text-stone-600 transition group-hover:bg-rose-50 group-hover:text-rose-600">
+                            <span>切換</span>
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })()}
+
+                  <AnimatePresence>
+                    {gamePickerOpen && (
+                      <div className="fixed inset-0 z-[140] flex items-end justify-center sm:items-center sm:p-4">
+                        <motion.div
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          onClick={() => setGamePickerOpen(false)}
+                          className="absolute inset-0 bg-stone-950/45 backdrop-blur-xs"
+                        />
+                        <motion.div
+                          initial={{ y: '100%', opacity: 0.9 }}
+                          animate={{ y: 0, opacity: 1 }}
+                          exit={{ y: '100%', opacity: 0.9 }}
+                          transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+                          role="dialog"
+                          aria-modal="true"
+                          aria-label="選擇遊戲"
+                          className="relative z-10 max-h-[82vh] w-full max-w-[440px] overflow-y-auto rounded-t-[28px] bg-white px-5 pt-5 pb-6 shadow-2xl sm:rounded-[28px] sm:p-6"
+                          style={{ paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom))' }}
+                        >
+                          <div className="mb-4 flex items-center justify-between">
+                            <h2 className="text-base font-black text-stone-900 sm:text-lg">
+                              選擇遊戲
+                            </h2>
+                            <button
+                              type="button"
+                              onClick={() => setGamePickerOpen(false)}
+                              aria-label="關閉"
+                              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-stone-500 transition hover:bg-stone-100 hover:text-stone-800"
+                            >
+                              <X className="h-5 w-5" />
+                            </button>
+                          </div>
+
+                          <div className="space-y-3">
+                            {GAME_REGISTRY.map((game) => {
+                              const isAvailable = game.status === 'available';
+                              const isSelected = modalGameId === game.id;
+                              const visual = getGameVisual(game);
+                              return (
+                                <button
+                                  key={game.id}
+                                  type="button"
+                                  disabled={!isAvailable}
+                                  onClick={() => {
+                                    if (!isAvailable) return;
+                                    sfx.click();
+                                    handleSelectDraftGame(game.id);
+                                    setGamePickerOpen(false);
+                                  }}
+                                  className={`flex w-full items-center gap-3.5 rounded-2xl border-2 p-3.5 text-left transition ${
+                                    isAvailable
+                                      ? isSelected
+                                        ? 'cursor-pointer border-rose-500 bg-rose-50/25 shadow-xs'
+                                        : 'cursor-pointer border-stone-200 bg-white hover:border-rose-300'
+                                      : 'cursor-not-allowed border-dashed border-stone-200 bg-stone-50/70 opacity-60'
+                                  }`}
+                                >
+                                  <div
+                                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-sm ${visual.gradient}`}
+                                  >
+                                    {visual.renderIcon()}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-2">
+                                      <span className="truncate text-sm font-black text-stone-900 sm:text-[15px]">
+                                        {game.title}
+                                      </span>
+                                      {game.beta && (
+                                        <span className="inline-flex shrink-0 items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-black tracking-wide text-amber-800 ring-1 ring-amber-300/70">
+                                          BETA
+                                        </span>
+                                      )}
+                                      {!isAvailable && (
+                                        <span className="inline-flex items-center gap-0.5 rounded-full bg-stone-200 px-2 py-0.5 text-[10px] font-bold text-stone-600">
+                                          <Lock className="h-2.5 w-2.5" /> 規劃中
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="mt-0.5 text-xs font-medium text-stone-500">
+                                      {visual.tagline}
+                                    </div>
+                                    <div className="mt-0.5 text-[11px] font-medium text-stone-400">
+                                      {visual.playerRangeLabel}・{game.durationLabel}
+                                    </div>
+                                  </div>
+                                  {isSelected && (
+                                    <Check className="h-5 w-5 shrink-0 stroke-[2.6] text-rose-500" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </motion.div>
+                      </div>
+                    )}
+                  </AnimatePresence>
                 </div>
 
                 {(() => {

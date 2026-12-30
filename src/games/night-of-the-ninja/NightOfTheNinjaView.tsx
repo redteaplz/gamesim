@@ -93,6 +93,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
   });
   const [chatOpen, setChatOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [nowTick, setNowTick] = useState(() => adapter.getServerNow());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -176,9 +177,14 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
   }, [latestLog?.id, latestLog?.tone]);
 
   // Host: subscribe to host ledger (__host__), player privateStates, and privateActions
+  const playerIdsKey = useMemo(
+    () => Object.keys(room.players || {}).sort().join(','),
+    [room.players]
+  );
   useEffect(() => {
     if (!isHost) return;
     const unsubs: Array<() => void> = [];
+    const playerIds = playerIdsKey ? playerIdsKey.split(',') : [];
 
     if (adapter.subscribePrivateState) {
       unsubs.push(
@@ -186,7 +192,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
           if (val) hostSecretRef.current = normalizeNinjaHostSecret(val as unknown as NinjaHostSecret);
         })
       );
-      for (const uid of Object.keys(room.players || {})) {
+      for (const uid of playerIds) {
         unsubs.push(
           adapter.subscribePrivateState(roomCode, uid, (val) => {
             if (val) {
@@ -210,7 +216,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [isHost, adapter, roomCode, room.players]);
+  }, [isHost, adapter, roomCode, playerIdsKey]);
 
   // Host: 250ms authoritative loop
   useEffect(() => {
@@ -625,9 +631,140 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
               <Timer className="h-3 w-3" /> {remainSec}s
             </span>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              sfx.click();
+              setHistoryOpen(true);
+            }}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-black text-indigo-900 transition hover:bg-indigo-100"
+            title="查看本回合玩家出牌與行動紀錄"
+          >
+            <ScrollText className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">出牌紀錄</span>
+          </button>
           <RuleGuideButton onClick={() => setRulesOpen(true)} title="規則與職業牌速查卡" />
         </div>
       </div>
+
+      <RuleGuideModal
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        title={`📜 第 ${gameState.round} 夜・出牌與行動紀錄`}
+        accentClass="from-amber-700 to-indigo-950"
+      >
+        {(() => {
+          const allLogs = Array.isArray(gameState.logs) ? gameState.logs : [];
+          const roundMarker = `第 ${gameState.round} 夜開始`;
+          let startIdx = 0;
+          for (let i = allLogs.length - 1; i >= 0; i--) {
+            if (allLogs[i]?.text?.includes(roundMarker)) {
+              startIdx = i;
+              break;
+            }
+          }
+          const roundLogs = allLogs.slice(startIdx);
+          const orderedPlayers = (gameState.playerOrder || [])
+            .map((id) => gameState.players[id])
+            .filter(Boolean);
+
+          return (
+            <div className="space-y-4">
+              <div>
+                <h4 className="mb-2 font-black text-stone-900">🃏 本回合各玩家已出牌</h4>
+                <div className="space-y-2">
+                  {orderedPlayers.map((p) => {
+                    const played = Array.isArray(p.playedCards) ? p.playedCards : [];
+                    return (
+                      <div
+                        key={p.id}
+                        className={`rounded-xl border p-2.5 ${
+                          p.alive
+                            ? 'border-stone-200 bg-stone-50'
+                            : 'border-rose-200 bg-rose-50/60'
+                        }`}
+                      >
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-black text-stone-900">
+                            <span>{p.name}</span>
+                            {p.id === currentUserId && (
+                              <span className="rounded bg-amber-100 px-1 text-[9px] text-amber-800">
+                                你
+                              </span>
+                            )}
+                            {!p.alive && (
+                              <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] text-rose-700">
+                                已陣亡
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-[10px] font-bold text-stone-500">
+                            已出 {played.length} 張
+                          </span>
+                        </div>
+                        {played.length === 0 ? (
+                          <div className="text-[11px] font-medium text-stone-400">
+                            本回合尚未打出任何卡牌
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {played.map((c) => {
+                              const def = NINJA_CARD_DEFS[c.type];
+                              return (
+                                <span
+                                  key={c.id}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[10.5px] font-black text-indigo-950 shadow-2xs"
+                                  title={def.shortDesc}
+                                >
+                                  <span>{def.emoji}</span>
+                                  <span>{def.name}</span>
+                                  {c.priority > 0 && (
+                                    <span className="font-mono text-[9.5px] text-amber-700">
+                                      ({c.priority})
+                                    </span>
+                                  )}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <h4 className="mb-1.5 font-black text-stone-900">🕒 本回合行動紀錄</h4>
+                {roundLogs.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-stone-200 py-4 text-center text-[11px] font-bold text-stone-400">
+                    目前尚無紀錄
+                  </div>
+                ) : (
+                  <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                    {roundLogs.map((log) => (
+                      <div
+                        key={log.id}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold ${
+                          log.tone === 'kill'
+                            ? 'border-rose-200 bg-rose-50 text-rose-900'
+                            : log.tone === 'win'
+                              ? 'border-amber-200 bg-amber-50 text-amber-950'
+                              : log.tone === 'reveal'
+                                ? 'border-indigo-200 bg-indigo-50 text-indigo-950'
+                                : 'border-stone-200 bg-white text-stone-700'
+                        }`}
+                      >
+                        {log.text}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </RuleGuideModal>
 
       <RuleGuideModal
         open={rulesOpen}
@@ -1018,24 +1155,26 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                     {activePrompt.kind === 'shinobi_decide' && (
                       <>
                         <div className="text-xs font-black text-amber-300">
-                          🥷 上忍查探：{activePrompt.peekedHouses[0]?.playerName} 是【
-                          {activePrompt.peekedHouses[0]?.house.label}】！
+                          🥷 上忍查探：{activePrompt.peekedHouses?.[0]?.playerName ?? '目標'} 是【
+                          {activePrompt.peekedHouses?.[0]?.house?.label ?? '未知'}】！
                         </div>
                         <div className="flex justify-center gap-2">
                           <button
                             type="button"
-                            onClick={() =>
-                              sendAction({ type: 'resolve_decision', confirm: true })
-                            }
+                            onClick={() => {
+                              sfx.click();
+                              sendAction({ type: 'resolve_decision', confirm: true });
+                            }}
                             className="cursor-pointer rounded-xl bg-rose-600 px-4 py-1.5 text-xs font-black text-white"
                           >
                             🗡️ 斬殺他！
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              sendAction({ type: 'resolve_decision', confirm: false })
-                            }
+                            onClick={() => {
+                              sfx.click();
+                              sendAction({ type: 'resolve_decision', confirm: false });
+                            }}
                             className="cursor-pointer rounded-xl bg-white/15 px-4 py-1.5 text-xs font-black text-white"
                           >
                             收刀放過
@@ -1043,6 +1182,22 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                         </div>
                       </>
                     )}
+                  </div>
+                ) : activeQueueItem.step === 'decide' ? (
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-black text-amber-300">
+                      正在同步「{NINJA_CARD_DEFS[activeQueueItem.card.type].name}」查探結果...
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.click();
+                        sendAction({ type: 'resolve_decision', confirm: false });
+                      }}
+                      className="cursor-pointer rounded-xl bg-white/15 px-4 py-1.5 text-xs font-black text-white hover:bg-white/25"
+                    >
+                      略過決定並繼續
+                    </button>
                   </div>
                 ) : (
                   <div className="space-y-1.5">

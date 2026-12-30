@@ -378,6 +378,23 @@ function advanceQueue(
       state.phase = 'phase_resolve';
       state.phaseEndsAt = now + state.actionTimeSec * 1000;
 
+      // Single-target cards auto-skip if no other alive player exists
+      if (item.card.type !== 'gravedigger' && item.card.type !== 'shapeshifter') {
+        const validOthers = state.playerOrder.filter(
+          (id) => id !== actor.id && state.players[id]?.alive
+        );
+        if (validOthers.length === 0) {
+          pushLog(
+            state,
+            `${NINJA_CARD_DEFS[item.card.type].emoji} ${actor.name} 的「${NINJA_CARD_DEFS[item.card.type].name}」無存活目標，自動跳過`,
+            'info',
+            now
+          );
+          item.resolved = true;
+          state.activeQueueIdx += 1;
+          continue;
+        }
+      }
       // Shapeshifter requires 2 other alive players; auto-skip immediately if insufficient
       if (item.card.type === 'shapeshifter') {
         const validOthers = state.playerOrder.filter(
@@ -794,6 +811,20 @@ export function applyNinjaAction(
       return false;
     }
     const cardType = item.card.type;
+    if (!privateStates[action.uid]) {
+      privateStates[action.uid] = {
+        uid: action.uid,
+        round: state.round,
+        house: hostSecret.houses[action.uid],
+        draftPack: [],
+        hand: [...(hostSecret.hands[action.uid] || [])],
+        honorTokens: [...(hostSecret.tokensByPlayer[action.uid] || [])],
+        totalScore: sumTokens(hostSecret.tokensByPlayer[action.uid]),
+        intelNotes: [],
+        activePrompt: null,
+        toast: null,
+      };
+    }
     const priv = privateStates[action.uid];
 
     // Shapeshifter picks 2 distinct other alive players
@@ -985,7 +1016,13 @@ export function applyNinjaAction(
     if (!item || item.playerId !== action.uid) return false;
     const priv = privateStates[action.uid];
     const prompt = priv?.activePrompt;
-    if (!prompt) return false;
+    if (!prompt) {
+      if (item.step === 'decide' && action.confirm === false) {
+        finishCurrentQueueItem(state, hostSecret, privateStates, now);
+        return true;
+      }
+      return false;
+    }
 
     if (prompt.kind === 'gravedigger_pick') {
       const picked =
@@ -1273,7 +1310,11 @@ export function tickNinjaSimulation(
       return true;
     }
     const prompt = privateStates[item.playerId]?.activePrompt;
-    if (prompt?.kind === 'gravedigger_pick') {
+    if (!prompt) {
+      finishCurrentQueueItem(state, hostSecret, privateStates, now);
+      return true;
+    }
+    if (prompt.kind === 'gravedigger_pick') {
       return applyNinjaAction(
         state,
         hostSecret,
