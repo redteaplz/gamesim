@@ -8,6 +8,7 @@ import {
   Crown,
   Eye,
   Flame,
+  LogOut,
   RotateCcw,
   Sparkles,
   Trophy,
@@ -50,6 +51,9 @@ interface TakeFiveViewProps {
   currentUserId: string;
   adapter: RoomAdapter;
   onBackToLobby: () => void;
+  onReturnToWaiting?: () => Promise<void>;
+  onReturnToRoom?: () => void;
+  onReplay?: () => Promise<void>;
   /** Read-only spectator mode (hides private hands and disables actions) */
   readOnly?: boolean;
 }
@@ -64,6 +68,9 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
   currentUserId,
   adapter,
   onBackToLobby,
+  onReturnToWaiting,
+  onReturnToRoom,
+  onReplay,
   readOnly = false,
 }) => {
   const roomCode = room.meta.code;
@@ -1086,20 +1093,54 @@ export const TakeFiveView: React.FC<TakeFiveViewProps> = ({
             })}
           </div>
 
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            {isHost ? (
-              <button
-                type="button"
-                onClick={() => void handleReturnToWaiting()}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-stone-900 px-5 py-2.5 text-xs font-black text-white shadow-md transition hover:bg-stone-800 active:scale-95"
-              >
-                <RotateCcw className="h-3.5 w-3.5" /> 返回大廳再玩一場
-              </button>
-            ) : (
-              <div className="rounded-2xl bg-stone-100 px-4 py-2 text-xs font-bold text-stone-600">
-                等待房主返回大廳...
+          <div className="mt-4 space-y-3">
+            {!isHost && !readOnly && (
+              <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-center text-xs font-bold text-amber-900 shadow-sm sm:text-sm">
+                <span className="inline-block h-2 w-2 shrink-0 animate-ping rounded-full bg-amber-500" />
+                <span>等待房主重開房間，重開後將自動進入新一局...</span>
               </div>
             )}
+
+            <div className="flex flex-wrap justify-center gap-2.5">
+              {isHost && (
+                <>
+                  {onReplay && (
+                    <button
+                      type="button"
+                      onClick={() => void onReplay()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-2.5 text-sm font-black text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-95"
+                    >
+                      <RotateCcw className="h-4 w-4" /> 再來一局
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void (onReturnToWaiting ? onReturnToWaiting() : handleReturnToWaiting())}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+                  >
+                    回到等待室調整設定
+                  </button>
+                </>
+              )}
+              {!isHost && !readOnly && onReturnToRoom && (
+                <button
+                  type="button"
+                  onClick={onReturnToRoom}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+                >
+                  <ArrowLeft className="h-4 w-4" /> 回到房間
+                </button>
+              )}
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={onBackToLobby}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-600 transition hover:bg-stone-50"
+                >
+                  <LogOut className="h-4 w-4" /> 離開房間
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Clock,
@@ -58,6 +59,7 @@ interface QuickQuizViewProps {
   customQuestions: QuizQuestion[] | null;
   adapter: RoomAdapter;
   onBackToLobby: () => void;
+  onReturnToRoom?: () => void;
   hideStage?: boolean;
   topBarTarget?: HTMLElement | null;
   onRemainingSecChange?: (sec: number | undefined) => void;
@@ -67,6 +69,7 @@ interface QuickQuizViewProps {
   hostQuestionOrder?: string[];
   onHostQuestionOrderChange?: (ids: string[]) => void;
   readOnly?: boolean;
+  theme?: import('../../platform/theme').AppThemeId;
 }
 
 const OPTION_STYLES = [
@@ -102,6 +105,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   customQuestions,
   adapter,
   onBackToLobby,
+  onReturnToRoom,
   hideStage = false,
   topBarTarget = null,
   onRemainingSecChange,
@@ -111,6 +115,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   hostQuestionOrder,
   onHostQuestionOrderChange,
   readOnly = false,
+  theme = 'default',
 }) => {
   const isHost = !readOnly && room.meta.hostId === currentUserId;
   const isStrictHost = Boolean(room.meta.strictHost);
@@ -931,6 +936,15 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                 </button>
               </>
             )}
+            {!isHost && !readOnly && onReturnToRoom && (
+              <button
+                type="button"
+                onClick={onReturnToRoom}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+              >
+                <ArrowLeft className="h-4 w-4" /> 回到房間
+              </button>
+            )}
             <button
               onClick={onBackToLobby}
               className="inline-flex items-center gap-2 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-sm font-bold text-stone-600 transition hover:bg-stone-50"
@@ -1073,6 +1087,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
           roundResults={gameState.lastRoundResults}
           remainingSec={remainingSec}
           correctOptionLabel={correctOptionLabel}
+          theme={theme}
         />
       )}
 

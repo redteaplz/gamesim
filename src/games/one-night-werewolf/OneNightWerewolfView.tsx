@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  ArrowLeft,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -44,6 +45,9 @@ interface OneNightWerewolfViewProps {
   currentUserId: string;
   adapter: RoomAdapter;
   onBackToLobby: () => void;
+  onReturnToWaiting?: () => Promise<void>;
+  onReturnToRoom?: () => void;
+  onReplay?: () => Promise<void>;
   /** When true (spectator mode), strictly read-only public board without reading private roles */
   readOnly?: boolean;
 }
@@ -59,6 +63,9 @@ export const OneNightWerewolfView: React.FC<OneNightWerewolfViewProps> = ({
   currentUserId,
   adapter,
   onBackToLobby,
+  onReturnToWaiting,
+  onReturnToRoom,
+  onReplay,
   readOnly = false,
 }) => {
   const isHost = !readOnly && room.meta.hostId === currentUserId;
@@ -1222,17 +1229,55 @@ type WerewolfActionInput =
             </div>
           )}
 
-          {isHost && (
-            <div className="flex justify-center pt-1">
-              <button
-                type="button"
-                onClick={() => void handleReturnToWaiting()}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-amber-400 px-6 py-2.5 text-sm font-black text-stone-950 shadow-lg hover:bg-amber-300"
-              >
-                <RotateCcw className="h-4 w-4" /> 返回等待大廳
-              </button>
+          <div className="space-y-3 pt-1">
+            {!isHost && !readOnly && (
+              <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl border border-amber-400/45 bg-amber-500/15 px-4 py-3 text-center text-xs font-bold text-amber-100 shadow-sm sm:text-sm">
+                <span className="inline-block h-2 w-2 shrink-0 animate-ping rounded-full bg-amber-400" />
+                <span>等待房主重開房間，重開後將自動進入新一局...</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-center gap-2.5">
+              {isHost && (
+                <>
+                  {onReplay && (
+                    <button
+                      type="button"
+                      onClick={() => void onReplay()}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-2.5 text-sm font-black text-white shadow-lg transition hover:brightness-110 active:scale-95"
+                    >
+                      <RotateCcw className="h-4 w-4" /> 再來一局
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void (onReturnToWaiting ? onReturnToWaiting() : handleReturnToWaiting())}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-white/25 bg-white/10 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-white/20"
+                  >
+                    回到等待室調整設定
+                  </button>
+                </>
+              )}
+              {!isHost && !readOnly && onReturnToRoom && (
+                <button
+                  type="button"
+                  onClick={onReturnToRoom}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-white/25 bg-white/10 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-white/20"
+                >
+                  <ArrowLeft className="h-4 w-4" /> 回到房間
+                </button>
+              )}
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={onBackToLobby}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-white/20 bg-black/30 px-5 py-2.5 text-sm font-bold text-white/85 transition hover:bg-white/15"
+                >
+                  <LogOut className="h-4 w-4" /> 離開房間
+                </button>
+              )}
             </div>
-          )}
+          </div>
         </div>
       )}
 

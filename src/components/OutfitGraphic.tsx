@@ -340,6 +340,94 @@ const renderOutfitBackSvg = (outfitId: string): React.ReactNode => {
         </g>
       );
 
+    case 'ani_gojo_blindfold':
+      return (
+        <g>
+          {/* Floating azure Limitless halo aura */}
+          <circle cx="13.5" cy="-29.5" r="9.5" fill="#38bdf8" opacity="0.22" />
+          <circle cx="13.5" cy="-29.5" r="7.6" fill="none" stroke="#38bdf8" strokeWidth="1.5" opacity="0.72" />
+          <circle cx="13.5" cy="-29.5" r="5.2" fill="none" stroke="#e0f2fe" strokeWidth="0.9" opacity="0.85" />
+          <circle cx="18.5" cy="-36.5" r="1.3" fill="#7dd3fc" />
+          <circle cx="-16.5" cy="-37.0" r="1.0" fill="#bae6fd" />
+          {/* Tall gravity-defying silver-white spiky hair */}
+          <polygon
+            points="-14.5,-30 -19.2,-36.5 -13.2,-38.5 -15.8,-45.2 -8.0,-40.2 -4.5,-46.8 0.5,-41.0 5.8,-46.5 8.8,-40.5 15.8,-44.2 13.8,-37.5 19.0,-34.8 13.2,-29.5"
+            fill="#f1f5f9"
+            stroke="#64748b"
+            strokeWidth="1.15"
+            strokeLinejoin="round"
+          />
+          <line x1="-4.5" y1="-46.8" x2="-2.5" y2="-39.5" stroke="#cbd5e1" strokeWidth="0.9" />
+          <line x1="5.8" y1="-46.5" x2="3.8" y2="-39.2" stroke="#cbd5e1" strokeWidth="0.9" />
+        </g>
+      );
+
+    case 'ani_anya_eden':
+      return (
+        <g>
+          {/* Pastel pink fluffy bob hair */}
+          <path d="M-12.5,-34 Q-20.2,-26 -18.2,-14.5 Q-13.8,-11.5 -10.5,-14.0 L-10.5,-32 Z" fill="#f9a8d4" stroke="#9d174d" strokeWidth="1.15" strokeLinejoin="round" />
+          <path d="M12.5,-34 Q20.2,-26 18.2,-14.5 Q13.8,-11.5 10.5,-14.0 L10.5,-32 Z" fill="#f472b6" stroke="#9d174d" strokeWidth="1.15" strokeLinejoin="round" />
+          {/* Signature twin black-and-gold conical hair horns */}
+          <polygon points="-13.5,-33.5 -17.5,-45.0 -7.8,-36.8" fill="#18181b" stroke="#09090b" strokeWidth="1.2" strokeLinejoin="round" />
+          <polygon points="-12.4,-34.2 -15.6,-42.2 -9.2,-36.5" fill="none" stroke="#facc15" strokeWidth="1.0" strokeLinejoin="round" />
+          <polygon points="13.5,-33.5 17.5,-45.0 7.8,-36.8" fill="#18181b" stroke="#09090b" strokeWidth="1.2" strokeLinejoin="round" />
+          <polygon points="12.4,-34.2 15.6,-42.2 9.2,-36.5" fill="none" stroke="#facc15" strokeWidth="1.0" strokeLinejoin="round" />
+          {/* Pleated black skirt flare */}
+          <path d="M-14.2,-14 L-17.4,-5.5 Q0,-2.8 17.4,-5.5 L14.2,-14 Z" fill="#1c1917" stroke="#09090b" strokeWidth="1.2" strokeLinejoin="round" />
+          <path d="M-16.6,-7.0 Q0,-4.2 16.6,-7.0" fill="none" stroke="#eab308" strokeWidth="1.5" />
+        </g>
+      );
+
+    case 'ani_nezuko_kimono':
+      return (
+        <g>
+          {/* Long jet-black hair with fiery coral-orange dipped tips */}
+          <path d="M-12.5,-34 Q-21.2,-26 -21.0,-11.5 Q-18.5,-6.5 -14.2,-7.8 L-12.0,-28 Z" fill="#18181b" stroke="#09090b" strokeWidth="1.15" strokeLinejoin="round" />
+          <path d="M12.5,-34 Q21.2,-26 21.0,-11.5 Q18.5,-6.5 14.2,-7.8 L12.0,-28 Z" fill="#18181b" stroke="#09090b" strokeWidth="1.15" strokeLinejoin="round" />
+          <polygon points="-20.9,-15.5 -15.0,-15.5 -14.2,-7.8 -18.5,-6.5 -21.0,-11.5" fill="#f97316" />
+          <polygon points="20.9,-15.5 15.0,-15.5 14.2,-7.8 18.5,-6.5 21.0,-11.5" fill="#f97316" />
+          {/* Flared dark haori coat sleeves */}
+          <polygon points="-14.5,-18.5 -18.8,-6.2 -13.8,-5.5 -13.5,-16.5" fill="#271c19" stroke="#09090b" strokeWidth="1.1" strokeLinejoin="round" />
+          <polygon points="14.5,-18.5 18.8,-6.2 13.8,-5.5 13.5,-16.5" fill="#271c19" stroke="#09090b" strokeWidth="1.1" strokeLinejoin="round" />
+        </g>
+      );
+
+    case 'ani_pikachu_kigurumi':
+      return (
+        <g>
+          {/* Classic zigzag lightning bolt tail */}
+          <polygon
+            points="-12,-11 -18.5,-14.5 -16.5,-20.5 -23.5,-25.0 -21.5,-34.5 -14.2,-31.8 -16.2,-25.8 -11.5,-21.8 -14.0,-16.8 -10.5,-13.5"
+            fill="#facc15"
+            stroke="#713f12"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <polygon points="-12,-11 -16.8,-13.6 -15.2,-16.5 -10.5,-13.5" fill="#92400e" />
+          {/* Tall ears with black tips */}
+          <path d="M-9.5,-34.5 Q-18.5,-42.5 -16.2,-46.2 Q-11.2,-45.5 -4.5,-36.5 Z" fill="#facc15" stroke="#713f12" strokeWidth="1.3" strokeLinejoin="round" />
+          <path d="M-13.8,-41.2 Q-17.0,-44.2 -16.2,-46.2 Q-12.6,-45.8 -9.8,-41.8 Z" fill="#18181b" />
+          <path d="M9.5,-34.5 Q18.5,-42.5 16.2,-46.2 Q11.2,-45.5 4.5,-36.5 Z" fill="#facc15" stroke="#713f12" strokeWidth="1.3" strokeLinejoin="round" />
+          <path d="M13.8,-41.2 Q17.0,-44.2 16.2,-46.2 Q12.6,-45.8 9.8,-41.8 Z" fill="#18181b" />
+        </g>
+      );
+
+    case 'ani_conan_detective':
+      return (
+        <g>
+          {/* Spiky dark-brown hair with cowlick */}
+          <polygon
+            points="-14.2,-30 -18.5,-35.8 -13.0,-37.2 -14.2,-43.5 -6.5,-38.8 -2.2,-44.2 2.2,-39.5 9.5,-45.2 8.8,-38.5 16.5,-41.0 14.0,-34.2 16.5,-30"
+            fill="#452b1f"
+            stroke="#1c1917"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          <path d="M-14.5,-21 Q0,-18 14.5,-21" fill="none" stroke="#1e3a8a" strokeWidth="2.0" />
+        </g>
+      );
+
     default:
       return null;
   }
@@ -771,6 +859,168 @@ const renderOutfitFrontSvg = (outfitId: string): React.ReactNode => {
           <polygon points="6.0,-14.8 9.6,-15.2 9.2,-13.4 6.0,-13.4" fill="#f8fafc" />
           <circle cx="-7.2" cy="-16.4" r="1.35" fill="#facc15" stroke="#854d0e" strokeWidth="0.6" />
           <circle cx="-7.2" cy="-16.4" r="0.5" fill="#fef9c3" />
+        </g>
+      );
+
+    case 'ani_gojo_blindfold':
+      return (
+        <g>
+          {/* Silver spiky bangs */}
+          <polygon
+            points="-13.8,-33.2 -12.0,-39.2 -6.5,-36.8 -1.8,-41.5 3.0,-37.0 8.5,-40.2 13.6,-33.4 9.2,-34.6 5.0,-33.4 0,-35.2 -5.0,-33.4 -9.2,-34.8"
+            fill="#f8fafc"
+            stroke="#64748b"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+          {/* Sleek dark Jujutsu high-collar uniform */}
+          <path d={TUNIC_D} fill="#111827" stroke="#030712" strokeWidth="1.9" strokeLinejoin="round" />
+          <path d="M5,-20 L14.1,-20 L14.1,-18.8 C14.1,-10.8 8.6,-6.2 3,-6 C6.5,-10 6.8,-15 5,-20 Z" fill="#1e293b" opacity="0.7" />
+          <path d="M-12.8,-20.4 L-10.5,-16.8 L10.5,-16.8 L12.8,-20.4 Q0,-18.2 -12.8,-20.4 Z" fill="#1f2937" stroke="#030712" strokeWidth="1.0" />
+          <line x1="0" y1="-18.0" x2="0" y2="-5.6" stroke="#030712" strokeWidth="1.4" />
+          <circle cx="-2.4" cy="-13.6" r="1.3" fill="#475569" stroke="#030712" strokeWidth="0.6" />
+          <circle cx="-2.4" cy="-9.6" r="1.3" fill="#475569" stroke="#030712" strokeWidth="0.6" />
+          {/* Iconic black cloth blindfold */}
+          <rect x="-14.6" y="-34.2" width="29.2" height="6.2" rx="2.2" fill="#0b0f19" stroke="#020617" strokeWidth="1.0" />
+          <path d="M-10.5,-32.4 Q0,-33.2 10.5,-32.4" fill="none" stroke="#334155" strokeWidth="0.85" strokeLinecap="round" />
+          <path d="M-6.5,-29.8 Q2.5,-29.2 11.5,-30.2" fill="none" stroke="#1e293b" strokeWidth="0.75" strokeLinecap="round" />
+        </g>
+      );
+
+    case 'ani_anya_eden':
+      return (
+        <g>
+          {/* Pink bob bangs */}
+          <path
+            d="M-13.6,-32.8 Q-13.2,-38.4 0,-38.4 Q13.2,-38.4 13.6,-32.8 Q9.2,-34.5 5.2,-33.2 Q1.8,-35.8 -1.0,-32.9 Q-5.2,-35.5 -9.0,-33.3 Q-11.4,-34.8 -13.6,-32.8 Z"
+            fill="#f9a8d4"
+            stroke="#9d174d"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+          {/* Black & gold Eden Academy uniform dress */}
+          <path d={TUNIC_D} fill="#1c1917" stroke="#09090b" strokeWidth="1.9" strokeLinejoin="round" />
+          <polygon points="-7.8,-20.6 7.8,-20.6 0,-14.2" fill="#f8fafc" stroke="#1c1917" strokeWidth="0.8" />
+          <path d="M-14.2,-16.8 Q0,-13.8 14.2,-16.8" fill="none" stroke="#facc15" strokeWidth="1.25" />
+          <line x1="-5.8" y1="-19.8" x2="-5.2" y2="-6.2" stroke="#facc15" strokeWidth="1.1" />
+          <line x1="5.8" y1="-19.8" x2="5.2" y2="-6.2" stroke="#facc15" strokeWidth="1.1" />
+          <path d="M-13.0,-7.8 Q0,-4.8 13.0,-7.8" fill="none" stroke="#facc15" strokeWidth="1.8" />
+          {/* Crimson ribbon bow tie */}
+          <polygon points="0,-17.6 -5.2,-19.4 -4.4,-15.2" fill="#dc2626" stroke="#7f1d1d" strokeWidth="0.7" />
+          <polygon points="0,-17.6 5.2,-19.4 4.4,-15.2" fill="#dc2626" stroke="#7f1d1d" strokeWidth="0.7" />
+          <polygon points="-1.0,-16.5 -3.2,-11.4 -0.4,-12.8" fill="#b91c1c" />
+          <polygon points="1.0,-16.5 3.2,-11.4 0.4,-12.8" fill="#b91c1c" />
+          <circle cx="0" cy="-17.3" r="1.5" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.7" />
+          <circle cx="-3.0" cy="-11.2" r="1.0" fill="#facc15" />
+          <circle cx="3.0" cy="-11.2" r="1.0" fill="#facc15" />
+          <circle cx="-3.0" cy="-8.5" r="1.0" fill="#facc15" />
+          <circle cx="3.0" cy="-8.5" r="1.0" fill="#facc15" />
+        </g>
+      );
+
+    case 'ani_nezuko_kimono':
+      return (
+        <g>
+          {/* Black bangs + pink hair ribbon */}
+          <path
+            d="M-13.6,-32.8 Q-12.8,-38.4 0,-38.4 Q12.8,-38.4 13.6,-32.8 Q9.0,-35.2 4.4,-33.2 Q0,-35.8 -4.4,-33.2 Q-9.0,-35.2 -13.6,-32.8 Z"
+            fill="#18181b"
+            stroke="#09090b"
+            strokeWidth="0.95"
+          />
+          <polygon points="-8.8,-35.8 -13.0,-38.2 -12.6,-33.8" fill="#f472b6" stroke="#9d174d" strokeWidth="0.7" />
+          <polygon points="-8.8,-35.8 -5.2,-37.8 -5.4,-33.8" fill="#f9a8d4" stroke="#9d174d" strokeWidth="0.7" />
+          <circle cx="-8.8" cy="-35.8" r="1.1" fill="#ec4899" />
+
+          {/* Pink asanoha kimono */}
+          <path d={TUNIC_D} fill="#f9a8d4" stroke="#1c1917" strokeWidth="1.9" strokeLinejoin="round" />
+          {[-6, 0, 6].map((cx) => (
+            <g key={cx}>
+              <polygon
+                points={`${cx},-18.5 ${cx + 3},-14.2 ${cx},-9.8 ${cx - 3},-14.2`}
+                fill="none"
+                stroke="#ec4899"
+                strokeWidth="0.75"
+                opacity="0.65"
+              />
+              <line x1={cx} y1="-18.5" x2={cx} y2="-9.8" stroke="#fbe7f3" strokeWidth="0.55" opacity="0.75" />
+              <line x1={cx - 3} y1="-14.2" x2={cx + 3} y2="-14.2" stroke="#fbe7f3" strokeWidth="0.55" opacity="0.75" />
+            </g>
+          ))}
+          {/* Dark brown-black open haori lapels */}
+          <path d="M-14.6,-20.8 L-8.2,-20.8 L-7.2,-5.8 Q-12.5,-7.2 -14.6,-18.8 Z" fill="#271c19" stroke="#09090b" strokeWidth="1.0" />
+          <path d="M14.6,-20.8 L8.2,-20.8 L7.2,-5.8 Q12.5,-7.2 14.6,-18.8 Z" fill="#271c19" stroke="#09090b" strokeWidth="1.0" />
+          <polygon points="-7.8,-20.5 0,-14.2 -4.0,-20.5" fill="#f8fafc" />
+          <polygon points="7.8,-20.5 0,-14.2 4.0,-20.5" fill="#f8fafc" />
+          {/* Checkered red-white ichimatsu obi sash */}
+          <rect x="-9" y="-13.2" width="18" height="4.8" fill="#ffffff" stroke="#7f1d1d" strokeWidth="0.8" />
+          {[0, 1, 2, 3, 4, 5].map((i) =>
+            [0, 1].map((r) =>
+              (i + r) % 2 === 0 ? (
+                <rect key={`${i}-${r}`} x={-9 + i * 3} y={-13.2 + r * 2.4} width="3" height="2.4" fill="#dc2626" />
+              ) : null
+            )
+          )}
+          <line x1="-9.2" y1="-10.8" x2="9.2" y2="-10.8" stroke="#16a34a" strokeWidth="1.4" />
+          <circle cx="0" cy="-10.8" r="1.3" fill="#facc15" stroke="#14532d" strokeWidth="0.6" />
+          {/* Signature green bamboo muzzle with red tie */}
+          <line x1="-7.2" y1="-22.2" x2="13.2" y2="-22.2" stroke="#e11d48" strokeWidth="1.15" />
+          <rect x="1.6" y="-24.1" width="10.6" height="3.8" rx="1.2" fill="#22c55e" stroke="#14532d" strokeWidth="1.0" />
+          <line x1="5.0" y1="-24.0" x2="5.0" y2="-20.4" stroke="#15803d" strokeWidth="0.8" />
+          <line x1="8.8" y1="-24.0" x2="8.8" y2="-20.4" stroke="#15803d" strokeWidth="0.8" />
+          <ellipse cx="12.2" cy="-22.2" rx="0.9" ry="1.8" fill="#14532d" />
+        </g>
+      );
+
+    case 'ani_pikachu_kigurumi':
+      return (
+        <g>
+          {/* Bright yellow onesie + cream belly + twin brown stripes + crimson cheeks */}
+          <path d={TUNIC_D} fill="#facc15" stroke="#713f12" strokeWidth="1.9" strokeLinejoin="round" />
+          <ellipse cx="0" cy="-12.6" rx="8.2" ry="5.2" fill="#fef08a" />
+          <rect x="-13.8" y="-16.2" width="6.2" height="2.5" rx="1.2" fill="#92400e" />
+          <rect x="-13.2" y="-11.4" width="5.8" height="2.4" rx="1.2" fill="#92400e" />
+          <path d="M-12.8,-33.6 Q0,-37.2 12.8,-33.6" fill="none" stroke="#ca8a04" strokeWidth="2.0" strokeLinecap="round" />
+          <polygon points="0,-19.2 -2.0,-15.4 0.2,-15.4 -0.8,-11.8 2.2,-16.0 0,-16.0" fill="#f59e0b" stroke="#713f12" strokeWidth="0.65" />
+          <circle cx="-4.2" cy="-21.8" r="2.8" fill="#ef4444" stroke="#991b1b" strokeWidth="0.7" />
+          <circle cx="13.2" cy="-21.8" r="2.4" fill="#ef4444" stroke="#991b1b" strokeWidth="0.7" />
+          <circle cx="-5.0" cy="-22.6" r="0.75" fill="#fecaca" opacity="0.85" />
+        </g>
+      );
+
+    case 'ani_conan_detective':
+      return (
+        <g>
+          {/* Brown bangs */}
+          <path
+            d="M-13.6,-33.0 Q-12.5,-38.2 0,-38.2 Q12.5,-38.2 13.6,-33.0 Q8.5,-35.2 4.5,-33.0 Q0.2,-36.0 -4.2,-33.0 Q-8.8,-35.5 -13.6,-33.0 Z"
+            fill="#5b3a29"
+            stroke="#1c1917"
+            strokeWidth="0.95"
+            strokeLinejoin="round"
+          />
+          {/* Round reflective glasses frames */}
+          <circle cx="3.4" cy="-27.6" r="4.5" fill="none" stroke="#111827" strokeWidth="1.25" />
+          <circle cx="11.4" cy="-27.6" r="4.3" fill="none" stroke="#111827" strokeWidth="1.25" />
+          <line x1="7.7" y1="-27.8" x2="7.2" y2="-27.8" stroke="#111827" strokeWidth="1.3" />
+          <line x1="-1.2" y1="-27.8" x2="-10.5" y2="-28.8" stroke="#111827" strokeWidth="1.0" />
+          <circle cx="2.1" cy="-29.0" r="1.4" fill="#ffffff" opacity="0.65" />
+          <circle cx="10.2" cy="-29.0" r="1.3" fill="#ffffff" opacity="0.65" />
+
+          {/* Royal blue detective blazer */}
+          <path d={TUNIC_D} fill="#1d4ed8" stroke="#172554" strokeWidth="1.9" strokeLinejoin="round" />
+          <path d="M5,-20 L14.1,-20 L14.1,-18.8 C14.1,-10.8 8.6,-6.2 3,-6 C6.5,-10 6.8,-15 5,-20 Z" fill="#1e3a8a" opacity="0.52" />
+          <polygon points="-4.8,-20.5 4.8,-20.5 0,-11.4" fill="#f8fafc" />
+          <polygon points="-9.2,-20.5 -4.8,-20.5 -0.8,-10.5 -4.8,-11.8" fill="#2563eb" stroke="#172554" strokeWidth="0.75" />
+          <polygon points="9.2,-20.5 4.8,-20.5 0.8,-10.5 4.8,-11.8" fill="#2563eb" stroke="#172554" strokeWidth="0.75" />
+          {/* Iconic crimson voice-changer bowtie */}
+          <polygon points="0,-18.6 -6.0,-20.8 -5.8,-15.6" fill="#dc2626" stroke="#7f1d1d" strokeWidth="0.85" strokeLinejoin="round" />
+          <polygon points="0,-18.6 6.0,-20.8 5.8,-15.6" fill="#dc2626" stroke="#7f1d1d" strokeWidth="0.85" strokeLinejoin="round" />
+          <rect x="-1.5" y="-19.8" width="3.0" height="3.0" rx="0.8" fill="#ef4444" stroke="#7f1d1d" strokeWidth="0.7" />
+          <circle cx="-3.0" cy="-10.0" r="1.1" fill="#facc15" stroke="#92400e" strokeWidth="0.55" />
+          <circle cx="3.0" cy="-10.0" r="1.1" fill="#facc15" stroke="#92400e" strokeWidth="0.55" />
+          <polygon points="5.8,-14.2 9.6,-14.8 9.2,-12.8 5.8,-12.8" fill="#f8fafc" />
+          <path d="M-12.2,-7.8 Q0,-4.6 12.2,-7.8 L11.6,-5.8 Q0,-3.6 -11.6,-5.8 Z" fill="#64748b" />
         </g>
       );
 

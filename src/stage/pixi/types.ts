@@ -57,8 +57,14 @@ export interface PixiPlayerSnapshot {
   hasAnswered?: boolean;
   /** Active stacked dream hotpot soup effects */
   soupEffects?: SoupEffectId[];
-  /** Whether player is transformed into a cat from King Crab soup */
+  /** Whether player is transformed into a cat from King Crab soup / shop effect */
   isCatForm?: boolean;
+  /** Which cat breed to draw while transformed (tabby, calico, siamese) */
+  catFormVariant?: 'tabby' | 'calico' | 'siamese';
+  /** Synced hotpot soup sipping animation trigger timestamp */
+  soupSipAt?: number | null;
+  /** Whether soup sip triggers the 8-dream happy flower celebration */
+  soupSipHappy?: boolean;
   /** Whether player has the 8-dream-ingredient Animal Crossing happy flower effect */
   isAcHappy?: boolean;
   /** Animated follower pet driven by active fortune buff/debuff or shop-equipped pet */

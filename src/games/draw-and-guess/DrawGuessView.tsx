@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  ArrowLeft,
   CheckCircle2,
   Clock,
   Crown,
@@ -49,6 +50,8 @@ interface DrawGuessViewProps {
   adapter: RoomAdapter;
   onBackToLobby: () => Promise<void>;
   onLeave: () => Promise<void>;
+  onReturnToRoom?: () => void;
+  onReplay?: () => Promise<void>;
   readOnly?: boolean;
 }
 
@@ -66,6 +69,8 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
   adapter,
   onBackToLobby,
   onLeave,
+  onReturnToRoom,
+  onReplay,
   readOnly = false,
 }) => {
   const isHost = !readOnly && room.meta.hostId === currentUserId;
@@ -984,23 +989,54 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
             ))}
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-            {isHost && (
-              <button
-                type="button"
-                onClick={() => void onBackToLobby()}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-stone-900 px-5 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-stone-800"
-              >
-                <RotateCcw className="h-4 w-4" /> 返回房間再來一局
-              </button>
+          <div className="mt-6 space-y-3">
+            {!isHost && !readOnly && (
+              <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-center text-xs font-bold text-amber-900 shadow-sm sm:text-sm">
+                <span className="inline-block h-2 w-2 shrink-0 animate-ping rounded-full bg-amber-500" />
+                <span>等待房主重開房間，重開後將自動進入新一局...</span>
+              </div>
             )}
-            <button
-              type="button"
-              onClick={() => void onLeave()}
-              className="cursor-pointer rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-extrabold text-stone-700 transition hover:bg-stone-50"
-            >
-              離開房間
-            </button>
+
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              {isHost && (
+                <>
+                  {onReplay && (
+                    <button
+                      type="button"
+                      onClick={() => void onReplay()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-2.5 text-sm font-black text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-95"
+                    >
+                      <RotateCcw className="h-4 w-4" /> 再來一局
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void onBackToLobby()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+                  >
+                    回到等待室調整設定
+                  </button>
+                </>
+              )}
+              {!isHost && !readOnly && onReturnToRoom && (
+                <button
+                  type="button"
+                  onClick={onReturnToRoom}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+                >
+                  <ArrowLeft className="h-4 w-4" /> 回到房間
+                </button>
+              )}
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => void onLeave()}
+                  className="cursor-pointer rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-extrabold text-stone-700 transition hover:bg-stone-50"
+                >
+                  離開房間
+                </button>
+              )}
+            </div>
           </div>
         </motion.div>
       ) : (

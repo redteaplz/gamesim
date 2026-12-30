@@ -18,7 +18,8 @@ export type CatMode =
   | 'eat'
   | 'fight'
   | 'alert'
-  | 'balloon_pop';
+  | 'balloon_pop'
+  | 'rub';
 
 const HAPPY_REACTIONS = [
   '喵～',
@@ -405,25 +406,37 @@ export class LobbyCatEntity {
       }
       if (this.happyTimer > 0) this.happyTimer -= dtSec;
     } else if (followTarget && this.wandTimer <= 0 && !override) {
-      // Follow nearest player carrying cat_food or sea_bream!
-      const side = this.xPct <= followTarget.xPct ? -6.8 : 6.8;
-      const desiredX = Math.max(10, Math.min(90, followTarget.xPct + side));
-      const desiredY = Math.max(24, Math.min(88, followTarget.yPct + 1.5));
-      const fdx = desiredX - this.xPct;
-      const fdy = desiredY - this.yPct;
+      // Follow nearest player carrying cat_food or sea_bream; weave side-to-side rubbing ankles once close!
+      const rawDist = Math.hypot(followTarget.xPct - this.xPct, followTarget.yPct - this.yPct);
+      const rubAnchorX = Math.max(10, Math.min(90, followTarget.xPct + Math.sin(timeSec * 3.2) * 5.8));
+      const rubAnchorY = Math.max(24, Math.min(88, followTarget.yPct + 2.2 + Math.abs(Math.cos(timeSec * 3.2)) * 1.4));
+      const fdx = rubAnchorX - this.xPct;
+      const fdy = rubAnchorY - this.yPct;
       const fdist = Math.hypot(fdx, fdy);
       const followSpeed = Math.max(9.5, 13.0 - this.fatVis * 0.9);
       this.offSchedulePos = true;
-      if (fdist > 1.8) {
+      if (rawDist > 9.5) {
         const step = Math.min(fdist, followSpeed * dtSec);
-        this.xPct += (fdx / fdist) * step;
-        this.yPct += (fdy / fdist) * step;
+        if (fdist > 0.1) {
+          this.xPct += (fdx / fdist) * step;
+          this.yPct += (fdy / fdist) * step;
+        }
         if (Math.abs(fdx) > 0.15) this.facing = fdx >= 0 ? 1 : -1;
         this.walkPhase = (nowMs / 1000) * 11.5;
         this.mode = 'walk';
       } else {
-        this.facing = followTarget.xPct >= this.xPct ? 1 : -1;
-        this.mode = 'happy';
+        // Smooth ankle-rub figure-eight pacing across player's feet!
+        const prevX = this.xPct;
+        this.xPct += (rubAnchorX - this.xPct) * Math.min(1, dtSec * 8.5);
+        this.yPct += (rubAnchorY - this.yPct) * Math.min(1, dtSec * 8.5);
+        const vx = this.xPct - prevX;
+        if (Math.abs(vx) > 0.03) {
+          this.facing = vx >= 0 ? 1 : -1;
+        } else {
+          this.facing = followTarget.xPct >= this.xPct ? 1 : -1;
+        }
+        this.walkPhase = (nowMs / 1000) * 10.5;
+        this.mode = 'rub';
       }
       if (this.happyTimer > 0) this.happyTimer -= dtSec;
     } else {
@@ -528,10 +541,11 @@ export class LobbyCatEntity {
     const fatBodyH = 1 + fat * 0.14; // up to 1.42x rounder loaf!
     const fatHeadW = 1 + fat * 0.06;
 
-    const isWalk = this.mode === 'walk';
+    const isWalk = this.mode === 'walk' || this.mode === 'rub';
+    const isRub = this.mode === 'rub';
     const isSleep = this.mode === 'sleep';
     const isSit = this.mode === 'sit';
-    const isHappy = this.mode === 'happy';
+    const isHappy = this.mode === 'happy' || isRub;
     const isStretch = this.mode === 'stretch';
     const isGroom = this.mode === 'groom';
     const isYarn = this.mode === 'yarn';
@@ -543,7 +557,7 @@ export class LobbyCatEntity {
     const isAlert = this.mode === 'alert';
 
     const breath = Math.sin(timeSec * (isSleep ? 2.2 : isAlert ? 6.5 : 3.4)) * 0.9 * s;
-    const walkBob = isWalk ? -Math.abs(Math.sin(this.walkPhase)) * 2.2 * s : 0;
+    const walkBob = isWalk ? -Math.abs(Math.sin(this.walkPhase)) * (isRub ? 1.5 : 2.2) * s : 0;
     const wandLeapY = isWand ? -Math.max(0, Math.sin(timeSec * 6.5)) * 12 * s : 0;
     const balloonLeapFrac = isBalloonPop
       ? Math.max(0, Math.sin(Math.min(1, Math.max(0, 1 - this.balloonLeapTimer / 0.65)) * Math.PI))
@@ -571,7 +585,7 @@ export class LobbyCatEntity {
     const baseY = hopY + walkBob + wandLeapY + balloonLeapY + scratchBobY + fightBounceY;
 
     g.scale.set(dir * squashX, squashY);
-    g.rotation = isBalloonPop ? -balloonLeapFrac * 0.3 : 0;
+    g.rotation = isBalloonPop ? -balloonLeapFrac * 0.3 : isRub ? Math.sin(timeSec * 6.4) * 0.08 : 0;
 
     if (isSleep) {
       // Curled sleeping cat loaf (gets hilariously round at fat 1..3!)
@@ -644,7 +658,7 @@ export class LobbyCatEntity {
     const tailBaseX = (sitLike ? -7.5 : -10.5) * s * fatBodyW;
     const tailBaseY = (sitLike ? -5.5 : crouchLike ? -10 : -9.5) * s + baseY;
     const sway = Math.sin(timeSec * tailFreq) * (tailAmp * 0.62) * s;
-    const tailLenY = (isFight || isAlert ? -26 : isHappy || isWand || isEat ? -19 : isYarn ? -17 : isStretch ? -16 : sitLike ? -13 : -12) * s;
+    const tailLenY = (isFight || isAlert ? -26 : isRub ? -25 : isHappy || isWand || isEat ? -19 : isYarn ? -17 : isStretch ? -16 : sitLike ? -13 : -12) * s;
     const cp1X = tailBaseX - (sitLike ? 9.5 : 8.5) * s;
     const cp1Y = tailBaseY + (sitLike ? 2.5 : -1.5) * s;
     const cp2X = tailBaseX - (sitLike ? 11.5 : 10.5) * s + sway * 0.45;
@@ -1162,6 +1176,18 @@ export class LobbyCatEntity {
     // --- 9. Anger mark during fight / Startled exclamation during alert ---
     if (isFight) {
       drawAngerMark(g, hx - 6 * s, hy - 14 * s, s, timeSec);
+    } else if (isRub) {
+      const ht = (timeSec * 1.4) % 1;
+      const heartX = hx + Math.sin(timeSec * 4.5) * 4.5 * s;
+      const heartY = hy - (15 + ht * 11) * s;
+      const hSize = (2.6 - ht * 0.6) * s;
+      g.circle(heartX - hSize * 0.45, heartY, hSize * 0.52).fill({ color: 0xf472b6, alpha: 1 - ht * 0.75 });
+      g.circle(heartX + hSize * 0.45, heartY, hSize * 0.52).fill({ color: 0xf472b6, alpha: 1 - ht * 0.75 });
+      g.poly([
+        heartX - hSize * 0.92, heartY + hSize * 0.12,
+        heartX + hSize * 0.92, heartY + hSize * 0.12,
+        heartX, heartY + hSize * 1.25,
+      ]).fill({ color: 0xf472b6, alpha: 1 - ht * 0.75 });
     } else if (isAlert) {
       const bobEx = Math.sin(timeSec * 14) * 1.4 * s;
       const exX = hx + 2 * s;

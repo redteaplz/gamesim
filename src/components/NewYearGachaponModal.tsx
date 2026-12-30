@@ -26,7 +26,7 @@ export type GachaponReward =
   | { kind: 'outfit'; outfit: AnimeOutfitDef; isNew: boolean }
   | { kind: 'ingredient'; ingredient: HotpotIngredientDef };
 
-type ModalTab = 'gacha' | 'exchange' | 'outfits' | 'trails';
+type ModalTab = 'gacha' | 'exchange' | 'outfits';
 type GachaPhase = 'idle' | 'spinning' | 'dropping' | 'opening' | 'revealed';
 
 export type ExchangeEffectId = 'glow' | 'giant' | 'cat_form';
@@ -61,8 +61,8 @@ const SPECIAL_EFFECT_ITEMS: Array<{
     id: 'cat_form',
     icon: '🐱',
     label: '變貓咪',
-    desc: '化身虎斑貓散步 15s',
-    costPts: 15,
+    desc: '隨機化身三種貓咪 15s',
+    costPts: 10,
     cls: 'border-orange-300 bg-orange-50 text-orange-950 hover:bg-orange-100',
   },
 ];
@@ -264,14 +264,13 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
               </button>
             </div>
 
-            {/* 4-Tab Switcher */}
-            <div className="grid grid-cols-4 gap-1 border-b border-stone-100 bg-stone-50 p-2">
+            {/* 3-Tab Switcher */}
+            <div className="grid grid-cols-3 gap-1 border-b border-stone-100 bg-stone-50 p-2">
               {(
                 [
                   { id: 'gacha', label: '🎰 轉蛋' },
                   { id: 'exchange', label: '🛍️ 兌換' },
                   { id: 'outfits', label: `✨ 時裝 ${validOwnedOutfitCount}/${ANIME_OUTFITS.length}` },
-                  { id: 'trails', label: '👣 拖尾' },
                 ] as const
               ).map((item) => {
                 const active = tab === item.id;
@@ -572,7 +571,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                     <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-2.5">
                       <div className="mb-1.5 flex items-center justify-between text-[11px] font-black text-stone-800">
                         <span>✨ 特殊效果</span>
-                        <span className="text-[10px] font-bold text-stone-500">立即生效・15 秒</span>
+                        <span className="text-[10px] font-bold text-stone-500">各 10 積分・15 秒</span>
                       </div>
                       <div className="grid grid-cols-3 gap-1.5">
                         {SPECIAL_EFFECT_ITEMS.map((eff) => {
@@ -685,11 +684,92 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                     </div>
                   </div>
 
-                  {/* 4. Companion Pets */}
+                  {/* 4. Walking Trails & Footprints (30 pts each) */}
+                  <div className="rounded-2xl border border-sky-200/80 bg-sky-50/40 p-2.5">
+                    <div className="mb-1.5 flex items-center justify-between text-[11px] font-black text-stone-800">
+                      <span>👣 腳印／拖尾</span>
+                      <span className="text-[10px] font-bold text-stone-500">各 30 積分・永久擁有</span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {NY_TRAIL_ITEMS.map((item) => {
+                        const owned = ownedTrails.includes(item.id);
+                        const equipped = equippedTrail === item.id;
+                        const affordable = points >= item.costPts;
+                        return (
+                          <div
+                            key={item.id}
+                            className={`flex items-center justify-between gap-2 rounded-xl border p-2 transition ${
+                              equipped
+                                ? 'border-amber-400 bg-amber-50/80'
+                                : 'border-stone-200 bg-white'
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span
+                                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-lg shadow-xs ${item.badgeClass}`}
+                              >
+                                {item.emoji}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="truncate text-xs font-black text-stone-900">
+                                  {item.name}
+                                </div>
+                                <div className="truncate text-[10px] font-semibold text-stone-500">
+                                  {item.desc}
+                                </div>
+                              </div>
+                            </div>
+                            {equipped ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  sfx.click();
+                                  onUnequipTrail?.();
+                                }}
+                                className="shrink-0 cursor-pointer rounded-xl bg-emerald-600 px-2.5 py-1 text-[10.5px] font-black text-white transition hover:bg-emerald-700"
+                              >
+                                已裝備
+                              </button>
+                            ) : owned ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  sfx.powerup();
+                                  onBuyOrEquipTrail?.(item.id, 0, false);
+                                }}
+                                className="shrink-0 cursor-pointer rounded-xl bg-stone-900 px-2.5 py-1 text-[10.5px] font-black text-white transition hover:bg-stone-800"
+                              >
+                                裝備
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={!affordable}
+                                onClick={() => {
+                                  if (!affordable) return;
+                                  sfx.newyearFanfare();
+                                  onBuyOrEquipTrail?.(item.id, item.costPts, true);
+                                }}
+                                className={`shrink-0 rounded-xl px-2.5 py-1 text-[10.5px] font-black transition ${
+                                  affordable
+                                    ? 'cursor-pointer bg-gradient-to-r from-amber-500 to-rose-500 text-white hover:brightness-110'
+                                    : 'cursor-not-allowed bg-stone-200 text-stone-400'
+                                }`}
+                              >
+                                🪙 {item.costPts}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 5. Companion Pets (50 pts each) */}
                   <div className="rounded-2xl border border-stone-200 bg-stone-50 p-2.5">
                     <div className="mb-1.5 flex items-center justify-between text-[11px] font-black text-stone-800">
                       <span>🐾 隨行寵物</span>
-                      <span className="text-[10px] font-bold text-stone-500">永久擁有・跟著散步</span>
+                      <span className="text-[10px] font-bold text-stone-500">各 50 積分・永久擁有</span>
                     </div>
                     <div className="space-y-1.5">
                       {NY_PET_ITEMS.map((item) => {
@@ -780,7 +860,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                       </span>
                     </div>
                     <div className="mt-0.5 text-[10px] text-amber-800/85">
-                      集滿全部 10 套後，抽到重複時裝將返還 +{OUTFIT_DUPLICATE_REFUND_PTS} 積分。
+                      集滿全部 {ANIME_OUTFITS.length} 套後，抽到重複時裝將返還 +{OUTFIT_DUPLICATE_REFUND_PTS} 積分。
                     </div>
                   </div>
 
@@ -846,87 +926,6 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
                             <span className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-stone-200 px-2 py-1 text-[10px] font-black text-stone-500">
                               <Lock className="h-2.5 w-2.5" /> 未獲得
                             </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {tab === 'trails' && (
-                <div className="space-y-2.5">
-                  <p className="rounded-xl bg-sky-50 px-3 py-2 text-[11px] font-bold text-sky-900">
-                    走動時自動留下專屬腳印／拖尾！（變貓咪與開心小花狀態也會自動觸發肉球印與花瓣）
-                  </p>
-                  <div className="space-y-2">
-                    {NY_TRAIL_ITEMS.map((item) => {
-                      const owned = ownedTrails.includes(item.id);
-                      const equipped = equippedTrail === item.id;
-                      const affordable = points >= item.costPts;
-                      return (
-                        <div
-                          key={item.id}
-                          className={`flex items-center justify-between gap-2 rounded-2xl border p-2.5 transition ${
-                            equipped
-                              ? 'border-amber-400 bg-amber-50/70'
-                              : 'border-stone-200 bg-white'
-                          }`}
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span
-                              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-xl shadow-xs ${item.badgeClass}`}
-                            >
-                              {item.emoji}
-                            </span>
-                            <div className="min-w-0">
-                              <div className="text-xs font-black text-stone-900">
-                                {item.name}
-                              </div>
-                              <div className="text-[10px] font-semibold text-stone-500">
-                                {item.desc}
-                              </div>
-                            </div>
-                          </div>
-                          {equipped ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                sfx.click();
-                                onUnequipTrail?.();
-                              }}
-                              className="shrink-0 cursor-pointer rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-black text-white transition hover:bg-emerald-700"
-                            >
-                              已裝備
-                            </button>
-                          ) : owned ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                sfx.powerup();
-                                onBuyOrEquipTrail?.(item.id, 0, false);
-                              }}
-                              className="shrink-0 cursor-pointer rounded-xl bg-stone-900 px-3 py-1.5 text-[11px] font-black text-white transition hover:bg-stone-800"
-                            >
-                              裝備
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={!affordable}
-                              onClick={() => {
-                                if (!affordable) return;
-                                sfx.newyearFanfare();
-                                onBuyOrEquipTrail?.(item.id, item.costPts, true);
-                              }}
-                              className={`shrink-0 rounded-xl px-2.5 py-1.5 text-[11px] font-black transition ${
-                                affordable
-                                  ? 'cursor-pointer bg-gradient-to-r from-amber-500 to-rose-500 text-white hover:brightness-110'
-                                  : 'cursor-not-allowed bg-stone-200 text-stone-400'
-                              }`}
-                            >
-                              🪙 {item.costPts}
-                            </button>
                           )}
                         </div>
                       );
