@@ -789,6 +789,28 @@ export class RoomStageEngine {
     }
   }
 
+  public triggerDogShake(reaction?: string): void {
+    if (!this.ready || this.destroyed || this.petsFighting) return;
+    const res = this.dog.interactShake(reaction);
+    sfx.powerup();
+    const cx = (res.xPct / 100) * this.width;
+    const cy = (res.yPct / 100) * this.height - 20;
+    for (let i = 0; i < 8; i++) {
+      this.particles.emit({
+        kind: i % 2 === 0 ? 'heart' : 'sparkle',
+        x: cx + (Math.random() - 0.5) * 28,
+        y: cy + (Math.random() - 0.5) * 12,
+        vx: (Math.random() - 0.5) * 40,
+        vy: -28 - Math.random() * 22,
+        size: 3.6 + Math.random() * 1.4,
+        endSize: 0.5,
+        maxLife: 0.76 + Math.random() * 0.25,
+        color: i % 3 === 0 ? 0xfde047 : i % 3 === 1 ? 0x38bdf8 : 0xfb7185,
+        alpha: 0.96,
+      });
+    }
+  }
+
   public emitFireworkShow(): void {
     const spots = [
       { x: 24, y: 28 },
@@ -872,6 +894,96 @@ export class RoomStageEngine {
         this.particles.emitFlowerShower(x, Math.max(32, launchY - 8), 14, feetY);
       }
     }, 220);
+  }
+
+  /** Animated festive party popper (拉炮) with tilted cone sprite, popping flash ring, and curling streamers/confetti */
+  public emitPartyPopperAt(xPct: number, yPct: number): void {
+    if (!this.ready || this.destroyed) return;
+    const x = (xPct / 100) * this.width;
+    const feetY = (yPct / 100) * this.height + 6;
+    const mouthY = Math.max(46, feetY - 48);
+    const colors = [0xf43f5e, 0xfbbf24, 0x38bdf8, 0xa855f7, 0x22c55e, 0xf97316, 0xf472b6];
+
+    // Draw a crisp popping golden-crimson party popper cone + flash ring floating above the player
+    const popper = new Container();
+    popper.position.set(x - 10, mouthY + 12);
+    popper.rotation = -0.62;
+    const pg = new Graphics();
+    // Cone body
+    pg.poly([0, 0, -9, 22, 9, 22])
+      .fill(0xfbbf24)
+      .stroke({ color: 0x92400e, width: 1.5, join: 'round' });
+    // Crimson festive stripes
+    pg.poly([-3, 7, 3, 7, 5, 11.5, -5, 11.5]).fill(0xef4444);
+    pg.poly([-6, 14.5, 6, 14.5, 7.6, 18.5, -7.6, 18.5]).fill(0xec4899);
+    // Rim & pull string
+    pg.ellipse(0, 0, 3.2, 1.5).fill(0xfef3c7).stroke({ color: 0x92400e, width: 1 });
+    pg.moveTo(0, 22).quadraticCurveTo(4, 28, -2, 32).stroke({ color: 0xffffff, width: 1.4, cap: 'round' });
+    // Bright white/gold blast starburst at mouth
+    pg.circle(0, -4, 9).fill({ color: 0xfef08a, alpha: 0.72 });
+    pg.circle(0, -4, 5).fill({ color: 0xffffff, alpha: 0.92 });
+    popper.addChild(pg);
+    this.lanternLayer.addChild(popper);
+
+    const startedAt = performance.now();
+    const animStep = () => {
+      if (this.destroyed || !popper.parent) return;
+      const elapsed = (performance.now() - startedAt) / 1000;
+      if (elapsed >= 0.65) {
+        this.lanternLayer.removeChild(popper);
+        popper.destroy({ children: true });
+        return;
+      }
+      const recoil = elapsed < 0.14 ? (elapsed / 0.14) * 8 : Math.max(0, (1 - (elapsed - 0.14) / 0.51) * 8);
+      popper.position.set(x - 10 - recoil * 0.6, mouthY + 12 + recoil * 0.9);
+      popper.alpha = elapsed < 0.35 ? 1 : Math.max(0, 1 - (elapsed - 0.35) / 0.3);
+      requestAnimationFrame(animStep);
+    };
+    requestAnimationFrame(animStep);
+
+    // Emit crisp upward-right cone blast of confetti & golden sparkles
+    for (let i = 0; i < 34; i++) {
+      const ang = -Math.PI * 0.78 + Math.random() * Math.PI * 0.68;
+      const spd = 115 + Math.random() * 145;
+      const isStar = i % 4 === 0;
+      const col = colors[i % colors.length];
+      this.particles.emit({
+        kind: isStar ? 'sparkle' : i % 3 === 0 ? 'petal' : 'confetti',
+        x: x + (Math.random() - 0.5) * 10,
+        y: mouthY + (Math.random() - 0.5) * 8,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 24,
+        gravity: isStar ? 120 : 210,
+        size: isStar ? 4.8 + Math.random() * 2.2 : 5.2 + Math.random() * 2.4,
+        endSize: isStar ? 0.5 : 3.0,
+        maxLife: 1.05 + Math.random() * 0.65,
+        color: col,
+        alpha: 1,
+        groundY: feetY,
+      });
+    }
+    // Second mini streamer wave
+    window.setTimeout(() => {
+      if (this.destroyed || !this.ready) return;
+      for (let i = 0; i < 16; i++) {
+        const ang = -Math.PI * 0.72 + Math.random() * Math.PI * 0.56;
+        const spd = 65 + Math.random() * 95;
+        this.particles.emit({
+          kind: i % 3 === 0 ? 'sparkle' : 'confetti',
+          x: x + (Math.random() - 0.5) * 14,
+          y: mouthY - 8,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 12,
+          gravity: 170,
+          size: 5.4 + Math.random() * 2.0,
+          endSize: 2.6,
+          maxLife: 1.15 + Math.random() * 0.6,
+          color: colors[(i + 3) % colors.length],
+          alpha: 0.98,
+          groundY: feetY,
+        });
+      }
+    }, 95);
   }
 
   public emitSkyLanternAt(xPct: number, yPct: number): void {
@@ -2039,6 +2151,19 @@ export class RoomStageEngine {
         isWobbling: Boolean(p.soupEffects?.includes('wobble')),
         isBouncing: Boolean(p.soupEffects?.includes('bounce')),
         isCatForm: Boolean(p.isCatForm || p.soupEffects?.includes('cat_form')),
+        catFormVariant: p.catFormVariant ?? 'tabby',
+        drinkingSoup:
+          typeof p.soupSipAt === 'number' &&
+          nowMs >= p.soupSipAt &&
+          nowMs - p.soupSipAt < 2800 &&
+          !isWalkingNow,
+        soupSipProgress:
+          typeof p.soupSipAt === 'number' &&
+          nowMs >= p.soupSipAt &&
+          nowMs - p.soupSipAt < 2800
+            ? (nowMs - p.soupSipAt) / 2800
+            : 0,
+        soupSipHappy: Boolean(p.soupSipHappy),
         isAcHappy: Boolean(p.isAcHappy || p.soupEffects?.includes('ac_happy')),
         cheersProgress:
           p.cheersStartAt !== undefined &&

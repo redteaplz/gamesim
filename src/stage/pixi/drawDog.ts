@@ -4,7 +4,7 @@ import { drawAngerMark } from './petInteraction';
 
 export type DogFoodKind = 'dog_food' | 'fresh_beef';
 
-export type DogMode = 'idle' | 'walk' | 'sit' | 'sleep' | 'happy' | 'frisbee' | 'ball' | 'bubble' | 'eat' | 'fight';
+export type DogMode = 'idle' | 'walk' | 'sit' | 'beg_sit' | 'shake' | 'sleep' | 'happy' | 'frisbee' | 'ball' | 'bubble' | 'eat' | 'fight';
 
 const DOG_PET_REACTIONS = [
   '汪汪！♡',
@@ -23,6 +23,12 @@ const DOG_BALL_REACTIONS = [
   '球球！汪汪🎾',
   '叼回來給你啦～',
   '再丟一次嘛！',
+];
+
+const DOG_SHAKE_REACTIONS = [
+  '握手汪！🤝',
+  '乖乖伸手手～',
+  '最喜歡跟你握手了♡',
 ];
 
 const DOG_SLOT_MS = 9_500;
@@ -92,7 +98,7 @@ export function getDogScheduledPos(
 /**
  * Detailed animated Border Collie puppy wandering the plaza/lobby.
  * Black & white classic coat with white blaze, fluffy chest ruff, semi-folded ears,
- * white-tipped tail, pink tongue, and interactive pet / frisbee / ball animations!
+ * white-tipped tail, pink tongue, and interactive pet / shake / frisbee / ball animations!
  */
 export class LobbyDogEntity {
   public readonly container = new Container();
@@ -105,6 +111,10 @@ export class LobbyDogEntity {
   private facing: 1 | -1 = -1;
   private mode: DogMode = 'sit';
   private happyTimer = 0;
+  private shakeTimer = 0;
+  private shakeAnchorX = 68;
+  private shakeAnchorY = 74;
+  private shakeAnchorFacing: 1 | -1 = -1;
   private playTimer = 0;
   private eatTimer = 0;
   private eatDuration = 2.8;
@@ -159,6 +169,27 @@ export class LobbyDogEntity {
     return { xPct: this.xPct, yPct: this.yPct, reaction };
   }
 
+  public interactShake(customReaction?: string): { xPct: number; yPct: number; reaction: string } {
+    const reaction =
+      customReaction || DOG_SHAKE_REACTIONS[this.reactionIdx % DOG_SHAKE_REACTIONS.length];
+    this.reactionIdx += 1;
+    this.shakeTimer = 3.2;
+    this.shakeAnchorX = this.xPct;
+    this.shakeAnchorY = this.yPct;
+    this.shakeAnchorFacing = this.facing;
+    this.offSchedulePos = true;
+    this.playTimer = 0;
+    this.playKind = null;
+    this.frisbeeFetch = null;
+    this.eatTimer = 0;
+    this.eatFood = null;
+    this.happyTimer = 0;
+    this.mode = 'shake';
+    this.hopElapsed = 0;
+    this.clearBubble();
+    return { xPct: this.xPct, yPct: this.yPct, reaction };
+  }
+
   public interactFeed(foodKind: DogFoodKind): { xPct: number; yPct: number } {
     this.eatFood = foodKind;
     this.eatDuration = 2.8;
@@ -167,6 +198,7 @@ export class LobbyDogEntity {
     this.eatAnchorY = this.yPct;
     this.eatAnchorFacing = this.facing;
     this.offSchedulePos = true;
+    this.shakeTimer = 0;
     this.playTimer = 0;
     this.playKind = null;
     this.frisbeeFetch = null;
@@ -186,6 +218,7 @@ export class LobbyDogEntity {
     const reaction = customReaction || pool[this.reactionIdx % pool.length];
     this.reactionIdx += 1;
     this.playKind = kind;
+    this.shakeTimer = 0;
     this.eatTimer = 0;
     this.eatFood = null;
     this.offSchedulePos = true;
@@ -353,6 +386,7 @@ export class LobbyDogEntity {
       this.offSchedulePos = false;
       this.eatTimer = 0;
       this.eatFood = null;
+      this.shakeTimer = 0;
       this.playTimer = 0;
       this.playKind = null;
       this.frisbeeFetch = null;
@@ -366,6 +400,14 @@ export class LobbyDogEntity {
       this.yPct = this.eatAnchorY;
       this.facing = this.eatAnchorFacing;
       this.mode = 'eat';
+      this.offSchedulePos = true;
+    } else if (this.shakeTimer > 0) {
+      // Stay firmly seated in place while shaking hands!
+      this.shakeTimer -= dtSec;
+      this.xPct = this.shakeAnchorX;
+      this.yPct = this.shakeAnchorY;
+      this.facing = this.shakeAnchorFacing;
+      this.mode = 'shake';
       this.offSchedulePos = true;
     } else if (this.frisbeeFetch && !override) {
       const f = this.frisbeeFetch;
@@ -419,7 +461,7 @@ export class LobbyDogEntity {
         }
       }
     } else if (followTarget && this.playTimer <= 0 && !override) {
-      // Follow nearest player carrying dog_food or fresh_beef!
+      // Follow nearest player carrying dog_food or fresh_beef; sit obediently waiting once arrived!
       const side = this.xPct <= followTarget.xPct ? -7.2 : 7.2;
       const desiredX = Math.max(10, Math.min(90, followTarget.xPct + side));
       const desiredY = Math.max(24, Math.min(88, followTarget.yPct + 1.5));
@@ -428,7 +470,7 @@ export class LobbyDogEntity {
       const fdist = Math.hypot(fdx, fdy);
       const followSpeed = 15.0;
       this.offSchedulePos = true;
-      if (fdist > 1.8) {
+      if (fdist > 2.2) {
         const step = Math.min(fdist, followSpeed * dtSec);
         this.xPct += (fdx / fdist) * step;
         this.yPct += (fdy / fdist) * step;
@@ -437,7 +479,7 @@ export class LobbyDogEntity {
         this.mode = 'walk';
       } else {
         this.facing = followTarget.xPct >= this.xPct ? 1 : -1;
-        this.mode = 'happy';
+        this.mode = 'beg_sit';
       }
       if (this.happyTimer > 0) this.happyTimer -= dtSec;
     } else if (bubbleSource && this.playTimer <= 0 && !override) {
@@ -565,22 +607,25 @@ export class LobbyDogEntity {
     const dir = this.facing;
     const isWalk = this.mode === 'walk';
     const isSleep = this.mode === 'sleep';
-    const isSit = this.mode === 'sit';
-    const isHappy = this.mode === 'happy';
+    const isBegSit = this.mode === 'beg_sit';
+    const isShake = this.mode === 'shake';
+    const isSit = this.mode === 'sit' || isBegSit || isShake;
+    const isHappy = this.mode === 'happy' || isShake;
     const isFrisbee = this.mode === 'frisbee';
     const isBall = this.mode === 'ball';
     const isEat = this.mode === 'eat';
     const isFight = this.mode === 'fight';
     const isBubble = this.mode === 'bubble';
 
-    const breath = Math.sin(timeSec * (isSleep ? 2.2 : 4.2)) * 0.9 * s;
+    const breath = Math.sin(timeSec * (isSleep ? 2.2 : isBegSit ? 6.4 : 4.2)) * 0.9 * s;
     const walkBob = isWalk || isFrisbee ? -Math.abs(Math.sin(this.walkPhase)) * 2.8 * s : 0;
+    const begBob = isBegSit ? -Math.abs(Math.sin(timeSec * 5.2)) * 1.4 * s : 0;
     const bubbleJumpWave = Math.abs(Math.sin(timeSec * 5.2));
     const bubbleJumpFrac = isBubble ? Math.pow(bubbleJumpWave, 0.78) : 0;
     const leapY = isBubble ? -bubbleJumpFrac * 27.5 * s : 0;
     const fightBounceY = isFight ? -Math.abs(Math.sin(timeSec * 15)) * 5.5 * s : 0;
-    const tailFreq = isFight ? 20 : isHappy || isFrisbee || isBall || isBubble || isEat ? 15 : isSleep ? 1.4 : 7.5;
-    const tailAmp = isFight ? 11.5 : isHappy || isFrisbee || isBall || isBubble || isEat ? 10 : isSleep ? 2 : 6.2;
+    const tailFreq = isFight ? 20 : isHappy || isFrisbee || isBall || isBubble || isEat || isBegSit ? 15 : isSleep ? 1.4 : 7.5;
+    const tailAmp = isFight ? 11.5 : isHappy || isFrisbee || isBall || isBubble || isEat || isBegSit ? 10 : isSleep ? 2 : 6.2;
 
     const blinkCycle = ((nowMs + 1300) % 3900 + 3900) % 3900;
     const isBlinking = blinkCycle > 3750;
@@ -599,7 +644,7 @@ export class LobbyDogEntity {
     const TONGUE = 0xfb7185;
     const COLLAR = 0x0284c7;
 
-    const baseY = hopY + walkBob + leapY + fightBounceY;
+    const baseY = hopY + walkBob + begBob + leapY + fightBounceY;
     g.scale.set(dir * squashX, squashY);
     g.rotation = isBubble ? -bubbleJumpFrac * 0.28 : 0;
 
@@ -649,7 +694,7 @@ export class LobbyDogEntity {
     const tailBaseY = (isSit ? -6.5 : -11.0) * s + baseY;
     const wag = Math.sin(timeSec * tailFreq) * (tailAmp * 0.58) * s;
     const baseAngle =
-      isHappy || isFrisbee || isBubble
+      isHappy || isFrisbee || isBubble || isBegSit
         ? -2.12
         : isBall
           ? -2.35
@@ -720,7 +765,44 @@ export class LobbyDogEntity {
     }
 
     // --- 4. Front Legs (white socks) ---
-    if (isSit) {
+    if (isShake) {
+      // Planted back-front support paw
+      g.roundRect(-1.5 * s, -3.2 * s + baseY, 5.2 * s, 6.8 * s, 2.5 * s)
+        .fill(COAT_WHITE)
+        .stroke({ color: OUTLINE, width: 1.2 * s });
+      // Raised white paw waving gently forward for handshake!
+      const wave = Math.sin(timeSec * 12) * 3.8 * s;
+      const shStartX = 6.2 * s;
+      const shStartY = -7.8 * s + baseY;
+      const shEndX = 18.8 * s;
+      const shEndY = (-12.5 + wave) * s + baseY;
+      g.moveTo(shStartX, shStartY)
+        .lineTo(shEndX, shEndY)
+        .stroke({ color: OUTLINE, width: 7.4 * s, cap: 'round' });
+      g.moveTo(shStartX, shStartY)
+        .lineTo(shEndX, shEndY)
+        .stroke({ color: COAT_WHITE, width: 4.9 * s, cap: 'round' });
+      // Cute paw pad facing forward + golden shake sparkles!
+      g.circle(shEndX + 1.0 * s, shEndY + 0.6 * s, 2.2 * s)
+        .fill(COAT_WHITE)
+        .stroke({ color: OUTLINE, width: 1.0 * s });
+      g.circle(shEndX + 1.3 * s, shEndY + 0.8 * s, 1.15 * s).fill(TONGUE);
+      const spA = 0.55 + Math.abs(Math.sin(timeSec * 10)) * 0.45;
+      g.poly([
+        shEndX + 5.5 * s, shEndY - 6.5 * s,
+        shEndX + 6.4 * s, shEndY - 4.2 * s,
+        shEndX + 8.7 * s, shEndY - 3.3 * s,
+        shEndX + 6.4 * s, shEndY - 2.4 * s,
+        shEndX + 5.5 * s, shEndY - 0.1 * s,
+        shEndX + 4.6 * s, shEndY - 2.4 * s,
+        shEndX + 2.3 * s, shEndY - 3.3 * s,
+        shEndX + 4.6 * s, shEndY - 4.2 * s,
+      ]).fill({ color: 0xfde047, alpha: spA });
+      // Cute motion arc lines near paw
+      g.beginPath()
+        .arc(shEndX - 1 * s, shEndY, 6.2 * s, -0.75, 0.2)
+        .stroke({ color: 0xfef08a, width: 1.3 * s, alpha: 0.75, cap: 'round' });
+    } else if (isSit) {
       g.roundRect(-1.5 * s, -3.2 * s + baseY, 5.2 * s, 6.8 * s, 2.5 * s)
         .fill(COAT_WHITE)
         .stroke({ color: OUTLINE, width: 1.2 * s });
@@ -815,10 +897,26 @@ export class LobbyDogEntity {
       g.circle(hx + 4.3 * s, eyeY - 0.6 * s, 0.75 * s).fill(0xffffff);
     }
 
-    // Rosy cheeks when happy or eating
-    if (isHappy || isFrisbee || isBall || isEat) {
+    // Rosy cheeks when happy, waiting for treat, shaking hands, or eating
+    if (isHappy || isFrisbee || isBall || isEat || isBegSit) {
       g.ellipse(hx - 3.6 * s, hy + 2.8 * s, 2 * s, 1.1 * s).fill({ color: 0xfb7185, alpha: 0.55 });
       g.ellipse(hx + 7.2 * s, hy + 2.8 * s, 2 * s, 1.1 * s).fill({ color: 0xfb7185, alpha: 0.55 });
+    }
+    if (isBegSit) {
+      // Sparkling eager star glint beside the dog's head while waiting obediently for food!
+      const spA = 0.55 + Math.abs(Math.sin(timeSec * 8)) * 0.45;
+      const sx = hx + 11.5 * s;
+      const sy = hy - 8.5 * s + Math.sin(timeSec * 5) * 1.5 * s;
+      g.poly([
+        sx, sy - 4.0 * s,
+        sx + 1.0 * s, sy - 1.2 * s,
+        sx + 3.8 * s, sy,
+        sx + 1.0 * s, sy + 1.2 * s,
+        sx, sy + 4.0 * s,
+        sx - 1.0 * s, sy + 1.2 * s,
+        sx - 3.8 * s, sy,
+        sx - 1.0 * s, sy - 1.2 * s,
+      ]).fill({ color: 0xfde047, alpha: spA });
     }
 
     // Big glossy black nose
@@ -834,8 +932,8 @@ export class LobbyDogEntity {
       g.poly([hx + 2.0 * s, hy + 3.3 * s, hx + 2.8 * s, hy + 4.6 * s, hx + 3.6 * s, hy + 3.3 * s]).fill(0xffffff);
       g.poly([hx + 4.4 * s, hy + 3.3 * s, hx + 5.2 * s, hy + 4.6 * s, hx + 6.0 * s, hy + 3.3 * s]).fill(0xffffff);
     } else {
-      const tongueDrop = Math.sin(timeSec * (isEat ? 15 : 12)) * 0.9 * s;
-      g.roundRect(hx + 2.8 * s, hy + 3.4 * s, 3.4 * s, (isHappy || isFrisbee || isBall || isEat ? 4.8 : 3.2) * s + tongueDrop, 1.6 * s)
+      const tongueDrop = Math.sin(timeSec * (isEat || isBegSit ? 15 : 12)) * 0.9 * s;
+      g.roundRect(hx + 2.8 * s, hy + 3.4 * s, 3.4 * s, (isHappy || isFrisbee || isBall || isEat || isBegSit ? 4.8 : 3.2) * s + tongueDrop, 1.6 * s)
         .fill(TONGUE)
         .stroke({ color: 0xbe123c, width: 0.8 * s });
     }

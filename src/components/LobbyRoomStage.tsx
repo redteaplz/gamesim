@@ -936,7 +936,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             text.startsWith('🎆') ||
             text.startsWith('🥂') ||
             text.startsWith('🏮') ||
-            text.startsWith('🌸')
+            text.startsWith('🌸') ||
+            text.startsWith('🎊')
           ) {
             seenChatBurstRef.current.set(p.id, chatMsg.t);
             if (isSameMap) {
@@ -951,6 +952,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               } else if (text.startsWith('🌸')) {
                 engineRef.current?.emitFlowerShowerAt(burstX, burstY);
                 sfx.ready();
+              } else if (text.startsWith('🎊')) {
+                engineRef.current?.emitPartyPopperAt(burstX, burstY);
+                sfx.newyearFanfare();
               }
             }
           }
@@ -2602,18 +2606,42 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     );
   };
 
-  const handleDogMenuAction = (action: 'pet' | 'frisbee' | 'ball') => {
+  const handleDogMenuAction = (action: 'pet' | 'shake' | 'frisbee' | 'ball') => {
     walkToPetAndAct(
       'dog',
       action === 'frisbee'
         ? '🚶 拿著飛盤去找邊牧...'
         : action === 'ball'
           ? '🚶 拿著球球去找邊牧...'
-          : '🚶 走去找邊牧小狗...',
+          : action === 'shake'
+            ? '🚶 走去跟邊牧握手...'
+            : '🚶 走去找邊牧小狗...',
       (spotX, spotY) => {
         const now = getNowRef.current();
         const liveMe = latestMeRef.current;
         sfx.click();
+        if (action === 'shake') {
+          engineRef.current?.triggerDogShake();
+          lastMoveSentAtRef.current = Date.now();
+          onMovePose?.({
+            x: spotX,
+            y: spotY,
+            c: null,
+            pr: null,
+            em: '🤝 跟邊牧握手！',
+            ef: null,
+            ...(openPlaza
+              ? {
+                  r: 'plaza' as const,
+                  carry: liveMe?.pos?.carry ?? null,
+                  hp: liveMe?.pos?.hp ?? null,
+                }
+              : {}),
+            t: now,
+          });
+          showPlazaNotice('🤝 邊牧乖乖坐好，開心地伸出前腳跟你握手汪！');
+          return;
+        }
         if (action === 'frisbee') {
           engineRef.current?.triggerDogPlay('frisbee');
           lastMoveSentAtRef.current = Date.now();
@@ -2686,23 +2714,46 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     if (guardReadyLock()) return;
     const now = getNowRef.current();
     const dreamCount = collectedDreamIds.length;
+    const existingBuff = latestMeRef.current?.soupBuff;
+    const activeExisting = Boolean(existingBuff && existingBuff.until > now);
+    const keptEffects = activeExisting && Array.isArray(existingBuff?.effects)
+      ? existingBuff!.effects
+      : [];
+    const keptCatVariant = activeExisting ? existingBuff?.catVariant : undefined;
 
     if (dreamCount < 8) {
       sfx.coffeeSip();
       showPlazaNotice(
         `🥣 喝了一口暖呼呼的湯～（已集齊 ${dreamCount}/8 種夢幻食材，全部收集完成後可解鎖🌸開心小花特效！）`
       );
+      onUpdatePlazaPlayer?.({
+        soupBuff: {
+          effects: keptEffects,
+          until: Math.max(activeExisting ? existingBuff!.until : 0, now + 2800),
+          dead: activeExisting ? Boolean(existingBuff?.dead) : false,
+          t: now,
+          ...(keptCatVariant ? { catVariant: keptCatVariant } : {}),
+          sipAt: now,
+          sipHappy: false,
+        },
+      });
       return;
     }
 
     sfx.newyearFanfare();
     showPlazaNotice('🌸 集滿 8 種夢幻食材！喝下黃金神湯，獲得「開心小花」特效（10s）！');
+    const nextEffects = keptEffects.includes('ac_happy')
+      ? keptEffects
+      : [...keptEffects, 'ac_happy' as const];
     onUpdatePlazaPlayer?.({
       soupBuff: {
-        effects: ['ac_happy'],
+        effects: nextEffects,
         until: now + 10_000,
         dead: false,
         t: now,
+        ...(keptCatVariant ? { catVariant: keptCatVariant } : {}),
+        sipAt: now,
+        sipHappy: true,
       },
     });
   };
@@ -3059,6 +3110,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         heldToyAt: player.toyAt ?? null,
         soupEffects: activeSoupEffects,
         isCatForm: activeSoupEffects.includes('cat_form'),
+        catFormVariant: player.soupBuff?.catVariant ?? 'tabby',
+        soupSipAt: player.soupBuff?.sipAt ?? null,
+        soupSipHappy: Boolean(player.soupBuff?.sipHappy),
         isAcHappy: activeSoupEffects.includes('ac_happy'),
         trailKind:
           (player.nyTrail as
@@ -4036,6 +4090,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                       </button>
                       <button
                         type="button"
+                        onClick={() => handleDogMenuAction('shake')}
+                        className="cursor-pointer whitespace-nowrap rounded-xl bg-gradient-to-r from-amber-300 to-yellow-300 px-2 py-1 text-[10px] font-black text-stone-950 shadow-sm transition hover:brightness-110 active:scale-95 sm:px-2.5 sm:text-[11px]"
+                      >
+                        🤝 握手
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleDogMenuAction('frisbee')}
                         className="cursor-pointer whitespace-nowrap rounded-xl bg-gradient-to-r from-sky-400 to-cyan-300 px-2 py-1 text-[10px] font-black text-stone-950 shadow-sm transition hover:brightness-110 active:scale-95 sm:px-2.5 sm:text-[11px]"
                       >
@@ -4221,6 +4282,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           const now = getNowRef.current();
           if (effectId === 'giant') sfx.marioGrow();
           else sfx.newyearFanfare();
+          const catBreeds = [
+            { id: 'tabby' as const, label: '橘虎斑貓' },
+            { id: 'calico' as const, label: '三花貓' },
+            { id: 'siamese' as const, label: '暹羅貓' },
+          ];
+          const pickedCat =
+            effectId === 'cat_form'
+              ? catBreeds[Math.floor(Math.random() * catBreeds.length)]
+              : null;
           onUpdatePlazaPlayer?.(
             {
               soupBuff: {
@@ -4228,6 +4298,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 until: now + 15_000,
                 dead: false,
                 t: now,
+                ...(pickedCat ? { catVariant: pickedCat.id } : {}),
               },
             },
             { plazaPtsDelta: -costPts }
@@ -4238,7 +4309,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               ? '🔦 已開啟舞台聚光燈特效！光芒將照亮你 15 秒～'
               : effectId === 'giant'
                 ? '🍄 已兌換變大特效！巨大化持續 15 秒～'
-                : '🐱 已兌換變貓咪特效！快去嚇嚇廣場橘貓吧（15 秒）～';
+                : `🐱 變身「${pickedCat?.label ?? '貓咪'}」！快去嚇嚇廣場橘貓吧（15 秒）～`;
           showPlazaNotice(msg);
         }}
         onEquipOutfit={(outfitId: string | null) => {

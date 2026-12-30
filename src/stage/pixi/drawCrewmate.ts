@@ -37,6 +37,10 @@ export interface CrewmateRigExtras {
   isWobbling?: boolean;
   isBouncing?: boolean;
   isCatForm?: boolean;
+  catFormVariant?: 'tabby' | 'calico' | 'siamese';
+  drinkingSoup?: boolean;
+  soupSipProgress?: number; // 0..1
+  soupSipHappy?: boolean;
   isAcHappy?: boolean;
   cheersProgress?: number; // 0..1 while clinking glasses overhead
   isMe?: boolean;
@@ -79,6 +83,7 @@ export class CrewmateRig {
   private readonly hatPivot = new Container();
   private readonly hatG = new Graphics();
   private readonly mugG = new Graphics();
+  private readonly soupBowlG = new Graphics();
   private readonly giftBoxG = new Graphics();
   private readonly tentaclesG = new Graphics();
   private readonly chestLobsterG = new Graphics();
@@ -103,6 +108,7 @@ export class CrewmateRig {
   private cheersHaveContent = false;
   private selfRingHasContent = false;
   private heldToyHasContent = false;
+  private soupBowlHasContent = false;
   private vrHasContent = false;
   private lobsterDrawn = false;
   private bodyColor = 0xf43f5e;
@@ -140,6 +146,8 @@ export class CrewmateRig {
     this.bodyPivot.addChild(this.hatPivot);
     this.hatPivot.addChild(this.hatG);
     this.bodyPivot.addChild(this.mugG);
+    this.soupBowlG.visible = false;
+    this.bodyPivot.addChild(this.soupBowlG);
     this.bodyPivot.addChild(this.giftBoxG);
 
     this.acHappyFlowersG.visible = false;
@@ -281,6 +289,19 @@ export class CrewmateRig {
     this.lapCreaseG.visible = !hideBodyForSpecial;
     this.hatPivot.visible = !hideBodyForSpecial && hasHat;
     this.mugG.visible = !hideBodyForSpecial && extras.drinking;
+    const showSoupBowl = !hideBodyForSpecial && Boolean(extras.drinkingSoup);
+    this.soupBowlG.visible = showSoupBowl;
+    if (showSoupBowl) {
+      this.drawSoupBowl(
+        extras.soupSipProgress ?? 0,
+        Boolean(extras.soupSipHappy),
+        extras.timeSec,
+        faceSign
+      );
+    } else if (this.soupBowlHasContent) {
+      this.soupBowlG.clear();
+      this.soupBowlHasContent = false;
+    }
     this.giftBoxG.visible = !hideBodyForSpecial && extras.unwrapping;
     this.chestLobsterG.visible = !hideBodyForSpecial && Boolean(extras.hasLobsterOnChest);
     this.tentaclesG.visible = !extras.isDead && Boolean(extras.hasTentacles);
@@ -387,7 +408,7 @@ export class CrewmateRig {
 
     if (showCat) {
       const isWalking = pose.legMode === 'walking';
-      this.drawCatForm(extras.timeSec, isWalking, pose.walkCycle);
+      this.drawCatForm(extras.timeSec, isWalking, pose.walkCycle, extras.catFormVariant ?? 'tabby');
       this.catFormG.scale.set(faceSign, 1);
       this.root.alpha = extras.isOffline
         ? 0.5
@@ -1345,7 +1366,101 @@ export class CrewmateRig {
     });
   }
 
-  private drawCatForm(timeSec = 0, isWalking = false, legPhase = 0): void {
+  private drawSoupBowl(
+    progress: number,
+    withHappyFlowers: boolean,
+    timeSec: number,
+    faceSign: number
+  ): void {
+    const g = this.soupBowlG;
+    g.clear();
+    this.soupBowlHasContent = true;
+
+    const p = Math.max(0, Math.min(1, progress));
+    // Two gentle sipping lifts (matching cozy coffee-sip timing)
+    const sip =
+      p < 0.22
+        ? p / 0.22
+        : p < 0.42
+          ? 1
+          : p < 0.56
+            ? 1 - (p - 0.42) / 0.14
+            : p < 0.76
+              ? (p - 0.56) / 0.2
+              : p < 0.9
+                ? 1
+                : (1 - p) / 0.1;
+
+    g.position.set(faceSign * (15.5 - sip * 5.8), -15.5 - sip * 7.5);
+    g.rotation = -faceSign * sip * 0.42;
+    g.scale.set(faceSign, 1);
+
+    // Classic warm ceramic soup bowl
+    g.beginPath()
+      .moveTo(-7.8, -1.2)
+      .quadraticCurveTo(-7.2, 6.2, 0, 6.2)
+      .quadraticCurveTo(7.2, 6.2, 7.8, -1.2)
+      .closePath()
+      .fill(withHappyFlowers ? 0xfef08a : 0xdc2626)
+      .stroke({ color: 0x78350f, width: 1.3 });
+    // Decorative rim band
+    g.roundRect(-3.8, 5.4, 7.6, 1.8, 0.8)
+      .fill(withHappyFlowers ? 0xf59e0b : 0x991b1b)
+      .stroke({ color: 0x78350f, width: 0.9 });
+    // Broth surface
+    g.ellipse(0, -1.2, 7.8, 2.5)
+      .fill(0xfef3c7)
+      .stroke({ color: 0x78350f, width: 1.1 });
+    g.ellipse(0, -1.0, 6.4, 1.8).fill(withHappyFlowers ? 0xfbbf24 : 0xd97706);
+    // Tiny floating scallion / tofu specks
+    g.circle(-2.4, -1.1, 0.85).fill(0x22c55e);
+    g.circle(2.2, -0.8, 0.95).fill(0xfef9c3);
+    g.circle(0.2, -1.6, 0.75).fill(0x4ade80);
+    // Cute ceramic soup spoon sticking out
+    g.moveTo(4.0, -1.2)
+      .lineTo(8.8, -5.8)
+      .stroke({ color: 0xf8fafc, width: 2.2, cap: 'round' });
+    g.moveTo(4.0, -1.2)
+      .lineTo(8.8, -5.8)
+      .stroke({ color: 0x78350f, width: 0.7, cap: 'round' });
+
+    // Wavy rising warm steam wisps above bowl
+    for (let i = 0; i < 3; i++) {
+      const st = (timeSec * 1.9 + i * 0.34) % 1;
+      const sx = -3.8 + i * 3.8 + Math.sin(timeSec * 6 + i * 2) * 1.3;
+      const sy = -4.5 - st * 11;
+      const alpha = (1 - st) * 0.78;
+      g.moveTo(sx, sy + 3)
+        .quadraticCurveTo(sx + 1.8, sy + 1, sx - 0.5, sy - 2)
+        .stroke({ color: withHappyFlowers ? 0xfef08a : 0xffffff, width: 1.4, alpha, cap: 'round' });
+    }
+
+    // Extra blooming Animal-Crossing-style happy flowers bursting around bowl if all 8 dreams collected!
+    if (withHappyFlowers) {
+      for (let i = 0; i < 4; i++) {
+        const ang = timeSec * 3.8 + (i * Math.PI) / 2;
+        const fx = Math.cos(ang) * (11.5 + Math.sin(timeSec * 5 + i) * 1.5);
+        const fy = -8 + Math.sin(ang * 1.2) * 5.2;
+        const r = 2.1 + Math.sin(timeSec * 8 + i) * 0.3;
+        const petalCol = i % 2 === 0 ? 0xf472b6 : 0xfde047;
+        for (let pt = 0; pt < 5; pt++) {
+          const pa = (pt * Math.PI * 2) / 5 + timeSec * 2.2;
+          g.circle(fx + Math.cos(pa) * r, fy + Math.sin(pa) * r, 1.3).fill({
+            color: petalCol,
+            alpha: 0.94,
+          });
+        }
+        g.circle(fx, fy, 1.0).fill(0xffffff);
+      }
+    }
+  }
+
+  private drawCatForm(
+    timeSec = 0,
+    isWalking = false,
+    legPhase = 0,
+    variant: 'tabby' | 'calico' | 'siamese' = 'tabby'
+  ): void {
     const g = this.catFormG;
     g.clear();
     const stride = isWalking ? Math.sin(legPhase) : 0;
@@ -1353,24 +1468,70 @@ export class CrewmateRig {
     const bob = isWalking ? -Math.abs(Math.sin(legPhase)) * 1.8 : Math.sin(timeSec * 3.0) * 0.6;
     const tailSway = Math.sin(timeSec * (isWalking ? 8.5 : 3.6)) * 3.2;
 
-    // Warm tabby cat palette (虎斑貓) + subtle player-colored collar tag
-    const FUR = 0xf59e42;
-    const FUR_DARK = 0x9a4b14;
-    const CREAM = 0xfef3c7;
-    const OUTLINE = 0x451a03;
-    const PINK = 0xfda4af;
+    // 3 distinct cat breeds: tabby (橘虎斑貓), calico (三花貓), siamese (暹羅貓)
+    const palette =
+      variant === 'calico'
+        ? {
+            fur: 0xfffaf0,
+            furFar: 0xe7e0d2,
+            dark: 0x292524,
+            patchOrange: 0xf97316,
+            cream: 0xffffff,
+            paw: 0xffffff,
+            tail: 0x292524,
+            tailTip: 0xf97316,
+            earOuter: 0xf97316,
+            earFront: 0x292524,
+            eye: 0x15803d,
+            outline: 0x292524,
+            pink: 0xfda4af,
+          }
+        : variant === 'siamese'
+          ? {
+              fur: 0xfaf0dc,
+              furFar: 0xe5d5b7,
+              dark: 0x452b1f,
+              patchOrange: 0x452b1f,
+              cream: 0xfffaf0,
+              paw: 0x452b1f,
+              tail: 0x452b1f,
+              tailTip: 0x2c1a12,
+              earOuter: 0x452b1f,
+              earFront: 0x3b241a,
+              eye: 0x0284c7,
+              outline: 0x2c1a12,
+              pink: 0xfda4af,
+            }
+          : {
+              fur: 0xf59e42,
+              furFar: 0xd97706,
+              dark: 0x9a4b14,
+              patchOrange: 0x9a4b14,
+              cream: 0xfef3c7,
+              paw: 0xfef3c7,
+              tail: 0xf59e42,
+              tailTip: 0xfef3c7,
+              earOuter: 0xf59e42,
+              earFront: 0xf59e42,
+              eye: 0x1f2937,
+              outline: 0x451a03,
+              pink: 0xfda4af,
+            };
 
-    // 1. Striped swaying tail rooted inside hip
+    // 1. Swaying tail rooted inside hip
     g.moveTo(-12.5, -11.5 + bob)
       .bezierCurveTo(-20.5, -13 + bob, -23.5, -22 + bob, -18.5 + tailSway * 0.55, -26.5 + bob)
-      .stroke({ color: OUTLINE, width: 6.2, cap: 'round' });
+      .stroke({ color: palette.outline, width: 6.2, cap: 'round' });
     g.moveTo(-12.5, -11.5 + bob)
       .bezierCurveTo(-20.5, -13 + bob, -23.5, -22 + bob, -18.5 + tailSway * 0.55, -26.5 + bob)
-      .stroke({ color: FUR, width: 3.8, cap: 'round' });
-    // Dark tabby tail rings + cream tip
-    g.circle(-18.2 + tailSway * 0.25, -18 + bob, 1.8).fill(FUR_DARK);
-    g.circle(-19.5 + tailSway * 0.42, -22.2 + bob, 1.7).fill(FUR_DARK);
-    g.circle(-18.5 + tailSway * 0.55, -26.5 + bob, 2.0).fill(CREAM);
+      .stroke({ color: palette.tail, width: 3.8, cap: 'round' });
+    if (variant === 'tabby') {
+      g.circle(-18.2 + tailSway * 0.25, -18 + bob, 1.8).fill(palette.dark);
+      g.circle(-19.5 + tailSway * 0.42, -22.2 + bob, 1.7).fill(palette.dark);
+    } else if (variant === 'calico') {
+      g.circle(-18.4 + tailSway * 0.28, -19.2 + bob, 1.9).fill(palette.cream);
+    }
+    g.circle(-18.5 + tailSway * 0.55, -26.5 + bob, 2.0).fill(palette.tailTip);
 
     // 2. Far-side walking legs (grounded near y = -1.5)
     const drawLeg = (hipX: number, footShift: number, furColor: number, pawLift = 0) => {
@@ -1378,85 +1539,102 @@ export class CrewmateRig {
       const fy = -2.2 - pawLift;
       g.moveTo(hipX, -9.5 + bob)
         .lineTo(fx, fy)
-        .stroke({ color: OUTLINE, width: 6.4, cap: 'round' });
+        .stroke({ color: palette.outline, width: 6.4, cap: 'round' });
       g.moveTo(hipX, -9.5 + bob)
         .lineTo(fx, fy)
         .stroke({ color: furColor, width: 4.0, cap: 'round' });
-      // Cute cream sock paw resting on ground
       g.ellipse(fx + 0.8, fy + 0.4, 2.9, 1.9)
-        .fill(CREAM)
-        .stroke({ color: OUTLINE, width: 1.1 });
+        .fill(palette.paw)
+        .stroke({ color: palette.outline, width: 1.1 });
     };
     const liftA = isWalking ? Math.max(0, stride) * 2.5 : 0;
     const liftB = isWalking ? Math.max(0, strideOpp) * 2.5 : 0;
-    // Far hind & far front leg
-    drawLeg(-7.2, strideOpp * 4.4, 0xd97706, liftB);
-    drawLeg(6.2, stride * 4.4, 0xd97706, liftA);
+    drawLeg(-7.2, strideOpp * 4.4, variant === 'siamese' ? palette.dark : palette.furFar, liftB);
+    drawLeg(6.2, stride * 4.4, variant === 'siamese' ? palette.dark : palette.furFar, liftA);
 
-    // 3. Compact 4-legged tabby torso
+    // 3. Compact 4-legged torso
     g.ellipse(-0.5, -11.5 + bob, 13.8, 7.6)
-      .fill(FUR)
-      .stroke({ color: OUTLINE, width: 1.65 });
-    // Cream belly
-    g.ellipse(0.5, -8.2 + bob, 8.8, 3.6).fill(CREAM);
-    // Bold classic tabby mackerel stripes across back
-    g.ellipse(-7.5, -15.2 + bob, 1.9, 4.0).fill(FUR_DARK);
-    g.ellipse(-3.0, -15.6 + bob, 2.0, 4.4).fill(FUR_DARK);
-    g.ellipse(1.6, -15.4 + bob, 1.9, 4.2).fill(FUR_DARK);
-    g.ellipse(6.0, -14.8 + bob, 1.6, 3.4).fill(FUR_DARK);
+      .fill(palette.fur)
+      .stroke({ color: palette.outline, width: 1.65 });
+    g.ellipse(0.5, -8.2 + bob, 8.8, 3.6).fill(palette.cream);
+    if (variant === 'tabby') {
+      g.ellipse(-7.5, -15.2 + bob, 1.9, 4.0).fill(palette.dark);
+      g.ellipse(-3.0, -15.6 + bob, 2.0, 4.4).fill(palette.dark);
+      g.ellipse(1.6, -15.4 + bob, 1.9, 4.2).fill(palette.dark);
+      g.ellipse(6.0, -14.8 + bob, 1.6, 3.4).fill(palette.dark);
+    } else if (variant === 'calico') {
+      // Classic calico orange & charcoal patches across back
+      g.ellipse(-7.2, -14.5 + bob, 4.4, 3.8).fill(palette.patchOrange);
+      g.ellipse(-0.8, -15.2 + bob, 4.0, 3.2).fill(palette.dark);
+      g.ellipse(4.8, -13.6 + bob, 3.2, 2.8).fill(palette.patchOrange);
+    } else {
+      // Siamese subtle toasted saddle shading
+      g.ellipse(-2.5, -14.4 + bob, 8.8, 3.6).fill({ color: 0xc8ad8a, alpha: 0.45 });
+    }
 
     // 4. Near-side walking legs
-    drawLeg(-9.8, stride * 4.6, FUR, liftA);
-    drawLeg(8.8, strideOpp * 4.6, FUR, liftB);
+    drawLeg(-9.8, stride * 4.6, variant === 'siamese' ? 0x6b4735 : palette.fur, liftA);
+    drawLeg(8.8, strideOpp * 4.6, variant === 'siamese' ? 0x6b4735 : palette.fur, liftB);
 
     // 5. Player-colored collar & tiny bell so teammates stay identifiable
     g.roundRect(7.5, -13.5 + bob, 7.2, 2.6, 1.2)
       .fill(this.bodyColor)
-      .stroke({ color: OUTLINE, width: 0.9 });
+      .stroke({ color: palette.outline, width: 0.9 });
     g.circle(13.8, -10.8 + bob, 1.8)
       .fill(0xfacc15)
       .stroke({ color: 0x92400e, width: 0.8 });
 
-    // 6. Tabby head, ears, forehead "M" stripes, whiskers
+    // 6. Head, ears, breed-distinct markings, whiskers
     const hx = 10.5;
     const hy = -18.5 + bob;
-    // Back ear
     g.poly([hx - 6.8, hy - 3.8, hx - 5.2, hy - 12.6, hx - 0.6, hy - 7.0])
-      .fill(FUR)
-      .stroke({ color: OUTLINE, width: 1.4, join: 'round' });
-    g.poly([hx - 5.3, hy - 5.8, hx - 4.6, hy - 10.2, hx - 1.9, hy - 7.0]).fill(PINK);
-    // Front ear
+      .fill(palette.earOuter)
+      .stroke({ color: palette.outline, width: 1.4, join: 'round' });
+    g.poly([hx - 5.3, hy - 5.8, hx - 4.6, hy - 10.2, hx - 1.9, hy - 7.0]).fill(palette.pink);
     g.poly([hx + 1.2, hy - 7.2, hx + 5.8, hy - 13.0, hx + 7.6, hy - 3.8])
-      .fill(FUR)
-      .stroke({ color: OUTLINE, width: 1.4, join: 'round' });
-    g.poly([hx + 2.4, hy - 7.0, hx + 5.2, hy - 10.6, hx + 6.3, hy - 5.5]).fill(PINK);
+      .fill(palette.earFront)
+      .stroke({ color: palette.outline, width: 1.4, join: 'round' });
+    g.poly([hx + 2.4, hy - 7.0, hx + 5.2, hy - 10.6, hx + 6.3, hy - 5.5]).fill(palette.pink);
     // Round head
     g.ellipse(hx, hy, 9.2, 8.0)
-      .fill(FUR)
-      .stroke({ color: OUTLINE, width: 1.65 });
-    // Cream muzzle patch
-    g.ellipse(hx + 2.4, hy + 2.5, 5.2, 3.3).fill(CREAM);
-    // Cheek tabby stripes
-    g.moveTo(hx - 6.5, hy - 1.2).lineTo(hx - 3.5, hy - 0.4)
-      .moveTo(hx - 6.2, hy + 1.6).lineTo(hx - 3.4, hy + 1.8)
-      .stroke({ color: FUR_DARK, width: 1.25, cap: 'round' });
-    // Classic forehead tabby "M" mark
-    g.moveTo(hx - 1.8, hy - 7.1).lineTo(hx - 1.2, hy - 4.3).lineTo(hx + 0.1, hy - 6.2)
-      .lineTo(hx + 1.4, hy - 4.3).lineTo(hx + 2.0, hy - 7.1)
-      .stroke({ color: FUR_DARK, width: 1.25, cap: 'round', join: 'round' });
-    // Bright amber/dark eyes + specular highlight
-    g.circle(hx - 1.8, hy - 0.8, 1.95).fill(0x1f2937);
-    g.circle(hx + 4.4, hy - 0.8, 1.95).fill(0x1f2937);
-    g.circle(hx - 2.3, hy - 1.4, 0.7).fill(0xffffff);
-    g.circle(hx + 3.9, hy - 1.4, 0.7).fill(0xffffff);
+      .fill(palette.fur)
+      .stroke({ color: palette.outline, width: 1.65 });
+
+    if (variant === 'siamese') {
+      // Classic dark chocolate seal-point face mask!
+      g.ellipse(hx + 1.6, hy + 0.8, 7.0, 5.4).fill(palette.dark);
+    } else if (variant === 'calico') {
+      // Orange patch on left forehead + charcoal patch on right ear/temple
+      g.ellipse(hx - 4.0, hy - 3.8, 4.4, 3.3).fill(palette.patchOrange);
+      g.ellipse(hx + 5.0, hy - 4.0, 3.6, 2.8).fill(palette.dark);
+      g.ellipse(hx + 2.4, hy + 2.5, 5.2, 3.3).fill(palette.cream);
+    } else {
+      g.ellipse(hx + 2.4, hy + 2.5, 5.2, 3.3).fill(palette.cream);
+      g.moveTo(hx - 6.5, hy - 1.2).lineTo(hx - 3.5, hy - 0.4)
+        .moveTo(hx - 6.2, hy + 1.6).lineTo(hx - 3.4, hy + 1.8)
+        .stroke({ color: palette.dark, width: 1.25, cap: 'round' });
+      g.moveTo(hx - 1.8, hy - 7.1).lineTo(hx - 1.2, hy - 4.3).lineTo(hx + 0.1, hy - 6.2)
+        .lineTo(hx + 1.4, hy - 4.3).lineTo(hx + 2.0, hy - 7.1)
+        .stroke({ color: palette.dark, width: 1.25, cap: 'round', join: 'round' });
+    }
+
+    // Expressive eyes + specular highlight
+    g.circle(hx - 1.8, hy - 0.8, 2.05).fill(palette.eye);
+    g.circle(hx + 4.4, hy - 0.8, 2.05).fill(palette.eye);
+    if (variant === 'siamese') {
+      g.circle(hx - 1.8, hy - 0.8, 0.95).fill(0x0c4a6e);
+      g.circle(hx + 4.4, hy - 0.8, 0.95).fill(0x0c4a6e);
+    }
+    g.circle(hx - 2.3, hy - 1.4, 0.72).fill(0xffffff);
+    g.circle(hx + 3.9, hy - 1.4, 0.72).fill(0xffffff);
     // Cute blush
     g.ellipse(hx - 3.4, hy + 2.0, 1.9, 1.0).fill({ color: 0xfb7185, alpha: 0.55 });
     g.ellipse(hx + 6.4, hy + 2.0, 1.9, 1.0).fill({ color: 0xfb7185, alpha: 0.55 });
-    // Pink nose & mouth
-    g.circle(hx + 2.0, hy + 1.6, 1.1).fill(0xf43f5e);
+    // Nose & mouth
+    g.circle(hx + 2.0, hy + 1.6, 1.1).fill(variant === 'siamese' ? 0x2c1a12 : 0xf43f5e);
     g.moveTo(hx + 2.0, hy + 2.5).lineTo(hx + 0.6, hy + 3.6)
       .moveTo(hx + 2.0, hy + 2.5).lineTo(hx + 3.5, hy + 3.6)
-      .stroke({ color: OUTLINE, width: 1.0, cap: 'round' });
+      .stroke({ color: variant === 'siamese' ? 0xfaf0dc : palette.outline, width: 1.0, cap: 'round' });
     // Crisp whiskers
     g.moveTo(hx + 6.6, hy + 1.4).lineTo(hx + 12.6, hy + 0.6)
       .moveTo(hx + 6.6, hy + 2.9).lineTo(hx + 12.4, hy + 3.4)

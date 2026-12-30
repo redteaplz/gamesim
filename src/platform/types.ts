@@ -116,11 +116,16 @@ export type SoupEffectId =
   | 'cat_form'
   | 'ac_happy';
 
+export type CatFormVariant = 'tabby' | 'calico' | 'siamese';
+
 export interface SoupBuffState {
   effects: SoupEffectId[];
   until: number; // ms epoch
   dead?: boolean;
   t: number; // timestamp
+  catVariant?: CatFormVariant;
+  sipAt?: number | null;
+  sipHappy?: boolean;
 }
 
 export interface PlayerState extends PlayerProfile {

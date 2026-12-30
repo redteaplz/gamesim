@@ -101,6 +101,51 @@ export const ANIME_OUTFITS: AnimeOutfitDef[] = [
     swatchClass: 'from-teal-900 via-emerald-800 to-rose-700',
     accentHex: '#486658',
   },
+  {
+    id: 'ani_gojo_blindfold',
+    name: '五條悟眼罩黑衣',
+    series: '咒術迴戰',
+    emoji: '♾️',
+    desc: '立起銀白蓬髮、招牌全黑眼罩、高領咒術制服與蒼藍無量光環。',
+    swatchClass: 'from-sky-200 via-slate-900 to-blue-600',
+    accentHex: '#2563eb',
+  },
+  {
+    id: 'ani_anya_eden',
+    name: '安妮亞伊甸制服',
+    series: '間諜家家酒',
+    emoji: '🥜',
+    desc: '粉紅鮑伯短髮與招牌黑金三角髮角、伊甸學園黑金洋裝與紅領結。',
+    swatchClass: 'from-pink-300 via-stone-900 to-amber-400',
+    accentHex: '#ec4899',
+  },
+  {
+    id: 'ani_nezuko_kimono',
+    name: '禰豆子麻葉和服',
+    series: '鬼滅之刃',
+    emoji: '🎋',
+    desc: '黑橘漸層長髮與粉紅緞帶、竹筒口枷、麻葉紋粉紅和服與紅白格腰帶。',
+    swatchClass: 'from-rose-400 via-stone-900 to-emerald-500',
+    accentHex: '#f472b6',
+  },
+  {
+    id: 'ani_pikachu_kigurumi',
+    name: '皮卡丘閃電裝',
+    series: '寶可夢',
+    emoji: '⚡',
+    desc: '黑尖長耳明黃連身裝、招牌紅臉頰、褐色背紋與鋸齒閃電尾巴。',
+    swatchClass: 'from-yellow-300 via-amber-400 to-red-500',
+    accentHex: '#eab308',
+  },
+  {
+    id: 'ani_conan_detective',
+    name: '柯南偵探西裝',
+    series: '名偵探柯南',
+    emoji: '🔍',
+    desc: '深棕翹髮、反光圓框眼鏡、寶藍西裝配招牌鮮紅蝶型變聲領結。',
+    swatchClass: 'from-blue-700 via-sky-500 to-red-600',
+    accentHex: '#1d4ed8',
+  },
 ];
 
 export function getAnimeOutfitById(id: string | null | undefined): AnimeOutfitDef | null {
@@ -110,9 +155,9 @@ export function getAnimeOutfitById(id: string | null | undefined): AnimeOutfitDe
 
 /**
  * Equal-odds gachapon outfit roll (no rarity tiers):
- * All 10 anime collaboration outfits share the exact same draw chance.
- * Prioritizes unowned outfits so players can collect all 10 sets cleanly;
- * once all 10 are owned, returns a uniform random duplicate (caller refunds +5 pts).
+ * All anime collaboration outfits share the exact same draw chance.
+ * Prioritizes unowned outfits so players can collect all sets cleanly;
+ * once all are owned, returns a uniform random duplicate (caller refunds +20 pts).
  */
 export function rollGachaOutfit(
   roll: number,

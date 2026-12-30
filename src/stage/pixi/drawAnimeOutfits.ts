@@ -603,6 +603,372 @@ export function drawAnimeOutfitPixi(
       return { visible: true };
     }
 
+    case 'ani_gojo_blindfold': {
+      // Back: glowing azure Limitless halo aura + tall gravity-defying silver-white spiky hair
+      backG.circle(13.5, -29.5, 9.5).fill({ color: 0x38bdf8, alpha: 0.22 });
+      backG.circle(13.5, -29.5, 7.6).stroke({ color: 0x38bdf8, width: 1.5, alpha: 0.72 });
+      backG.circle(13.5, -29.5, 5.2).stroke({ color: 0xe0f2fe, width: 0.9, alpha: 0.85 });
+      backG.circle(18.5, -36.5, 1.3).fill(0x7dd3fc);
+      backG.circle(-16.5, -37.0, 1.0).fill(0xbae6fd);
+      backG
+        .poly([
+          -14.5, -30, -19.2, -36.5, -13.2, -38.5, -15.8, -45.2, -8.0, -40.2, -4.5, -46.8,
+          0.5, -41.0, 5.8, -46.5, 8.8, -40.5, 15.8, -44.2, 13.8, -37.5, 19.0, -34.8, 13.2, -29.5,
+        ])
+        .fill(0xf1f5f9)
+        .stroke({ color: 0x64748b, width: 1.15, join: 'round' });
+      backG.moveTo(-4.5, -46.8).lineTo(-2.5, -39.5).moveTo(5.8, -46.5).lineTo(3.8, -39.2).stroke({ color: 0xcbd5e1, width: 0.9 });
+
+      // Front: silver spiky hair crest + signature black blindfold + sleek dark high-collar uniform
+      frontG
+        .poly([
+          -13.8, -33.2, -12.0, -39.2, -6.5, -36.8, -1.8, -41.5, 3.0, -37.0, 8.5, -40.2,
+          13.6, -33.4, 9.2, -34.6, 5.0, -33.4, 0, -35.2, -5.0, -33.4, -9.2, -34.8,
+        ])
+        .fill(0xf8fafc)
+        .stroke({ color: 0x64748b, width: 0.95, join: 'round' });
+      drawFittedTunicPath(frontG, topY, -0.2)
+        .fill(0x111827)
+        .stroke({ color: 0x030712, width: 2.0, join: 'round' });
+      // Subtle navy right-side fold shadow
+      frontG
+        .moveTo(5.4, topY + 0.6)
+        .lineTo(13.8, topY + 0.6)
+        .lineTo(13.8, -18.8)
+        .bezierCurveTo(13.8, -9.8, 9.6, -6.7, 3.8, -6.2)
+        .bezierCurveTo(7.4, -10.5, 7.2, -15.5, 5.4, topY + 0.6)
+        .closePath()
+        .fill({ color: 0x1e293b, alpha: 0.7 });
+      // Signature high stand-up collar & dark center placket button
+      frontG
+        .moveTo(-12.8, topY + 0.4)
+        .lineTo(-10.5, -16.8)
+        .lineTo(10.5, -16.8)
+        .lineTo(12.8, topY + 0.4)
+        .quadraticCurveTo(0, -18.2, -12.8, topY + 0.4)
+        .closePath()
+        .fill(0x1f2937)
+        .stroke({ color: 0x030712, width: 1.0 });
+      frontG.moveTo(0, -18.0).lineTo(0, -5.6).stroke({ color: 0x030712, width: 1.4 });
+      frontG.circle(-2.4, -13.6, 1.3).fill(0x475569).stroke({ color: 0x030712, width: 0.6 });
+      frontG.circle(-2.4, -9.6, 1.3).fill(0x475569).stroke({ color: 0x030712, width: 0.6 });
+      // Iconic black cloth blindfold wrapping across brow (sits just over visor top for unmistakable silhouette)
+      frontG
+        .roundRect(-14.6, -34.2, 29.2, 6.2, 2.2)
+        .fill(0x0b0f19)
+        .stroke({ color: 0x020617, width: 1.0 });
+      frontG.moveTo(-10.5, -32.4).quadraticCurveTo(0, -33.2, 10.5, -32.4).stroke({ color: 0x334155, width: 0.85, cap: 'round' });
+      frontG.moveTo(-6.5, -29.8).quadraticCurveTo(2.5, -29.2, 11.5, -30.2).stroke({ color: 0x1e293b, width: 0.75, cap: 'round' });
+      return { visible: true };
+    }
+
+    case 'ani_anya_eden': {
+      // Back: pastel pink fluffy bob hair + twin iconic black-gold conical hair horns!
+      backG
+        .moveTo(-12.5, -34)
+        .quadraticCurveTo(-20.2, -26, -18.2, -14.5)
+        .quadraticCurveTo(-13.8, -11.5, -10.5, -14.0)
+        .lineTo(-10.5, -32)
+        .closePath()
+        .fill(0xf9a8d4)
+        .stroke({ color: 0x9d174d, width: 1.15, join: 'round' });
+      backG
+        .moveTo(12.5, -34)
+        .quadraticCurveTo(20.2, -26, 18.2, -14.5)
+        .quadraticCurveTo(13.8, -11.5, 10.5, -14.0)
+        .lineTo(10.5, -32)
+        .closePath()
+        .fill(0xf472b6)
+        .stroke({ color: 0x9d174d, width: 1.15, join: 'round' });
+      // Twin signature black & gold triangular hair horns
+      backG.poly([-13.5, -33.5, -17.5, -45.0, -7.8, -36.8]).fill(0x18181b).stroke({ color: 0x09090b, width: 1.2, join: 'round' });
+      backG.poly([-12.4, -34.2, -15.6, -42.2, -9.2, -36.5]).stroke({ color: 0xfacc15, width: 1.0, join: 'round' });
+      backG.poly([13.5, -33.5, 17.5, -45.0, 7.8, -36.8]).fill(0x18181b).stroke({ color: 0x09090b, width: 1.2, join: 'round' });
+      backG.poly([12.4, -34.2, 15.6, -42.2, 9.2, -36.5]).stroke({ color: 0xfacc15, width: 1.0, join: 'round' });
+      // Pleated black dress skirt flare
+      backG
+        .moveTo(-14.2, -14)
+        .lineTo(-17.4, -5.5)
+        .quadraticCurveTo(0, -2.8, 17.4, -5.5)
+        .lineTo(14.2, -14)
+        .closePath()
+        .fill(0x1c1917)
+        .stroke({ color: 0x09090b, width: 1.2, join: 'round' });
+      backG.moveTo(-16.6, -7.0).quadraticCurveTo(0, -4.2, 16.6, -7.0).stroke({ color: 0xeab308, width: 1.5 });
+
+      // Front: pink bob bangs + Eden Academy black-gold uniform dress + red ribbon bow
+      frontG
+        .moveTo(-13.6, -32.8)
+        .quadraticCurveTo(-13.2, -38.4, 0, -38.4)
+        .quadraticCurveTo(13.2, -38.4, 13.6, -32.8)
+        .quadraticCurveTo(9.2, -34.5, 5.2, -33.2)
+        .quadraticCurveTo(1.8, -35.8, -1.0, -32.9)
+        .quadraticCurveTo(-5.2, -35.5, -9.0, -33.3)
+        .quadraticCurveTo(-11.4, -34.8, -13.6, -32.8)
+        .closePath()
+        .fill(0xf9a8d4)
+        .stroke({ color: 0x9d174d, width: 0.95, join: 'round' });
+      // Iconic black Eden Academy uniform dress with gold trim
+      drawFittedTunicPath(frontG, topY, -0.2)
+        .fill(0x1c1917)
+        .stroke({ color: 0x09090b, width: 2.0, join: 'round' });
+      // Crisp white collar bib
+      frontG.poly([-7.8, -20.6, 7.8, -20.6, 0, -14.2]).fill(0xf8fafc).stroke({ color: 0x1c1917, width: 0.8 });
+      // Gold horizontal shoulder yoke & double vertical trim lines
+      frontG.moveTo(-14.2, -16.8).quadraticCurveTo(0, -13.8, 14.2, -16.8).stroke({ color: 0xfacc15, width: 1.25 });
+      frontG.moveTo(-5.8, -19.8).lineTo(-5.2, -6.2).moveTo(5.8, -19.8).lineTo(5.2, -6.2).stroke({ color: 0xfacc15, width: 1.1 });
+      // Gold lower skirt hem trim
+      frontG.moveTo(-13.0, -7.8).quadraticCurveTo(0, -4.8, 13.0, -7.8).stroke({ color: 0xfacc15, width: 1.8 });
+      // Iconic bright crimson ribbon bow tie!
+      frontG.poly([0, -17.6, -5.2, -19.4, -4.4, -15.2]).fill(0xdc2626).stroke({ color: 0x7f1d1d, width: 0.7 });
+      frontG.poly([0, -17.6, 5.2, -19.4, 4.4, -15.2]).fill(0xdc2626).stroke({ color: 0x7f1d1d, width: 0.7 });
+      frontG.poly([-1.0, -16.5, -3.2, -11.4, -0.4, -12.8]).fill(0xb91c1c);
+      frontG.poly([1.0, -16.5, 3.2, -11.4, 0.4, -12.8]).fill(0xb91c1c);
+      frontG.circle(0, -17.3, 1.5).fill(0xef4444).stroke({ color: 0x7f1d1d, width: 0.7 });
+      // Tiny double gold buttons
+      frontG.circle(-3.0, -11.2, 1.0).fill(0xfacc15);
+      frontG.circle(3.0, -11.2, 1.0).fill(0xfacc15);
+      frontG.circle(-3.0, -8.5, 1.0).fill(0xfacc15);
+      frontG.circle(3.0, -8.5, 1.0).fill(0xfacc15);
+      return { visible: true };
+    }
+
+    case 'ani_nezuko_kimono': {
+      // Back: long jet-black hair with fiery coral-orange dipped tips + flared dark haori sides
+      backG
+        .moveTo(-12.5, -34)
+        .quadraticCurveTo(-21.2, -26, -21.0, -11.5)
+        .quadraticCurveTo(-18.5, -6.5, -14.2, -7.8)
+        .lineTo(-12.0, -28)
+        .closePath()
+        .fill(0x18181b)
+        .stroke({ color: 0x09090b, width: 1.15, join: 'round' });
+      backG
+        .moveTo(12.5, -34)
+        .quadraticCurveTo(21.2, -26, 21.0, -11.5)
+        .quadraticCurveTo(18.5, -6.5, 14.2, -7.8)
+        .lineTo(12.0, -28)
+        .closePath()
+        .fill(0x18181b)
+        .stroke({ color: 0x09090b, width: 1.15, join: 'round' });
+      // Iconic fiery coral-orange dipped tips
+      backG.poly([-20.9, -15.5, -15.0, -15.5, -14.2, -7.8, -18.5, -6.5, -21.0, -11.5]).fill(0xf97316);
+      backG.poly([20.9, -15.5, 15.0, -15.5, 14.2, -7.8, 18.5, -6.5, 21.0, -11.5]).fill(0xf97316);
+      // Wide dark brown-black outer haori sleeve flare
+      backG
+        .moveTo(-14.5, -18.5)
+        .lineTo(-18.8, -6.2)
+        .lineTo(-13.8, -5.5)
+        .lineTo(-13.5, -16.5)
+        .closePath()
+        .fill(0x271c19)
+        .stroke({ color: 0x09090b, width: 1.1, join: 'round' });
+      backG
+        .moveTo(14.5, -18.5)
+        .lineTo(18.8, -6.2)
+        .lineTo(13.8, -5.5)
+        .lineTo(13.5, -16.5)
+        .closePath()
+        .fill(0x271c19)
+        .stroke({ color: 0x09090b, width: 1.1, join: 'round' });
+
+      // Front: black bangs + pink hair ribbon + asanoha pink kimono + red-white checkered obi + bamboo muzzle!
+      frontG
+        .moveTo(-13.6, -32.8)
+        .quadraticCurveTo(-12.8, -38.4, 0, -38.4)
+        .quadraticCurveTo(12.8, -38.4, 13.6, -32.8)
+        .quadraticCurveTo(9.0, -35.2, 4.4, -33.2)
+        .quadraticCurveTo(0, -35.8, -4.4, -33.2)
+        .quadraticCurveTo(-9.0, -35.2, -13.6, -32.8)
+        .closePath()
+        .fill(0x18181b)
+        .stroke({ color: 0x09090b, width: 0.95 });
+      // Signature pastel-pink bow hair ribbon on upper left
+      frontG.poly([-8.8, -35.8, -13.0, -38.2, -12.6, -33.8]).fill(0xf472b6).stroke({ color: 0x9d174d, width: 0.7 });
+      frontG.poly([-8.8, -35.8, -5.2, -37.8, -5.4, -33.8]).fill(0xf9a8d4).stroke({ color: 0x9d174d, width: 0.7 });
+      frontG.circle(-8.8, -35.8, 1.1).fill(0xec4899);
+
+      // Iconic pink asanoha kimono base
+      drawFittedTunicPath(frontG, topY, -0.2)
+        .fill(0xf9a8d4)
+        .stroke({ color: 0x1c1917, width: 2.0, join: 'round' });
+      // Subtle geometric hemp-leaf (asanoha) diamond lines across pink kimono
+      for (const cx of [-6.0, 0, 6.0]) {
+        frontG
+          .moveTo(cx, -18.5).lineTo(cx + 3.0, -14.2).lineTo(cx, -9.8).lineTo(cx - 3.0, -14.2).closePath()
+          .stroke({ color: 0xec4899, width: 0.75, alpha: 0.65 });
+        frontG.moveTo(cx, -18.5).lineTo(cx, -9.8).moveTo(cx - 3.0, -14.2).lineTo(cx + 3.0, -14.2)
+          .stroke({ color: 0xfbe7f3, width: 0.55, alpha: 0.75 });
+      }
+      // Dark brown-black open haori lapels framing sides
+      frontG
+        .moveTo(-14.6, topY)
+        .lineTo(-8.2, topY)
+        .lineTo(-7.2, -5.8)
+        .quadraticCurveTo(-12.5, -7.2, -14.6, -18.8)
+        .closePath()
+        .fill(0x271c19)
+        .stroke({ color: 0x09090b, width: 1.0 });
+      frontG
+        .moveTo(14.6, topY)
+        .lineTo(8.2, topY)
+        .lineTo(7.2, -5.8)
+        .quadraticCurveTo(12.5, -7.2, 14.6, -18.8)
+        .closePath()
+        .fill(0x271c19)
+        .stroke({ color: 0x09090b, width: 1.0 });
+      // White kimono crossed collar inside lapels
+      frontG.poly([-7.8, -20.5, 0, -14.2, -4.0, -20.5]).fill(0xf8fafc);
+      frontG.poly([7.8, -20.5, 0, -14.2, 4.0, -20.5]).fill(0xf8fafc);
+      // Iconic red-and-white checkered ichimatsu obi sash!
+      const obiY = -13.2;
+      frontG.rect(-9.0, obiY, 18.0, 4.8).fill(0xffffff).stroke({ color: 0x7f1d1d, width: 0.8 });
+      for (let i = 0; i < 6; i++) {
+        for (let r = 0; r < 2; r++) {
+          if ((i + r) % 2 === 0) {
+            frontG.rect(-9.0 + i * 3.0, obiY + r * 2.4, 3.0, 2.4).fill(0xdc2626);
+          }
+        }
+      }
+      // Emerald green braided obijime cord across middle of obi
+      frontG.moveTo(-9.2, obiY + 2.4).lineTo(9.2, obiY + 2.4).stroke({ color: 0x16a34a, width: 1.4 });
+      frontG.circle(0, obiY + 2.4, 1.3).fill(0xfacc15).stroke({ color: 0x14532d, width: 0.6 });
+      // Iconic green bamboo muzzle (竹筒口枷) with red ribbon resting neatly below visor line!
+      frontG.moveTo(-7.2, -22.2).lineTo(13.2, -22.2).stroke({ color: 0xe11d48, width: 1.15 });
+      frontG.roundRect(1.6, -24.1, 10.6, 3.8, 1.2).fill(0x22c55e).stroke({ color: 0x14532d, width: 1.0 });
+      frontG.lineTo(1.6, -24.1);
+      frontG.moveTo(5.0, -24.0).lineTo(5.0, -20.4).moveTo(8.8, -24.0).lineTo(8.8, -20.4).stroke({ color: 0x15803d, width: 0.8 });
+      frontG.ellipse(12.2, -22.2, 0.9, 1.8).fill(0x14532d);
+      return { visible: true };
+    }
+
+    case 'ani_pikachu_kigurumi': {
+      // Back: iconic tall yellow ears with black tips + zigzag lightning bolt tail!
+      // Lightning bolt tail extending right/back
+      backG
+        .poly([
+          -12, -11, -18.5, -14.5, -16.5, -20.5, -23.5, -25.0, -21.5, -34.5,
+          -14.2, -31.8, -16.2, -25.8, -11.5, -21.8, -14.0, -16.8, -10.5, -13.5,
+        ])
+        .fill(0xfacc15)
+        .stroke({ color: 0x713f12, width: 1.3, join: 'round' });
+      // Brown tail root patch
+      backG.poly([-12, -11, -16.8, -13.6, -15.2, -16.5, -10.5, -13.5]).fill(0x92400e);
+      // Left tall ear w/ black tip
+      backG
+        .moveTo(-9.5, -34.5)
+        .quadraticCurveTo(-18.5, -42.5, -16.2, -46.2)
+        .quadraticCurveTo(-11.2, -45.5, -4.5, -36.5)
+        .closePath()
+        .fill(0xfacc15)
+        .stroke({ color: 0x713f12, width: 1.3, join: 'round' });
+      backG
+        .moveTo(-13.8, -41.2)
+        .quadraticCurveTo(-17.0, -44.2, -16.2, -46.2)
+        .quadraticCurveTo(-12.6, -45.8, -9.8, -41.8)
+        .closePath()
+        .fill(0x18181b);
+      // Right tall ear w/ black tip
+      backG
+        .moveTo(9.5, -34.5)
+        .quadraticCurveTo(18.5, -42.5, 16.2, -46.2)
+        .quadraticCurveTo(11.2, -45.5, 4.5, -36.5)
+        .closePath()
+        .fill(0xfacc15)
+        .stroke({ color: 0x713f12, width: 1.3, join: 'round' });
+      backG
+        .moveTo(13.8, -41.2)
+        .quadraticCurveTo(17.0, -44.2, 16.2, -46.2)
+        .quadraticCurveTo(12.6, -45.8, 9.8, -41.8)
+        .closePath()
+        .fill(0x18181b);
+
+      // Front: bright yellow hoodie/onesie + twin brown stripes + iconic round red cheeks!
+      drawFittedTunicPath(frontG, topY, -0.2)
+        .fill(0xfacc15)
+        .stroke({ color: 0x713f12, width: 2.0, join: 'round' });
+      // Cream cozy belly patch
+      frontG.ellipse(0, -12.6, 8.2, 5.2).fill(0xfef08a);
+      // Twin classic Pikachu brown side accent stripes
+      frontG.roundRect(-13.8, -16.2, 6.2, 2.5, 1.2).fill(0x92400e);
+      frontG.roundRect(-13.2, -11.4, 5.8, 2.4, 1.2).fill(0x92400e);
+      // Subtle yellow hood brow band + tiny lightning zip pull
+      frontG.moveTo(-12.8, -33.6).quadraticCurveTo(0, -37.2, 12.8, -33.6).stroke({ color: 0xca8a04, width: 2.0, cap: 'round' });
+      frontG.poly([0, -19.2, -2.0, -15.4, 0.2, -15.4, -0.8, -11.8, 2.2, -16.0, 0.0, -16.0]).fill(0xf59e0b).stroke({ color: 0x713f12, width: 0.65 });
+      // Iconic bright crimson round cheek pouches below visor sides
+      frontG.circle(-4.2, -21.8, 2.8).fill(0xef4444).stroke({ color: 0x991b1b, width: 0.7 });
+      frontG.circle(13.2, -21.8, 2.4).fill(0xef4444).stroke({ color: 0x991b1b, width: 0.7 });
+      frontG.circle(-5.0, -22.6, 0.75).fill({ color: 0xfecaca, alpha: 0.85 });
+      return { visible: true };
+    }
+
+    case 'ani_conan_detective': {
+      // Back: iconic dark-brown spiky hair with swept cowlick ahoge!
+      backG
+        .poly([
+          -14.2, -30, -18.5, -35.8, -13.0, -37.2, -14.2, -43.5, -6.5, -38.8,
+          -2.2, -44.2, 2.2, -39.5, 9.5, -45.2, 8.8, -38.5, 16.5, -41.0, 14.0, -34.2, 16.5, -30,
+        ])
+        .fill(0x452b1f)
+        .stroke({ color: 0x1c1917, width: 1.2, join: 'round' });
+      // Royal blue suit collar backing
+      backG.moveTo(-14.5, -21).quadraticCurveTo(0, -18, 14.5, -21).stroke({ color: 0x1e3a8a, width: 2.0 });
+
+      // Front: Conan brown bangs + round glasses + royal blue blazer + white shirt + iconic red bowtie!
+      frontG
+        .moveTo(-13.6, -33.0)
+        .quadraticCurveTo(-12.5, -38.2, 0, -38.2)
+        .quadraticCurveTo(12.5, -38.2, 13.6, -33.0)
+        .quadraticCurveTo(8.5, -35.2, 4.5, -33.0)
+        .quadraticCurveTo(0.2, -36.0, -4.2, -33.0)
+        .quadraticCurveTo(-8.8, -35.5, -13.6, -33.0)
+        .closePath()
+        .fill(0x5b3a29)
+        .stroke({ color: 0x1c1917, width: 0.95, join: 'round' });
+      // Iconic round detective glasses frames with crisp specular white gleam
+      frontG.circle(3.4, -27.6, 4.5).stroke({ color: 0x111827, width: 1.25 });
+      frontG.circle(11.4, -27.6, 4.3).stroke({ color: 0x111827, width: 1.25 });
+      frontG.moveTo(7.7, -27.8).lineTo(7.2, -27.8).stroke({ color: 0x111827, width: 1.3 });
+      frontG.moveTo(-1.2, -27.8).lineTo(-10.5, -28.8).stroke({ color: 0x111827, width: 1.0 });
+      frontG.circle(2.1, -29.0, 1.4).fill({ color: 0xffffff, alpha: 0.65 });
+      frontG.circle(10.2, -29.0, 1.3).fill({ color: 0xffffff, alpha: 0.65 });
+
+      // Royal blue detective blazer + grey shorts hem
+      drawFittedTunicPath(frontG, topY, -0.2)
+        .fill(0x1d4ed8)
+        .stroke({ color: 0x172554, width: 2.0, join: 'round' });
+      // Subtle navy right-side fold shadow
+      frontG
+        .moveTo(5.6, topY + 0.6)
+        .lineTo(13.8, topY + 0.6)
+        .lineTo(13.8, -18.8)
+        .bezierCurveTo(13.8, -9.8, 9.6, -6.7, 3.8, -6.2)
+        .bezierCurveTo(7.4, -10.5, 7.2, -15.5, 5.6, topY + 0.6)
+        .closePath()
+        .fill({ color: 0x1e3a8a, alpha: 0.52 });
+      // Crisp white shirt triangle + notched blue lapels
+      frontG.poly([-4.8, -20.5, 4.8, -20.5, 0, -11.4]).fill(0xf8fafc);
+      frontG.poly([-9.2, -20.5, -4.8, -20.5, -0.8, -10.5, -4.8, -11.8]).fill(0x2563eb).stroke({ color: 0x172554, width: 0.75 });
+      frontG.poly([9.2, -20.5, 4.8, -20.5, 0.8, -10.5, 4.8, -11.8]).fill(0x2563eb).stroke({ color: 0x172554, width: 0.75 });
+      // Iconic bright crimson voice-changing bowtie!
+      frontG.poly([0, -18.6, -6.0, -20.8, -5.8, -15.6]).fill(0xdc2626).stroke({ color: 0x7f1d1d, width: 0.85, join: 'round' });
+      frontG.poly([0, -18.6, 6.0, -20.8, 5.8, -15.6]).fill(0xdc2626).stroke({ color: 0x7f1d1d, width: 0.85, join: 'round' });
+      frontG.roundRect(-1.5, -19.8, 3.0, 3.0, 0.8).fill(0xef4444).stroke({ color: 0x7f1d1d, width: 0.7 });
+      // Gold blazer buttons + white pocket square
+      frontG.circle(-3.0, -10.0, 1.1).fill(0xfacc15).stroke({ color: 0x92400e, width: 0.55 });
+      frontG.circle(3.0, -10.0, 1.1).fill(0xfacc15).stroke({ color: 0x92400e, width: 0.55 });
+      frontG.poly([5.8, -14.2, 9.6, -14.8, 9.2, -12.8, 5.8, -12.8]).fill(0xf8fafc);
+      // Grey shorts accent at very bottom edge
+      frontG
+        .moveTo(-12.2, -7.8)
+        .quadraticCurveTo(0, -4.6, 12.2, -7.8)
+        .lineTo(11.6, -5.8)
+        .quadraticCurveTo(0, -3.6, -11.6, -5.8)
+        .closePath()
+        .fill(0x64748b);
+      return { visible: true };
+    }
+
     default:
       return { visible: false };
   }
