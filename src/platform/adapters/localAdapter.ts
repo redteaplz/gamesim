@@ -29,6 +29,7 @@ const PRIV_STATES_PREFIX = 'partyhub_pstate_v1_';
 const PRIV_ACTIONS_PREFIX = 'partyhub_paction_v1_';
 const DRAW_STROKES_PREFIX = 'partyhub_draw_v1_';
 const GAME_CHAT_PREFIX = 'partyhub_gchat_v1_';
+const PLAZA_CHAT_PREFIX = 'partyhub_pchat_v1_';
 const HISTORY_STORAGE_KEY = 'partyhub_history_v1';
 const USER_KEY = 'partyhub_local_user_id_v1';
 const CHANNEL_NAME = 'partyhub_realtime_v1';
@@ -129,6 +130,14 @@ export class LocalRoomAdapter implements RoomAdapter {
     string,
     Set<(messages: GameChatMessage[]) => void>
   >();
+  private plazaChatListeners = new Map<
+    string,
+    Set<{
+      cb: (messages: GameChatMessage[], addedMessage: GameChatMessage | null) => void;
+      limit: number;
+      seenIds: Set<string>;
+    }>
+  >();
 
   constructor() {
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -150,6 +159,8 @@ export class LocalRoomAdapter implements RoomAdapter {
             const bucket = event.data?.bucket as string | undefined;
             if (bucket) this.emitGameChat(code, bucket);
             else this.emitAllGameChats(code);
+          } else if (kind === 'pchat') {
+            this.emitPlazaChat(code);
           } else {
             this.emit(code);
           }
@@ -171,6 +182,8 @@ export class LocalRoomAdapter implements RoomAdapter {
           this.emitDrawStrokes(event.key.slice(DRAW_STROKES_PREFIX.length));
         } else if (event.key.startsWith(GAME_CHAT_PREFIX)) {
           this.emitAllGameChats(event.key.slice(GAME_CHAT_PREFIX.length));
+        } else if (event.key.startsWith(PLAZA_CHAT_PREFIX)) {
+          this.emitPlazaChat(event.key.slice(PLAZA_CHAT_PREFIX.length));
         }
       });
     }
@@ -198,6 +211,10 @@ export class LocalRoomAdapter implements RoomAdapter {
 
   private getGameChatKey(code: string): string {
     return `${GAME_CHAT_PREFIX}${code.toUpperCase()}`;
+  }
+
+  private getPlazaChatKey(code: string): string {
+    return `${PLAZA_CHAT_PREFIX}${code.toUpperCase()}`;
   }
 
   private readPrivateStates(
@@ -320,6 +337,7 @@ export class LocalRoomAdapter implements RoomAdapter {
     try {
       if (!room) {
         localStorage.removeItem(this.getRoomKey(upper));
+        localStorage.removeItem(this.getPlazaChatKey(upper));
         localStorage.removeItem(this.getQuizKey(upper));
         localStorage.removeItem(this.getPrivateStatesKey(upper));
         localStorage.removeItem(this.getPrivateActionsKey(upper));
@@ -1263,6 +1281,114 @@ export class LocalRoomAdapter implements RoomAdapter {
     if (!(bucket in all)) return;
     delete all[bucket];
     this.writeGameChat(code, Object.keys(all).length > 0 ? all : null, bucket);
+  }
+
+  private readPlazaChat(
+    code: string
+  ): Record<string, Omit<GameChatMessage, 'id'>> {
+    try {
+      const raw = localStorage.getItem(this.getPlazaChatKey(code));
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<
+        string,
+        Omit<GameChatMessage, 'id'>
+      >;
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private writePlazaChat(
+    code: string,
+    all: Record<string, Omit<GameChatMessage, 'id'>> | null
+  ): void {
+    const upper = code.toUpperCase();
+    try {
+      if (!all || Object.keys(all).length === 0) {
+        localStorage.removeItem(this.getPlazaChatKey(upper));
+      } else {
+        localStorage.setItem(this.getPlazaChatKey(upper), JSON.stringify(all));
+      }
+    } catch {
+      // ignore quota error
+    }
+    this.emitPlazaChat(upper);
+    try {
+      this.channel?.postMessage({ kind: 'pchat', code: upper });
+    } catch {
+      // ignore
+    }
+  }
+
+  private emitPlazaChat(code: string): void {
+    const upper = code.toUpperCase();
+    const set = this.plazaChatListeners.get(upper);
+    if (!set || set.size === 0) return;
+    const allList = this.toSortedChatList(this.readPlazaChat(upper));
+    for (const entry of set) {
+      const sliced =
+        allList.length > entry.limit ? allList.slice(allList.length - entry.limit) : allList;
+      let added: GameChatMessage | null = null;
+      for (const m of sliced) {
+        if (!entry.seenIds.has(m.id)) {
+          entry.seenIds.add(m.id);
+          added = m;
+        }
+      }
+      entry.cb(sliced, added);
+    }
+  }
+
+  async sendPlazaChatMessage(
+    code: string,
+    msgId: string,
+    payload: { uid: string; name: string; color?: string; text: string }
+  ): Promise<void> {
+    const all = this.readPlazaChat(code);
+    all[msgId] = {
+      uid: payload.uid,
+      name: payload.name.slice(0, 20),
+      ...(payload.color ? { color: payload.color } : {}),
+      text: payload.text.slice(0, 80),
+      at: this.getServerNow(),
+    };
+    const entries = Object.entries(all).sort(
+      (a, b) => (Number(a[1]?.at) || 0) - (Number(b[1]?.at) || 0)
+    );
+    const trimmed =
+      entries.length > 100
+        ? Object.fromEntries(entries.slice(entries.length - 100))
+        : all;
+    this.writePlazaChat(code, trimmed);
+  }
+
+  subscribePlazaChat(
+    code: string,
+    onUpdate: (messages: GameChatMessage[], addedMessage: GameChatMessage | null) => void,
+    limit = 50
+  ): () => void {
+    const upper = code.toUpperCase();
+    const safeLimit = Math.max(10, Math.min(100, limit));
+    const allList = this.toSortedChatList(this.readPlazaChat(upper));
+    const initial =
+      allList.length > safeLimit ? allList.slice(allList.length - safeLimit) : allList;
+    const seenIds = new Set(initial.map((m) => m.id));
+    const entry = { cb: onUpdate, limit: safeLimit, seenIds };
+
+    let set = this.plazaChatListeners.get(upper);
+    if (!set) {
+      set = new Set();
+      this.plazaChatListeners.set(upper, set);
+    }
+    set.add(entry);
+    onUpdate(initial, null);
+    return () => {
+      set?.delete(entry);
+      if (set && set.size === 0) {
+        this.plazaChatListeners.delete(upper);
+      }
+    };
   }
 
   async recordHistory(entry: GameHistoryEntry): Promise<void> {

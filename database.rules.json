@@ -138,6 +138,17 @@
         }
       }
     },
+    "plazaChat": {
+      "$roomCode": {
+        ".indexOn": ["at"],
+        ".read": "auth != null && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists())",
+        ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()",
+        "$msgId": {
+          ".write": "auth != null && !data.exists() && root.child('rooms/' + $roomCode + '/meta').exists() && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && newData.child('uid').val() === auth.uid",
+          ".validate": "newData.hasChildren(['uid', 'name', 'text', 'at']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 20 && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 80 && newData.child('at').val() === now"
+        }
+      }
+    },
     "appConfig": {
       "theme": {
         ".read": true,
