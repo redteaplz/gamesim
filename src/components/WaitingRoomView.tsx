@@ -2039,11 +2039,11 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
       return;
     }
 
-    const participants = isNewYear ? readyParticipants : players;
-    const playingIdsPatch: string[] | null = isNewYear
+    let participants = isNewYear ? readyParticipants : players;
+    let playingIdsPatch: string[] | null = isNewYear
       ? participants.map((p) => p.id)
       : null;
-    const playingMapPatch: Record<string, boolean> | null = playingIdsPatch
+    let playingMapPatch: Record<string, boolean> | null = playingIdsPatch
       ? Object.fromEntries(playingIdsPatch.map((id) => [id, true]))
       : null;
 
@@ -2076,7 +2076,33 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
 
     await new Promise((resolve) => window.setTimeout(resolve, 720));
 
+    // Re-read live players after the 720ms seating animation so departed/unreadied players aren't included
+    const latestPlayers = playersRef.current;
+    participants = isNewYear
+      ? (() => {
+          const hostP = latestPlayers.find((p) => p.id === room.meta.hostId);
+          const readyOthers = latestPlayers.filter(
+            (p) => p.id !== room.meta.hostId && p.online !== false && p.ready
+          );
+          return hostP ? [hostP, ...readyOthers] : readyOthers;
+        })()
+      : latestPlayers;
+    playingIdsPatch = isNewYear ? participants.map((p) => p.id) : null;
+    playingMapPatch = playingIdsPatch
+      ? Object.fromEntries(playingIdsPatch.map((id) => [id, true]))
+      : null;
+
     const activeModule = getGameModule(room.meta.gameId);
+    const liveActiveCount = participants.filter(
+      (p) => p.online !== false || p.isBot
+    ).length;
+    const postDelayValidationErr = activeModule.validateStart?.(liveActiveCount);
+    if (postDelayValidationErr) {
+      window.alert(postDelayValidationErr);
+      setHostStarting(false);
+      return;
+    }
+
     if (activeModule.prepareStartPatch) {
       const startedAt = adapter.getServerNow();
       const moduleSettings = (

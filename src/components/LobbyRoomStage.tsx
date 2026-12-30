@@ -456,6 +456,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const pendingPoseTimerRef = useRef<number | null>(null);
   const pendingPoseRef = useRef<PlayerLobbyPose | null>(null);
   const getNowRef = useRef<() => number>(getNow ?? Date.now);
+  const collectedDreamIdsRef = useRef<string[]>([]);
   const livePoseStateRef = useRef<{
     isWaiting: boolean;
     hostStarting: boolean;
@@ -683,6 +684,9 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       specialLogs: keptSpecial.slice(0, 20),
     };
   }, [hotpotFeed]);
+  useEffect(() => {
+    collectedDreamIdsRef.current = collectedDreamIds;
+  }, [collectedDreamIds]);
 
   const [hotpotToasts, setHotpotToasts] = useState<HotpotLogEntry[]>([]);
   const toastTimersRef = useRef<Map<string, number>>(new Map());
@@ -1106,6 +1110,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                   engineRef.current?.triggerDogInteract();
                 }
               }
+            } else if (
+              (em.startsWith('🤝') || em.includes('跟邊牧握手')) &&
+              p.id !== currentUserId &&
+              seenDogPoseRef.current.get(p.id) !== poseTs
+            ) {
+              seenDogPoseRef.current.set(p.id, poseTs);
+              if (isSameMap) {
+                engineRef.current?.triggerDogShake();
+              }
             }
           }
           const hasActiveTimedEffect =
@@ -1332,6 +1345,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           (v.cheersUntil !== undefined && clockNow < v.cheersUntil + 220) ||
           (v.effectUntil !== undefined && clockNow < v.effectUntil + 220)
       ) ||
+        (fortuneCooldownUntil > clockNow) ||
         sortedPlayers.some(
           (p) =>
             (typeof p.nyBuff?.until === 'number' &&
@@ -1339,9 +1353,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             (typeof p.nyBuff?.petShowAt === 'number' &&
               clockNow < p.nyBuff.petShowAt + 250) ||
             (typeof p.soupBuff?.until === 'number' &&
-              clockNow < p.soupBuff.until + 250)
+              clockNow < p.soupBuff.until + 250) ||
+            (typeof p.soupBuff?.happyUntil === 'number' &&
+              clockNow < p.soupBuff.happyUntil + 250)
         )),
-    [isWaiting, visuals, clockNow, sortedPlayers]
+    [isWaiting, visuals, clockNow, fortuneCooldownUntil, sortedPlayers]
   );
 
   useEffect(() => {
@@ -1492,7 +1508,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const isReadyLocked = openPlaza && isCurrentReadyNonHost;
   useEffect(() => {
     isReadyLockedRef.current = isReadyLocked;
-    if (isReadyLocked) {
+    if (isReadyLocked || !isWaiting || hostStarting) {
       if (pendingPoseTimerRef.current !== null) {
         window.clearTimeout(pendingPoseTimerRef.current);
         pendingPoseTimerRef.current = null;
@@ -1519,11 +1535,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       }
       setRoomTransition(null);
       setGachaponOpen(false);
+      setFortuneModalOpen(false);
       setPetMenu(null);
       setGardenWalkCancelTick((t) => t + 1);
       onCancelPendingProp?.();
     }
-  }, [isReadyLocked, onCancelPendingProp]);
+  }, [isReadyLocked, isWaiting, hostStarting, onCancelPendingProp]);
 
   const guardReadyLock = (): boolean => {
     if (!isReadyLockedRef.current) return false;
@@ -1764,6 +1781,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         });
         pendingFortuneWalkTimerRef.current = window.setTimeout(() => {
           pendingFortuneWalkTimerRef.current = null;
+          const live = livePoseStateRef.current;
+          if (!live.isWaiting || live.hostStarting || isReadyLockedRef.current) return;
           const liveMe = latestMeRef.current;
           onMovePose({
             x: targetSpot.x,
@@ -1948,6 +1967,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       estimateWalkWaitMs(curX, curY, doorX, doorY, { openPlaza: true, maxMs: 6500 }) + 1800
     );
     const checkArrival = () => {
+      const live = livePoseStateRef.current;
+      if (!live.isWaiting || live.hostStarting || isReadyLockedRef.current) {
+        roomTransitionTimerRef.current = null;
+        setRoomTransition(null);
+        return;
+      }
       const pos = engineRef.current?.getPlayerPosition(currentUserId);
       const d = pos ? Math.hypot(doorX - pos.x, doorY - pos.y) : 0;
       const elapsed = Date.now() - walkStartedAt;
@@ -2211,7 +2236,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       }
       const now = getNowRef.current();
       const liveMe = latestMeRef.current;
-      const carriedNow = getIngredientById(liveMe?.pos?.carry) ?? carriedAtClick;
+      const carriedNow = getIngredientById(liveMe?.pos?.carry);
       if (carriedNow?.id === 'sea_bream' || carriedNow?.id === 'cat_food') {
         engineRef.current?.triggerCatFeed(carriedNow.id);
       } else {
@@ -2229,7 +2254,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               : nextScore === 3
                 ? ' 貓咪吃太多開始發福啦！（玩逗貓棒可變瘦）'
                 : '';
-        if (!collectedDreamIds.includes('king_crab')) {
+        if (!collectedDreamIdsRef.current.includes('king_crab')) {
           const kingCrab = getIngredientById('king_crab');
           if (!kingCrab) return;
           sfx.newyearFanfare();
@@ -2371,7 +2396,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       }
       const now = getNowRef.current();
       const liveMe = latestMeRef.current;
-      const carriedNow = getIngredientById(liveMe?.pos?.carry) ?? carriedAtClick;
+      const carriedNow = getIngredientById(liveMe?.pos?.carry);
       if (carriedNow?.id === 'fresh_beef' || carriedNow?.id === 'dog_food') {
         engineRef.current?.triggerDogFeed(carriedNow.id);
       } else {
@@ -2379,7 +2404,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       }
 
       if (carriedNow?.id === 'fresh_beef') {
-        if (!collectedDreamIds.includes('dragon_bone_broth')) {
+        if (!collectedDreamIdsRef.current.includes('dragon_bone_broth')) {
           const broth = getIngredientById('dragon_bone_broth');
           if (!broth) return;
           sfx.newyearFanfare();
@@ -2417,21 +2442,23 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         return;
       }
 
-      sfx.powerup();
-      lastMoveSentAtRef.current = Date.now();
-      onMovePose?.({
-        x: spotX,
-        y: spotY,
-        c: null,
-        pr: null,
-        em: '🐶 邊牧開心地吃掉了狗骨頭！',
-        ef: null,
-        r: 'plaza',
-        carry: null,
-        hp: liveMe?.pos?.hp ?? null,
-        t: now,
-      });
-      showPlazaNotice('🐶 邊牧超開心地啃完狗骨頭，尾巴搖個不停！');
+      if (carriedNow?.id === 'dog_food') {
+        sfx.powerup();
+        lastMoveSentAtRef.current = Date.now();
+        onMovePose?.({
+          x: spotX,
+          y: spotY,
+          c: null,
+          pr: null,
+          em: '🐶 邊牧開心地吃掉了狗骨頭！',
+          ef: null,
+          r: 'plaza',
+          carry: null,
+          hp: liveMe?.pos?.hp ?? null,
+          t: now,
+        });
+        showPlazaNotice('🐶 邊牧超開心地啃完狗骨頭，尾巴搖個不停！');
+      }
     };
 
     if (waitMs === 0) {
@@ -2775,9 +2802,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     const existingBuff = latestMeRef.current?.soupBuff;
     const activeExisting = Boolean(existingBuff && existingBuff.until > now);
     const keptEffects = activeExisting && Array.isArray(existingBuff?.effects)
-      ? existingBuff!.effects
+      ? existingBuff!.effects.filter((ef) => ef !== 'ac_happy')
       : [];
     const keptCatVariant = activeExisting ? existingBuff?.catVariant : undefined;
+    const keptHappyUntil =
+      typeof existingBuff?.happyUntil === 'number' && existingBuff.happyUntil > now
+        ? existingBuff.happyUntil
+        : null;
 
     if (dreamCount < 8) {
       sfx.coffeeSip();
@@ -2787,10 +2818,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       onUpdatePlazaPlayer?.({
         soupBuff: {
           effects: keptEffects,
-          until: Math.max(activeExisting ? existingBuff!.until : 0, now + 2800),
+          until: activeExisting ? existingBuff!.until : now + 2800,
           dead: activeExisting ? Boolean(existingBuff?.dead) : false,
           t: now,
           ...(keptCatVariant ? { catVariant: keptCatVariant } : {}),
+          ...(keptHappyUntil ? { happyUntil: keptHappyUntil } : {}),
           sipAt: now,
           sipHappy: false,
         },
@@ -2800,16 +2832,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
 
     sfx.newyearFanfare();
     showPlazaNotice('🌸 集滿 8 種夢幻食材！喝下黃金神湯，獲得「開心小花」特效（10s）！');
-    const nextEffects = keptEffects.includes('ac_happy')
-      ? keptEffects
-      : [...keptEffects, 'ac_happy' as const];
     onUpdatePlazaPlayer?.({
       soupBuff: {
-        effects: nextEffects,
-        until: now + 10_000,
+        effects: keptEffects,
+        until: activeExisting ? existingBuff!.until : now,
         dead: false,
         t: now,
         ...(keptCatVariant ? { catVariant: keptCatVariant } : {}),
+        happyUntil: now + 10_000,
         sipAt: now,
         sipHappy: true,
       },
@@ -3171,7 +3201,12 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         catFormVariant: player.soupBuff?.catVariant ?? 'tabby',
         soupSipAt: player.soupBuff?.sipAt ?? null,
         soupSipHappy: Boolean(player.soupBuff?.sipHappy),
-        isAcHappy: activeSoupEffects.includes('ac_happy'),
+        isAcHappy:
+          activeSoupEffects.includes('ac_happy') ||
+          Boolean(
+            typeof player.soupBuff?.happyUntil === 'number' &&
+              player.soupBuff.happyUntil > clockNow
+          ),
         trailKind:
           (player.nyTrail as
             | 'snow_step'
@@ -4401,6 +4436,11 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           const clearGachaPose =
             currentPlayer?.pos?.pr === 'coffee' ||
             currentPlayer?.pos?.em === '🎰 轉蛋中...';
+          const prevHappyUntil =
+            typeof currentPlayer?.soupBuff?.happyUntil === 'number' &&
+            currentPlayer.soupBuff.happyUntil > now
+              ? currentPlayer.soupBuff.happyUntil
+              : null;
           onUpdatePlazaPlayer?.(
             {
               soupBuff: {
@@ -4409,6 +4449,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 dead: false,
                 t: now,
                 ...(pickedCat ? { catVariant: pickedCat.id } : {}),
+                ...(prevHappyUntil ? { happyUntil: prevHappyUntil } : {}),
               },
               ...(clearGachaPose
                 ? {

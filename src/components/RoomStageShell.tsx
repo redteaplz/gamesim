@@ -743,7 +743,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
               }
               await adapter.patchRoom(
                 room.meta.code,
-                gameModule.buildReturnToWaitingPatch(gameRoom, adapter.getServerNow())
+                gameModule.buildReturnToWaitingPatch(room, adapter.getServerNow())
               );
             };
             const onReplay = gameModule.prepareStartPatch

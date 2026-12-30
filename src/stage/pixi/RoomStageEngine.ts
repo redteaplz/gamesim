@@ -1425,6 +1425,10 @@ export class RoomStageEngine {
     this.cat.container.visible = !isGarden;
     this.dog.container.visible = !isGarden;
     this.petBrawlG.visible = !isGarden;
+    this.frisbeeG.visible = !isGarden;
+    if (isGarden) {
+      this.frisbeeG.clear();
+    }
     if (!isGarden) {
       const seed = snap.catSeed ?? 'lobby';
       const openPlazaFlag = Boolean(snap.openPlaza);
