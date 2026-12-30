@@ -160,7 +160,7 @@ describe('takeFiveLogic', () => {
       winnerIds: undefined as unknown as typeof state.winnerIds,
     };
     const res = resolveTakeFivePlays({
-      startRows: strippedState.rows,
+      startRows: [[10], [20], [30], [40]],
       players: strippedState.players,
       plays: [
         { uid: 'p1', card: 50 },

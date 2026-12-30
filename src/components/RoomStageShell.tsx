@@ -762,9 +762,9 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
                   const activeCount = gamePlayers.filter(
                     (p) => p.online !== false || p.isBot
                   ).length;
-                  const validationError = gameModule.validateStart?.(activeCount);
-                  if (validationError) {
-                    window.alert(validationError);
+                  const validation = gameModule.validateStart(activeCount);
+                  if (!validation.ok) {
+                    window.alert(validation.reason || '人數不符合開局條件');
                     return;
                   }
                   const startedAt = adapter.getServerNow();

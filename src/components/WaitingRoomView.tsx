@@ -2096,9 +2096,9 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     const liveActiveCount = participants.filter(
       (p) => p.online !== false || p.isBot
     ).length;
-    const postDelayValidationErr = activeModule.validateStart?.(liveActiveCount);
-    if (postDelayValidationErr) {
-      window.alert(postDelayValidationErr);
+    const postDelayValidation = activeModule.validateStart(liveActiveCount);
+    if (!postDelayValidation.ok) {
+      window.alert(postDelayValidation.reason || '人數不符合開局條件');
       setHostStarting(false);
       return;
     }
