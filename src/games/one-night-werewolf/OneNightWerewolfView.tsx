@@ -20,6 +20,7 @@ import type { RoomAdapter, RoomData } from '../../platform/types';
 import { generateId, sfx } from '../../platform/utils';
 import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
 import { InGameChatPanel } from '../card-core/InGameChatPanel';
+import { computeOpponentArcSeats } from '../card-core/tableLayout';
 import {
   isPlayerOfflinePastGrace,
   pruneProcessedIds,
@@ -467,6 +468,23 @@ type WerewolfActionInput =
     return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`;
   };
 
+  const orderedOpponents = useMemo(() => {
+    if (!gameState) return [];
+    const order = gameState.playerOrder || [];
+    const myIdx = order.indexOf(currentUserId);
+    const rotated =
+      myIdx >= 0 ? [...order.slice(myIdx + 1), ...order.slice(0, myIdx)] : order;
+    return rotated
+      .filter((id) => id !== currentUserId)
+      .map((id) => gameState.players[id])
+      .filter(Boolean);
+  }, [gameState, currentUserId]);
+
+  const opponentSeats = useMemo(
+    () => computeOpponentArcSeats(orderedOpponents.length),
+    [orderedOpponents.length]
+  );
+
   if (!gameState) {
     return (
       <div className="rounded-3xl border border-indigo-400/30 bg-slate-950/90 p-8 text-center text-sm font-bold text-indigo-100 shadow-xl">
@@ -674,343 +692,424 @@ type WerewolfActionInput =
         })}
       </div>
 
-      {/* Private Secret Role Card (shown for watched player perspective in spectator mode) */}
-      {myRoleMeta && phase !== 'finished' && (
-        <div
-          className={`rounded-2xl border p-3 ${myRoleMeta.accentBg} ${myRoleMeta.accentBorder}`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="text-2xl">{revealSecret ? myRoleMeta.emoji : '🂠'}</span>
-              <div>
-                <div className="text-[10px] font-bold text-white/70">
-                  {readOnly ? `「${myPublic?.name || '玩家'}」的初始秘密身分` : '你的初始秘密身分'}
-                </div>
-                <div className={`text-base font-black ${myRoleMeta.accentText}`}>
-                  {revealSecret ? `${myRoleMeta.name}（${myRoleMeta.teamLabel}）` : '已隱藏'}
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setRevealSecret((v) => !v)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/20 bg-black/30 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-black/50"
-            >
-              {revealSecret ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              {revealSecret ? '遮蔽' : '查看'}
-            </button>
-          </div>
-          {revealSecret && (
-            <>
-              <p className="mt-2 text-xs leading-relaxed text-white/85">{myRoleMeta.shortDesc}</p>
-              {privateState?.nightResult && (
-                <div className="mt-2 rounded-xl border border-amber-300/40 bg-black/35 px-3 py-2 text-xs font-extrabold text-amber-200">
-                  🔎 夜晚情報：{privateState.nightResult}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+      {/* ========== ACTIVE TABLETOP BOARD (matching Time Bomb / Night of the Ninja) ========== */}
+      {phase !== 'finished' && (() => {
+        const canPickPlayersOnTable = Boolean(
+          canDoNightAction &&
+            myRoleMeta &&
+            (myRoleMeta.actionType === 'robber' ||
+              myRoleMeta.actionType === 'troublemaker' ||
+              (myRoleMeta.actionType === 'seer' && seerMode === 'player'))
+        );
+        const canPickCenterOnTable = Boolean(
+          canDoNightAction &&
+            myRoleMeta &&
+            (myRoleMeta.actionType === 'drunk' ||
+              (myRoleMeta.actionType === 'wolf' && Boolean(privateState?.isLoneWolf)) ||
+              (myRoleMeta.actionType === 'seer' && seerMode === 'center'))
+        );
+        const playerMaxPick = myRoleMeta?.actionType === 'troublemaker' ? 2 : 1;
+        const centerMaxPick = myRoleMeta?.actionType === 'seer' ? 2 : 1;
 
-      {/* NIGHT ACTION INTERACTION PANEL */}
-      {phase === 'night' && (
-        <div className="space-y-3 rounded-2xl border border-indigo-400/30 bg-black/25 p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-            <span className="text-indigo-200">
-              {canDoNightAction
-                ? '輪到你的夜晚能力，請選擇目標後送出！'
-                : readOnly
-                  ? '夜晚進行中，玩家正在秘密執行能力...'
-                  : '等待其他玩家完成夜晚行動...'}
-            </span>
-            <span className="rounded-full bg-indigo-500/30 px-2.5 py-0.5 text-[11px] font-black text-indigo-100">
-              已完成 {nightReadyCount}/{totalPlayers}
-            </span>
-          </div>
+        return (
+          <div className="space-y-2.5">
+            {/* Main Moonlit Village Felt Tabletop */}
+            <div className="relative min-h-[370px] overflow-hidden rounded-[32px] border-4 border-amber-500/65 bg-radial from-[#26235c] via-[#141436] to-[#08091a] px-3 py-4 text-white shadow-xl sm:min-h-[410px] sm:px-6">
+              {/* Ambient moonlight & tabletop compass rings */}
+              <div className="pointer-events-none absolute left-1/2 top-1/2 h-52 w-52 -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-300/12 blur-2xl" />
+              <div className="pointer-events-none absolute inset-5 rounded-full border border-amber-300/15" />
+              <div className="pointer-events-none absolute inset-12 rounded-full border border-dashed border-indigo-200/12" />
 
-          {canDoNightAction && myRoleMeta && (
-            <div className="space-y-3">
-              {myRoleMeta.actionType === 'seer' && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSeerMode('player');
-                      setSelectedCenters([]);
-                    }}
-                    className={`cursor-pointer rounded-xl border px-3 py-2 text-xs font-black transition ${
-                      seerMode === 'player'
-                        ? 'border-indigo-300 bg-indigo-500 text-white'
-                        : 'border-white/15 bg-white/5 text-white/80'
-                    }`}
-                  >
-                    查驗 1 位玩家
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSeerMode('center');
-                      setSelectedPlayers([]);
-                    }}
-                    className={`cursor-pointer rounded-xl border px-3 py-2 text-xs font-black transition ${
-                      seerMode === 'center'
-                        ? 'border-indigo-300 bg-indigo-500 text-white'
-                        : 'border-white/15 bg-white/5 text-white/80'
-                    }`}
-                  >
-                    查驗 2 張中央底牌
-                  </button>
-                </div>
-              )}
+              {/* Opponent Seats Arc */}
+              <div className="relative z-10 flex min-h-[155px] flex-wrap items-start justify-center gap-2.5 sm:block sm:min-h-[215px]">
+                {orderedOpponents.map((opp, idx) => {
+                  const seat = opponentSeats[idx] || { x: 50, y: 20, side: 'top' };
+                  const isPickedForNight = canPickPlayersOnTable && selectedPlayers.includes(opp.id);
+                  const isVotedByMe = !readOnly && phase === 'voting' && myLocalVote === opp.id;
+                  const canVoteThis = !readOnly && phase === 'voting';
+                  const clickable = canPickPlayersOnTable || canVoteThis;
 
-              {/* Player selection grid */}
-              {(myRoleMeta.actionType === 'robber' ||
-                myRoleMeta.actionType === 'troublemaker' ||
-                (myRoleMeta.actionType === 'seer' && seerMode === 'player')) && (
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {gameState.playerOrder
-                    .filter((pid) => pid !== currentUserId)
-                    .map((pid) => {
-                      const pl = gameState.players[pid];
-                      const maxPick = myRoleMeta.actionType === 'troublemaker' ? 2 : 1;
-                      const picked = selectedPlayers.includes(pid);
-                      return (
-                        <button
-                          key={pid}
-                          type="button"
-                          onClick={() => toggleSelectPlayer(pid, maxPick)}
-                          className={`flex cursor-pointer items-center gap-2 rounded-xl border p-2 text-left transition ${
-                            picked
-                              ? 'border-amber-300 bg-amber-400/25 ring-2 ring-amber-300/60'
-                              : 'border-white/15 bg-white/5 hover:bg-white/10'
-                          }`}
-                        >
-                          <div className="h-7 w-7 shrink-0">
-                            <CrewmateBody color={pl.color} hat={pl.hat} seed={pl.id} compact />
-                          </div>
-                          <span className="truncate text-xs font-black">{pl.name}</span>
-                        </button>
-                      );
-                    })}
-                </div>
-              )}
+                  return (
+                    <div
+                      key={opp.id}
+                      style={{ left: `${seat.x}%`, top: `${seat.y}%` }}
+                      className="flex flex-col items-center sm:absolute sm:-translate-x-1/2 sm:-translate-y-1/2"
+                    >
+                      {/* Claim speech bubble above seat */}
+                      {opp.claimText && phase !== 'night' && (
+                        <div className="mb-1 max-w-[138px] truncate rounded-full border border-indigo-300/50 bg-indigo-950/90 px-2.5 py-0.5 text-[9.5px] font-black text-indigo-100 shadow-md">
+                          {opp.claimText}
+                        </div>
+                      )}
 
-              {/* Center cards selection */}
-              {(myRoleMeta.actionType === 'drunk' ||
-                (myRoleMeta.actionType === 'wolf' && Boolean(privateState?.isLoneWolf)) ||
-                (myRoleMeta.actionType === 'seer' && seerMode === 'center')) && (
-                <div className="grid grid-cols-3 gap-2">
-                  {[0, 1, 2].map((idx) => {
-                    const maxPick = myRoleMeta.actionType === 'seer' ? 2 : 1;
-                    const picked = selectedCenters.includes(idx);
-                    return (
-                      <button
-                        key={idx}
+                      <motion.button
                         type="button"
-                        onClick={() => toggleSelectCenter(idx, maxPick)}
-                        className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border py-3 transition ${
-                          picked
-                            ? 'border-amber-300 bg-amber-400/25 ring-2 ring-amber-300/60'
-                            : 'border-white/15 bg-white/5 hover:bg-white/10'
+                        disabled={!clickable}
+                        whileTap={clickable ? { scale: 0.95 } : undefined}
+                        onClick={() => {
+                          if (!clickable) return;
+                          if (canPickPlayersOnTable) {
+                            sfx.click();
+                            toggleSelectPlayer(opp.id, playerMaxPick);
+                          } else if (canVoteThis) {
+                            handleVote(opp.id);
+                          }
+                        }}
+                        className={`relative flex items-center gap-1.5 rounded-2xl border px-2.5 py-1.5 shadow-md backdrop-blur-xs transition ${
+                          isVotedByMe
+                            ? 'scale-105 border-rose-400 bg-rose-600/35 ring-2 ring-rose-400/80'
+                            : isPickedForNight
+                              ? 'scale-105 border-amber-300 bg-amber-500/30 ring-2 ring-amber-300/80'
+                              : clickable
+                                ? 'cursor-pointer border-amber-300/55 bg-slate-900/75 hover:scale-105 hover:bg-indigo-500/30'
+                                : 'border-white/15 bg-slate-950/55'
                         }`}
                       >
-                        <span className="text-2xl">🂠</span>
-                        <span className="text-[11px] font-black">中央底牌 {idx + 1}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                        <div className="-my-3 scale-[0.55]">
+                          <CrewmateBody
+                            color={opp.color}
+                            hat={opp.hat}
+                            seed={opp.id}
+                            facing={seat.side === 'right' ? 'left' : 'right'}
+                          />
+                        </div>
+                        <div className="pr-0.5 text-left">
+                          <div className="flex items-center gap-1 text-[11px] font-black text-white">
+                            <span className="max-w-[74px] truncate">{opp.name}</span>
+                          </div>
+                          <div className="text-[9.5px] font-bold">
+                            {phase === 'night' && (
+                              <span className={opp.nightReady ? 'text-emerald-300' : 'text-white/45'}>
+                                {opp.nightReady ? '✓ 已就緒' : '🌙 行動中'}
+                              </span>
+                            )}
+                            {phase === 'day' && (
+                              <span className="text-amber-200/75">☀️ 討論中</span>
+                            )}
+                            {phase === 'voting' && (
+                              <span
+                                className={
+                                  isVotedByMe
+                                    ? 'text-rose-200'
+                                    : opp.voted
+                                      ? 'text-emerald-300'
+                                      : 'text-white/50'
+                                }
+                              >
+                                {isVotedByMe ? '🎯 已投他' : opp.voted ? '✓ 已投票' : '思考中'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </motion.button>
+                    </div>
+                  );
+                })}
+              </div>
 
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={!canSubmitNightAction}
-                  onClick={() => handleConfirmNightAction(false)}
-                  className="flex-1 cursor-pointer rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-stone-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  確認執行能力
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleConfirmNightAction(true)}
-                  className="cursor-pointer rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-xs font-bold text-white/90 hover:bg-white/20"
-                >
-                  跳過
-                </button>
+              {/* Center of Table: 3 Center Cards + Status/Action Hub */}
+              <div className="relative z-20 mx-auto mt-3 flex max-w-lg flex-col items-center gap-2.5 sm:mt-1">
+                {/* 3 Center Face-Down Role Cards laid on the felt */}
+                <div className="flex flex-col items-center gap-1">
+                  <span className="text-[10px] font-bold tracking-wide text-amber-200/80">
+                    {canPickCenterOnTable
+                      ? `中央底牌（點選 ${centerMaxPick} 張）`
+                      : '中央底牌（3 張未發出）'}
+                  </span>
+                  <div className="flex items-center justify-center gap-2.5">
+                    {[0, 1, 2].map((idx) => {
+                      const picked = canPickCenterOnTable && selectedCenters.includes(idx);
+                      return (
+                        <motion.button
+                          key={idx}
+                          type="button"
+                          disabled={!canPickCenterOnTable}
+                          whileHover={canPickCenterOnTable ? { y: -6, scale: 1.05 } : undefined}
+                          whileTap={canPickCenterOnTable ? { scale: 0.94 } : undefined}
+                          onClick={() => {
+                            if (!canPickCenterOnTable) return;
+                            sfx.click();
+                            toggleSelectCenter(idx, centerMaxPick);
+                          }}
+                          className={`relative flex h-16 w-12 flex-col items-center justify-center rounded-xl border-2 shadow-lg transition sm:h-18 sm:w-13 ${
+                            picked
+                              ? 'border-amber-300 bg-gradient-to-br from-amber-500/80 to-indigo-900 ring-2 ring-amber-300/80'
+                              : canPickCenterOnTable
+                                ? 'cursor-pointer border-amber-300/75 bg-gradient-to-br from-indigo-800 via-slate-900 to-purple-950 hover:border-amber-200'
+                                : 'cursor-default border-indigo-300/35 bg-gradient-to-br from-indigo-950 via-slate-900 to-slate-950 opacity-85'
+                          }`}
+                        >
+                          <span className="text-lg leading-none">
+                            {picked ? '✨' : '🂠'}
+                          </span>
+                          <span className="mt-1 text-[8.5px] font-black text-amber-100/90">
+                            底牌 {idx + 1}
+                          </span>
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Central Phase Action Panel */}
+                <div className="w-full rounded-2xl border border-amber-300/35 bg-slate-950/78 px-3.5 py-2.5 text-center shadow-lg backdrop-blur-xs">
+                  {phase === 'night' && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-black">
+                        <span className="text-indigo-100">
+                          {canDoNightAction
+                            ? canPickPlayersOnTable
+                              ? `🌙 點選牌桌上的 ${playerMaxPick} 位玩家（已選 ${selectedPlayers.length}/${playerMaxPick}）`
+                              : `🌙 點選中央的 ${centerMaxPick} 張底牌（已選 ${selectedCenters.length}/${centerMaxPick}）`
+                            : readOnly
+                              ? '🌙 夜晚進行中，玩家正在秘密行動...'
+                              : nightDone
+                                ? '✅ 你已完成夜晚準備，等待天亮...'
+                                : '🌙 確認身分後即可按下準備天亮'}
+                        </span>
+                        <span className="rounded-full bg-indigo-500/30 px-2 py-0.5 text-[10.5px] text-indigo-100 tabular-nums">
+                          {nightReadyCount}/{totalPlayers}
+                        </span>
+                      </div>
+
+                      {canDoNightAction && myRoleMeta?.actionType === 'seer' && (
+                        <div className="flex justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sfx.click();
+                              setSeerMode('player');
+                              setSelectedCenters([]);
+                            }}
+                            className={`cursor-pointer rounded-xl border px-3 py-1 text-[11px] font-black transition ${
+                              seerMode === 'player'
+                                ? 'border-indigo-300 bg-indigo-500 text-white'
+                                : 'border-white/15 bg-white/5 text-white/75'
+                            }`}
+                          >
+                            查驗 1 位玩家
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sfx.click();
+                              setSeerMode('center');
+                              setSelectedPlayers([]);
+                            }}
+                            className={`cursor-pointer rounded-xl border px-3 py-1 text-[11px] font-black transition ${
+                              seerMode === 'center'
+                                ? 'border-indigo-300 bg-indigo-500 text-white'
+                                : 'border-white/15 bg-white/5 text-white/75'
+                            }`}
+                          >
+                            查驗 2 張中央底牌
+                          </button>
+                        </div>
+                      )}
+
+                      {canDoNightAction && (
+                        <div className="flex flex-wrap justify-center gap-2">
+                          <button
+                            type="button"
+                            disabled={!canSubmitNightAction}
+                            onClick={() => handleConfirmNightAction(false)}
+                            className="cursor-pointer rounded-xl bg-amber-400 px-4 py-1.5 text-xs font-black text-stone-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            確認執行能力
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleConfirmNightAction(true)}
+                            className="cursor-pointer rounded-xl border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white/90 hover:bg-white/20"
+                          >
+                            跳過
+                          </button>
+                        </div>
+                      )}
+
+                      {!readOnly && !nightDone && !canDoNightAction && (
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmNightAction(true)}
+                          className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-5 py-1.5 text-xs font-black text-stone-950 shadow-sm transition hover:bg-amber-300"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" /> 確認身分／準備天亮
+                        </button>
+                      )}
+
+                      {isHost && (
+                        <div className="pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => sendAction({ type: 'advance_phase' })}
+                            className="cursor-pointer rounded-full border border-indigo-300/40 bg-indigo-500/30 px-3 py-0.5 text-[10.5px] font-black text-indigo-100 hover:bg-indigo-500/45"
+                          >
+                            提前進入白天 ☀️
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {phase === 'day' && (
+                    <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold">
+                      <span className="text-amber-200">
+                        ☀️ 天亮了！請在聊天室討論誰是狼人
+                      </span>
+                      {isHost && (
+                        <button
+                          type="button"
+                          onClick={() => sendAction({ type: 'advance_phase' })}
+                          className="cursor-pointer rounded-xl bg-rose-500 px-3.5 py-1 text-[11px] font-black text-white shadow-sm hover:bg-rose-400"
+                        >
+                          結束討論，開始投票 🗳️
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {phase === 'voting' && (
+                    <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold">
+                      <span className="text-rose-100">
+                        {readOnly
+                          ? votedCount >= totalPlayers
+                            ? `全員已投票！倒數 ${remainingSec} 秒開票`
+                            : `投票進行中（${votedCount}/${totalPlayers} 已投票）`
+                          : myLocalVote
+                            ? votedCount >= totalPlayers
+                              ? `已投「${gameState.players[myLocalVote]?.name ?? ''}」，點擊其他人可改票（${remainingSec}s 開票）`
+                              : `已投「${gameState.players[myLocalVote]?.name ?? ''}」（可改票）— ${votedCount}/${totalPlayers}`
+                            : `🗳️ 請點擊牌桌上你懷疑的玩家投票！（${votedCount}/${totalPlayers}）`}
+                      </span>
+                      {isHost && (
+                        <button
+                          type="button"
+                          onClick={() => sendAction({ type: 'advance_phase' })}
+                          className="cursor-pointer rounded-full border border-rose-300/40 bg-rose-500/40 px-3 py-0.5 text-[10.5px] font-black text-white hover:bg-rose-500/60"
+                        >
+                          立即開票
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-          )}
 
-          {!readOnly && !nightDone && !canDoNightAction && (
-            <div className="space-y-2 rounded-xl border border-white/15 bg-white/5 p-3 text-center">
-              <p className="text-xs font-bold text-indigo-100/90">
-                你的角色今晚沒有額外操作，確認完身分資訊後即可按下準備天亮。
-              </p>
-              <button
-                type="button"
-                onClick={() => handleConfirmNightAction(true)}
-                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-5 py-2 text-xs font-black text-stone-950 shadow-sm transition hover:bg-amber-300"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" /> 確認身分／準備天亮
-              </button>
-            </div>
-          )}
-
-          {isHost && (
-            <div className="pt-1 text-right">
-              <button
-                type="button"
-                onClick={() => sendAction({ type: 'advance_phase' })}
-                className="cursor-pointer rounded-full border border-indigo-300/40 bg-indigo-500/30 px-3 py-1 text-[11px] font-black text-indigo-100 hover:bg-indigo-500/45"
-              >
-                提前進入白天 ☀️
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* PLAYER GRID (Day / Voting / Night status) */}
-      {phase !== 'finished' && (
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
-          {gameState.playerOrder.map((pid) => {
-            const pl = gameState.players[pid];
-            const isMe = !readOnly && pid === currentUserId;
-            const isVotedByMe = !readOnly && phase === 'voting' && myLocalVote === pid;
-            const canVoteThis = !readOnly && phase === 'voting' && !isMe;
-            return (
-              <motion.button
-                key={pid}
-                type="button"
-                disabled={!canVoteThis}
-                whileTap={canVoteThis ? { scale: 0.96 } : undefined}
-                onClick={() => handleVote(pid)}
-                className={`relative flex flex-col items-center gap-1.5 rounded-2xl border p-3 text-center transition ${
-                  isVotedByMe
-                    ? 'border-rose-400 bg-rose-500/25 ring-2 ring-rose-400/70'
-                    : isMe
-                      ? 'border-amber-300/60 bg-amber-400/10'
-                      : canVoteThis
-                        ? 'cursor-pointer border-white/15 bg-white/5 hover:border-rose-300/70 hover:bg-rose-500/15'
-                        : 'border-white/10 bg-white/5'
+            {/* Bottom Player Tray (Secret Role + Quick Claim Controls) */}
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[1.35fr_1fr]">
+              {/* My Secret Initial Role Card */}
+              <div
+                className={`rounded-2xl border p-3 shadow-sm ${
+                  myRoleMeta
+                    ? `${myRoleMeta.accentBg} ${myRoleMeta.accentBorder}`
+                    : 'border-white/15 bg-slate-900/80'
                 }`}
               >
-                <div className="h-11 w-11">
-                  <CrewmateBody color={pl.color} hat={pl.hat} seed={pl.id} compact />
-                </div>
-                <div className="max-w-full truncate text-xs font-black">
-                  {pl.name} {isMe && <span className="text-amber-300">(你)</span>}
-                </div>
-                {phase === 'night' && isMe && (
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      nightDone
-                        ? 'bg-emerald-500/25 text-emerald-200'
-                        : 'bg-amber-400/20 text-amber-200'
-                    }`}
-                  >
-                    {nightDone ? '✓ 你已確認' : '請確認身分'}
-                  </span>
+                {myRoleMeta ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-2xl">{revealSecret ? myRoleMeta.emoji : '🂠'}</span>
+                        <div>
+                          <div className="text-[10px] font-bold text-white/70">
+                            {readOnly
+                              ? `「${myPublic?.name || '玩家'}」的初始秘密身分`
+                              : '你的初始秘密身分'}
+                          </div>
+                          <div className={`text-sm font-black sm:text-base ${myRoleMeta.accentText}`}>
+                            {revealSecret
+                              ? `${myRoleMeta.name}（${myRoleMeta.teamLabel}）`
+                              : '已遮蔽（避免旁人偷看）'}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRevealSecret((v) => !v)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/20 bg-black/30 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-black/50"
+                      >
+                        {revealSecret ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        {revealSecret ? '遮蔽' : '查看'}
+                      </button>
+                    </div>
+                    {revealSecret && (
+                      <>
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-white/85">
+                          {myRoleMeta.shortDesc}
+                        </p>
+                        {privateState?.nightResult && (
+                          <div className="mt-1.5 rounded-xl border border-amber-300/40 bg-black/35 px-2.5 py-1.5 text-[11px] font-extrabold text-amber-200">
+                            🔎 夜晚情報：{privateState.nightResult}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <div className="py-3 text-center text-xs font-bold text-white/55">
+                    正在發放秘密身分牌...
+                  </div>
                 )}
-                {phase === 'voting' && (
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      pl.voted
-                        ? 'bg-rose-500/30 text-rose-100'
-                        : 'bg-white/10 text-white/60'
-                    }`}
-                  >
-                    {isVotedByMe ? '🎯 你投給他' : pl.voted ? '✓ 已投票' : '思考中...'}
-                  </span>
-                )}
-                {pl.claimText && phase !== 'night' && (
-                  <span className="max-w-full truncate rounded-full bg-indigo-500/30 px-2 py-0.5 text-[10px] font-bold text-indigo-100">
-                    「{pl.claimText}」
-                  </span>
-                )}
-              </motion.button>
-            );
-          })}
-        </div>
-      )}
+              </div>
 
-      {/* DAY CONTROLS (Claims + Host Skip to Voting) */}
-      {phase === 'day' && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/25 p-3">
-          {!readOnly ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setClaimPanelOpen((v) => !v)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-300/40 bg-indigo-500/25 px-3 py-1.5 text-xs font-black text-indigo-100 hover:bg-indigo-500/40"
-              >
-                <MessageSquareQuote className="h-3.5 w-3.5" />
-                宣稱身分氣泡
-              </button>
-              {claimPanelOpen && (
-                <div className="flex w-full flex-wrap gap-1.5 pt-1">
-                  {WEREWOLF_CLAIM_PRESETS.map((txt) => (
+              {/* Right Tray: One-Tap Claim Bubbles & My Status */}
+              <div className="flex flex-col justify-center gap-2 rounded-2xl border border-white/15 bg-slate-950/75 p-3">
+                <div className="flex items-center justify-between text-[11px] font-black text-indigo-200">
+                  <span className="inline-flex items-center gap-1">
+                    <MessageSquareQuote className="h-3.5 w-3.5 text-amber-300" />
+                    我的宣告氣泡
+                  </span>
+                  {myPublic?.claimText && (
+                    <span className="max-w-[140px] truncate rounded-full bg-indigo-500/30 px-2 py-0.5 text-[9.5px] text-indigo-100">
+                      「{myPublic.claimText}」
+                    </span>
+                  )}
+                </div>
+                {!readOnly && phase !== 'night' ? (
+                  <>
                     <button
-                      key={txt}
                       type="button"
-                      onClick={() => {
-                        sfx.click();
-                        sendAction({ type: 'claim', text: txt });
-                        setClaimPanelOpen(false);
-                      }}
-                      className="cursor-pointer rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-400 hover:text-stone-950"
+                      onClick={() => setClaimPanelOpen((v) => !v)}
+                      className="cursor-pointer rounded-xl border border-indigo-300/40 bg-indigo-500/25 px-3 py-1.5 text-xs font-black text-indigo-100 hover:bg-indigo-500/40 md:hidden"
                     >
-                      {txt}
+                      {claimPanelOpen ? '收起宣告選項' : '選擇身分宣告'}
                     </button>
-                  ))}
-                </div>
-              )}
+                    <div
+                      className={`${
+                        claimPanelOpen ? 'flex' : 'hidden'
+                      } flex-wrap gap-1.5 md:flex`}
+                    >
+                      {WEREWOLF_CLAIM_PRESETS.map((txt) => (
+                        <button
+                          key={txt}
+                          type="button"
+                          onClick={() => {
+                            sfx.click();
+                            sendAction({ type: 'claim', text: txt });
+                            setClaimPanelOpen(false);
+                          }}
+                          className="cursor-pointer rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[10.5px] font-bold text-white transition hover:bg-amber-400 hover:text-stone-950"
+                        >
+                          {txt}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-center text-[11px] font-bold text-white/65">
+                    {readOnly
+                      ? '觀察者模式下僅供觀看牌桌狀態'
+                      : nightDone
+                        ? '✓ 已完成夜晚行動，天亮後即可宣稱身分'
+                        : '天亮討論階段可使用快速宣告氣泡'}
+                  </div>
+                )}
+              </div>
             </div>
-          ) : (
-            <span className="text-xs font-bold text-white/75">
-              村莊正在熱烈討論誰是狼人中...
-            </span>
-          )}
-
-          {isHost && (
-            <button
-              type="button"
-              onClick={() => sendAction({ type: 'advance_phase' })}
-              className="cursor-pointer rounded-xl bg-rose-500 px-4 py-1.5 text-xs font-black text-white shadow-md hover:bg-rose-400"
-            >
-              結束討論，開始投票 🗳️
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* VOTING STATUS BAR */}
-      {phase === 'voting' && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-400/35 bg-rose-950/35 px-3.5 py-2.5 text-xs font-bold">
-          <span className="text-rose-100">
-            {readOnly
-              ? votedCount >= totalPlayers
-                ? `全員已投票！倒數 ${remainingSec} 秒開票`
-                : `投票進行中（${votedCount}/${totalPlayers} 已投票）`
-              : myLocalVote
-                ? votedCount >= totalPlayers
-                  ? `已投票，點擊其他人可改票（倒數 ${remainingSec} 秒開票）`
-                  : `已投給「${gameState.players[myLocalVote]?.name ?? ''}」（可改票）— ${votedCount}/${totalPlayers}`
-                : `請點擊一位你懷疑的玩家進行投票！（${votedCount}/${totalPlayers} 已投票）`}
-          </span>
-          {isHost && (
-            <button
-              type="button"
-              onClick={() => sendAction({ type: 'advance_phase' })}
-              className="cursor-pointer rounded-full border border-rose-300/40 bg-rose-500/40 px-3 py-1 text-[11px] font-black text-white hover:bg-rose-500/60"
-            >
-              立即開票
-            </button>
-          )}
-        </div>
-      )}
+          </div>
+        );
+      })()}
 
       {/* FINISHED RESULTS */}
       {phase === 'finished' && (

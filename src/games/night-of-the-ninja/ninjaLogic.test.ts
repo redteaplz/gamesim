@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerState } from '../../platform/types';
-import { applyNinjaAction, createInitialNinjaGame } from './ninjaLogic';
+import {
+  applyNinjaAction,
+  createInitialNinjaGame,
+  tickNinjaSimulation,
+} from './ninjaLogic';
 
 function makePlayers(count: number): PlayerState[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -337,5 +341,72 @@ describe('ninjaLogic', () => {
     expect(hostSecret.tokensByPlayer[targetId]).toEqual([2]);
     expect(privateStates[actorId].toast?.text).toContain('交換');
     expect(privateStates[targetId].toast?.text).toContain('靈魂商人');
+  });
+
+  it('resolves shinobi peek->kill cleanly and recovers if prompt is missing on timeout', () => {
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialNinjaGame(
+      players,
+      { targetScore: 10, actionTimeSec: 25, autoNextRound: true },
+      1000
+    );
+    const actorId = state.playerOrder[0];
+    const targetId = state.playerOrder[1];
+    state.phase = 'phase_resolve';
+    state.nightPhase = 'shinobi';
+    state.phaseEndsAt = 5000;
+    state.playQueue = [
+      {
+        playerId: actorId,
+        card: { id: 'sh_1', type: 'shinobi', timing: 'shinobi', priority: 1 },
+        resolved: false,
+        step: 'pick_target',
+      },
+    ];
+    state.activeQueueIdx = 0;
+    hostSecret.hands[targetId] = [];
+
+    // Step 1: Pick target -> shinobi_decide prompt (even if actor privateState was missing in cache!)
+    delete privateStates[actorId];
+    expect(
+      applyNinjaAction(
+        state,
+        hostSecret,
+        privateStates,
+        { uid: actorId, type: 'resolve_target', targetId },
+        2000
+      )
+    ).toBe(true);
+    expect(state.playQueue[0].step).toBe('decide');
+    expect(privateStates[actorId]?.activePrompt?.kind).toBe('shinobi_decide');
+
+    // Step 2: Confirm kill -> target eliminated and queue finishes
+    expect(
+      applyNinjaAction(
+        state,
+        hostSecret,
+        privateStates,
+        { uid: actorId, type: 'resolve_decision', confirm: true },
+        2500
+      )
+    ).toBe(true);
+    expect(state.players[targetId].alive).toBe(false);
+
+    // Step 3: Missing activePrompt during decide step on timeout -> must advance, never freeze
+    state.phase = 'phase_resolve';
+    state.nightPhase = 'shinobi';
+    state.phaseEndsAt = 3000;
+    state.playQueue = [
+      {
+        playerId: actorId,
+        card: { id: 'sh_2', type: 'shinobi', timing: 'shinobi', priority: 2 },
+        resolved: false,
+        step: 'decide',
+      },
+    ];
+    state.activeQueueIdx = 0;
+    privateStates[actorId].activePrompt = null;
+    expect(tickNinjaSimulation(state, hostSecret, privateStates, 4000)).toBe(true);
+    expect(state.playQueue[0]?.resolved ?? true).toBe(true);
   });
 });
