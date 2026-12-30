@@ -19,6 +19,7 @@ import type { MusicGameState, MusicTrack } from '../games/music-quiz/types';
 import type { QuizGameState, QuizQuestion } from '../games/quick-quiz/types';
 import { GameSpectatorModal } from './GameSpectatorModal';
 import { LobbyRoomStage } from './LobbyRoomStage';
+import { NewYearFloatingChat } from './NewYearFloatingChat';
 import { NewYearStreamBar } from './NewYearStreamBar';
 import { WaitingRoomView } from './WaitingRoomView';
 
@@ -862,6 +863,18 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         musicTracks={musicTracks}
         theme={theme}
       />
+
+      {/* Persistent draggable room-wide floating chat (New Year theme only) */}
+      {theme === 'newyear' && (
+        <NewYearFloatingChat
+          roomCode={room.meta.code}
+          currentUserId={currentUserId}
+          currentUserName={room.players?.[currentUserId]?.name || '玩家'}
+          currentUserColor={room.players?.[currentUserId]?.color}
+          adapter={adapter}
+          isGamePlaying={isPlaying && !isSpectatingInWaiting}
+        />
+      )}
     </div>
   );
 };

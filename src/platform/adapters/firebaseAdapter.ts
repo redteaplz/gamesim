@@ -4,8 +4,13 @@ import {
   get,
   getDatabase,
   goOnline,
+  limitToLast,
+  onChildAdded,
+  onChildRemoved,
   onDisconnect,
   onValue,
+  orderByChild,
+  query,
   ref,
   remove,
   runTransaction,
@@ -417,6 +422,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       remove(ref(this.db, `privateActions/${upper}`)).catch(() => {}),
       remove(ref(this.db, `drawStrokes/${upper}`)).catch(() => {}),
       remove(ref(this.db, `gameChat/${upper}`)).catch(() => {}),
+      remove(ref(this.db, `plazaChat/${upper}`)).catch(() => {}),
     ]);
     await remove(ref(this.db, this.roomPath(upper))).catch(() => {});
   }
@@ -1071,6 +1077,118 @@ export class FirebaseRoomAdapter implements RoomAdapter {
 
   async clearGameChat(code: string, bucket?: string): Promise<void> {
     await remove(ref(this.db, this.gameChatPath(code, bucket))).catch(() => {});
+  }
+
+  private plazaChatPath(code: string, msgId = ''): string {
+    const upper = code.trim().toUpperCase();
+    return msgId ? `plazaChat/${upper}/${msgId}` : `plazaChat/${upper}`;
+  }
+
+  async sendPlazaChatMessage(
+    code: string,
+    msgId: string,
+    payload: { uid: string; name: string; color?: string; text: string }
+  ): Promise<void> {
+    await set(ref(this.db, this.plazaChatPath(code, msgId)), {
+      uid: payload.uid,
+      name: payload.name.slice(0, 20),
+      ...(payload.color ? { color: payload.color } : {}),
+      text: payload.text.slice(0, 80),
+      at: serverTimestamp(),
+    });
+  }
+
+  subscribePlazaChat(
+    code: string,
+    onUpdate: (messages: GameChatMessage[], addedMessage: GameChatMessage | null) => void,
+    limit = 50
+  ): () => void {
+    const safeLimit = Math.max(10, Math.min(100, limit));
+    const chatQuery = query(
+      ref(this.db, this.plazaChatPath(code)),
+      orderByChild('at'),
+      limitToLast(safeLimit)
+    );
+    const messagesMap = new Map<string, GameChatMessage>();
+    let hydrated = false;
+    let disposed = false;
+
+    const toSortedList = (): GameChatMessage[] => {
+      const list = Array.from(messagesMap.values()).sort((a, b) => a.at - b.at);
+      if (list.length > safeLimit) {
+        const overflow = list.length - safeLimit;
+        for (let i = 0; i < overflow; i++) {
+          messagesMap.delete(list[i].id);
+        }
+        return list.slice(overflow);
+      }
+      return list;
+    };
+
+    const parseMsg = (
+      id: string | null,
+      val: unknown
+    ): GameChatMessage | null => {
+      if (!id || !val || typeof val !== 'object') return null;
+      const m = val as Omit<GameChatMessage, 'id'>;
+      if (typeof m.text !== 'string' || typeof m.uid !== 'string') return null;
+      return {
+        id,
+        uid: m.uid,
+        name: typeof m.name === 'string' && m.name ? m.name : '玩家',
+        ...(typeof m.color === 'string' && m.color ? { color: m.color } : {}),
+        text: m.text,
+        at: Number(m.at) || 0,
+      };
+    };
+
+    const unsubAdded = onChildAdded(
+      chatQuery,
+      (snap) => {
+        if (disposed) return;
+        const msg = parseMsg(snap.key, snap.val());
+        if (!msg) return;
+        const alreadyKnown = messagesMap.has(msg.id);
+        messagesMap.set(msg.id, msg);
+        if (!hydrated) return;
+        onUpdate(toSortedList(), alreadyKnown ? null : msg);
+      },
+      (err) => {
+        console.warn('Firebase plazaChat subscription error:', err);
+      }
+    );
+
+    const unsubRemoved = onChildRemoved(
+      chatQuery,
+      (snap) => {
+        if (disposed || !snap.key) return;
+        if (!messagesMap.delete(snap.key)) return;
+        if (!hydrated) return;
+        onUpdate(toSortedList(), null);
+      },
+      () => {}
+    );
+
+    // Fires once right after the initial onChildAdded burst from the same local cache
+    const unsubHydrate = onValue(
+      chatQuery,
+      () => {
+        if (disposed || hydrated) return;
+        hydrated = true;
+        onUpdate(toSortedList(), null);
+      },
+      (err) => {
+        console.warn('Firebase plazaChat hydrate error:', err);
+      },
+      { onlyOnce: true }
+    );
+
+    return () => {
+      disposed = true;
+      unsubAdded();
+      unsubRemoved();
+      unsubHydrate();
+    };
   }
 
   private drawStrokesPath(code: string, strokeId = ''): string {

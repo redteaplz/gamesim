@@ -3536,34 +3536,76 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         : isXmas
                           ? '聖誕樹'
                           : '點唱機';
+              const isArcade = prop.id === 'arcade';
+              const activeGameTitle = gameTitle || '';
+              const activeGameIcon = gameIcon || '';
+              const showArcadeGame = isArcade && Boolean(activeGameTitle || activeGameIcon);
               return (
-                <motion.div
-                  key={`label-${prop.id}`}
-                  initial={{ opacity: 0, scale: 0.85, y: 6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.8, y: 6 }}
-                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                  className="pointer-events-none absolute -translate-x-1/2 flex flex-col items-center gap-0.5"
-                  style={{ left: `${prop.x}%`, top: `${prop.y + 5.8}%`, zIndex: 25 }}
-                >
-                  {isWardrobeBusy && (
-                    <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-amber-500 px-1.5 py-0.5 text-[8px] font-black text-white shadow-sm ring-1 ring-white sm:text-[9px]">
-                      <Lock className="h-2.5 w-2.5" />
-                      {wardrobeLockOwner?.name}
-                    </span>
+                <React.Fragment key={`label-${prop.id}`}>
+                  {showArcadeGame && activeGameIcon && (
+                    <motion.div
+                      key={`arcade-screen-${activeGameIcon}`}
+                      initial={{ opacity: 0, scale: 0.6 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.6 }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center rounded bg-cyan-950/85 text-[11px] leading-none shadow-[0_0_8px_rgba(34,211,238,0.55)] ring-1 ring-cyan-300/70 sm:h-6 sm:w-6 sm:text-[13px]"
+                      style={{ left: `${prop.x}%`, top: `${prop.y - 1.2}%`, zIndex: 24 }}
+                    >
+                      {activeGameIcon}
+                    </motion.div>
                   )}
-                  <span
-                    className={`whitespace-nowrap rounded px-1.5 text-[8px] font-extrabold shadow-2xs sm:text-[9px] ${
-                      isNewYear
-                        ? 'bg-stone-950/85 text-amber-200 ring-1 ring-amber-400/50'
-                        : isXmas && prop.id === 'jukebox'
-                          ? 'bg-white/95 text-emerald-900 ring-1 ring-emerald-200/70'
-                          : 'bg-white/92 text-stone-700'
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.85, y: 6 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.8, y: 6 }}
+                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                    className={`pointer-events-none absolute flex flex-col gap-0.5 ${
+                      isArcade
+                        ? 'right-[2%] items-end sm:right-auto sm:left-[var(--prop-x)] sm:-translate-x-1/2 sm:items-center'
+                        : '-translate-x-1/2 items-center'
                     }`}
+                    style={
+                      isArcade
+                        ? ({
+                            top: `${prop.y + 5.8}%`,
+                            zIndex: 25,
+                            '--prop-x': `${prop.x}%`,
+                          } as React.CSSProperties)
+                        : { left: `${prop.x}%`, top: `${prop.y + 5.8}%`, zIndex: 25 }
+                    }
                   >
-                    {label}
-                  </span>
-                </motion.div>
+                    {isWardrobeBusy && (
+                      <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-amber-500 px-1.5 py-0.5 text-[8px] font-black text-white shadow-sm ring-1 ring-white sm:text-[9px]">
+                        <Lock className="h-2.5 w-2.5" />
+                        {wardrobeLockOwner?.name}
+                      </span>
+                    )}
+                    {showArcadeGame && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-[1px] text-[8.5px] font-black leading-tight shadow-sm sm:px-2 sm:text-[9.5px] ${
+                          isNewYear
+                            ? 'bg-slate-950/92 text-cyan-200 ring-1 ring-amber-300/70'
+                            : 'bg-indigo-950/92 text-cyan-100 ring-1 ring-cyan-300/75'
+                        }`}
+                      >
+                        {activeGameIcon && <span>{activeGameIcon}</span>}
+                        <span>{activeGameTitle}</span>
+                      </span>
+                    )}
+                    <span
+                      className={`whitespace-nowrap rounded px-1.5 text-[8px] font-extrabold shadow-2xs sm:text-[9px] ${
+                        isNewYear
+                          ? 'bg-stone-950/85 text-amber-200 ring-1 ring-amber-400/50'
+                          : isXmas && prop.id === 'jukebox'
+                            ? 'bg-white/95 text-emerald-900 ring-1 ring-emerald-200/70'
+                            : 'bg-white/92 text-stone-700'
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  </motion.div>
+                </React.Fragment>
               );
             })}
         </AnimatePresence>

@@ -372,6 +372,16 @@ export interface RoomAdapter {
     onUpdate: (messages: GameChatMessage[]) => void
   ): () => void;
   clearGameChat?(code: string, bucket?: string): Promise<void>;
+  sendPlazaChatMessage?(
+    code: string,
+    msgId: string,
+    payload: { uid: string; name: string; color?: string; text: string }
+  ): Promise<void>;
+  subscribePlazaChat?(
+    code: string,
+    onUpdate: (messages: GameChatMessage[], addedMessage: GameChatMessage | null) => void,
+    limit?: number
+  ): () => void;
   recordHistory?(entry: GameHistoryEntry): Promise<void>;
   updateHistory?(
     historyId: string,
