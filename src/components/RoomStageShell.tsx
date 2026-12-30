@@ -1,6 +1,11 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  buildHistoryEntryFromRoom,
+  buildHistoryId,
+} from '../platform/gameHistory';
 import { getGameModule } from '../platform/gameModules';
 import { getGameMeta } from '../platform/gameRegistry';
+import { buildGameFeedClearPatch } from '../platform/plazaRewards';
 import type { ChairDef, RoomPropDef } from '../platform/roomGeometry';
 import type { AppThemeId } from '../platform/theme';
 import type {
@@ -703,12 +708,8 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
             </div>
           }
         >
-          {gameModule.renderGameView({
-            room: gameRoom,
-            currentUserId,
-            adapter,
-            onLeave,
-            onReturnToWaiting: async () => {
+          {(() => {
+            const onReturnToWaiting = async () => {
               if (room.meta.hostId !== currentUserId) return;
               if (gameModule.hasPrivateState && adapter.clearRoomPrivateData) {
                 await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
@@ -717,18 +718,87 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
                 room.meta.code,
                 gameModule.buildReturnToWaitingPatch(gameRoom, adapter.getServerNow())
               );
-            },
-            topBarEl,
-            customQuestions,
-            musicTracks,
-            onTurntableSpinningChange: handleTurntableSpinningChange,
-            onRemainingSecChange: handleRemainingSecChange,
-            onRegisterNextAction: handleRegisterNextAction,
-            secretBankQuestions,
-            secretBankEnabled,
-            hostQuestionOrder,
-            onHostQuestionOrderChange: setHostQuestionOrder,
-          })}
+            };
+            const onReplay = gameModule.prepareStartPatch
+              ? async () => {
+                  if (room.meta.hostId !== currentUserId || !gameModule.prepareStartPatch) return;
+                  const startedAt = adapter.getServerNow();
+                  const prepared = await gameModule.prepareStartPatch({
+                    participants: gamePlayers,
+                    settings: (room.meta.settings ?? {}) as Record<string, unknown>,
+                    startedAt,
+                    serverTimestamp: adapter.getServerTimestamp(),
+                  });
+                  if (adapter.clearRoomPrivateData) {
+                    await adapter.clearRoomPrivateData(room.meta.code).catch(() => {});
+                  }
+                  if (prepared.clearDrawStrokes && adapter.clearDrawStrokes) {
+                    await adapter.clearDrawStrokes(room.meta.code).catch(() => {});
+                  }
+                  if (prepared.privateStates && adapter.patchPrivateStates) {
+                    await adapter.patchPrivateStates(room.meta.code, prepared.privateStates);
+                  }
+                  const newHistoryId = buildHistoryId(room.meta.code, startedAt);
+                  const updates: Record<string, unknown> = {
+                    'meta/status': 'playing',
+                    'meta/historyId': newHistoryId,
+                    actions: null,
+                    ...buildGameFeedClearPatch(room.feed),
+                    state: prepared.gameState,
+                  };
+                  for (const p of gamePlayers) {
+                    updates[`players/${p.id}/score`] = 0;
+                    updates[`players/${p.id}/correctCount`] = 0;
+                    updates[`players/${p.id}/streak`] = 0;
+                    updates[`players/${p.id}/maxStreak`] = 0;
+                    updates[`players/${p.id}/totalResponseMs`] = 0;
+                  }
+                  await adapter.patchRoom(room.meta.code, updates);
+                  if (adapter.recordHistory) {
+                    void adapter
+                      .recordHistory(
+                        buildHistoryEntryFromRoom(
+                          {
+                            ...gameRoom,
+                            meta: {
+                              ...gameRoom.meta,
+                              status: 'playing',
+                              historyId: newHistoryId,
+                            },
+                          },
+                          { id: newHistoryId, createdAt: startedAt, updatedAt: startedAt }
+                        )
+                      )
+                      .catch(() => {});
+                  }
+                }
+              : undefined;
+            const node = gameModule.renderGameView({
+              room: gameRoom,
+              currentUserId,
+              adapter,
+              onLeave,
+              onReturnToWaiting,
+              onReplay,
+              topBarEl,
+              customQuestions,
+              musicTracks,
+              onTurntableSpinningChange: handleTurntableSpinningChange,
+              onRemainingSecChange: handleRemainingSecChange,
+              onRegisterNextAction: handleRegisterNextAction,
+              secretBankQuestions,
+              secretBankEnabled,
+              hostQuestionOrder,
+              onHostQuestionOrderChange: setHostQuestionOrder,
+            });
+            return isCardGame ? (
+              <React.Fragment key={`${gameId}:${room.meta.historyId ?? 'active'}`}>
+                {node}
+              </React.Fragment>
+            ) : (
+              node
+            );
+          })()}
         </Suspense>
       )}
 

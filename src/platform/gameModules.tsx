@@ -29,6 +29,7 @@ export interface GameModuleRenderContext {
   adapter: RoomAdapter;
   onLeave: () => Promise<void>;
   onReturnToWaiting: () => Promise<void>;
+  onReplay?: () => Promise<void>;
   topBarEl: HTMLDivElement | null;
   customQuestions: QuizQuestion[] | null;
   musicTracks: MusicTrack[] | null;
@@ -211,6 +212,8 @@ export const GAME_MODULES: Record<string, GameModule> = {
         currentUserId={ctx.currentUserId}
         adapter={ctx.adapter}
         onBackToLobby={() => void ctx.onLeave()}
+        onReturnToWaiting={ctx.onReturnToWaiting}
+        onReplay={ctx.onReplay}
       />
     ),
   }),
@@ -253,6 +256,8 @@ export const GAME_MODULES: Record<string, GameModule> = {
         currentUserId={ctx.currentUserId}
         adapter={ctx.adapter}
         onBackToLobby={() => void ctx.onLeave()}
+        onReturnToWaiting={ctx.onReturnToWaiting}
+        onReplay={ctx.onReplay}
       />
     ),
   }),
@@ -298,6 +303,7 @@ export const GAME_MODULES: Record<string, GameModule> = {
         adapter={ctx.adapter}
         onBackToLobby={ctx.onReturnToWaiting}
         onLeave={ctx.onLeave}
+        onReplay={ctx.onReplay}
       />
     ),
   }),
@@ -339,6 +345,8 @@ export const GAME_MODULES: Record<string, GameModule> = {
         currentUserId={ctx.currentUserId}
         adapter={ctx.adapter}
         onBackToLobby={() => void ctx.onLeave()}
+        onReturnToWaiting={ctx.onReturnToWaiting}
+        onReplay={ctx.onReplay}
       />
     ),
   }),
@@ -380,6 +388,8 @@ export const GAME_MODULES: Record<string, GameModule> = {
         currentUserId={ctx.currentUserId}
         adapter={ctx.adapter}
         onBackToLobby={() => void ctx.onLeave()}
+        onReturnToWaiting={ctx.onReturnToWaiting}
+        onReplay={ctx.onReplay}
       />
     ),
   }),

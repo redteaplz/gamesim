@@ -46,6 +46,8 @@ interface TimeBombViewProps {
   currentUserId: string;
   adapter: RoomAdapter;
   onBackToLobby: () => void;
+  onReturnToWaiting?: () => Promise<void>;
+  onReplay?: () => Promise<void>;
   readOnly?: boolean;
 }
 
@@ -67,6 +69,8 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
   currentUserId,
   adapter,
   onBackToLobby,
+  onReturnToWaiting,
+  onReplay,
   readOnly = false,
 }) => {
   const isHost = !readOnly && room.meta.hostId === currentUserId;
@@ -554,29 +558,55 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
           })}
         </div>
 
-        <div className="flex justify-center gap-3 pt-2">
-          {isHost && (
-            <button
-              type="button"
-              onClick={() =>
-                void adapter.patchRoom(roomCode, {
-                  'meta/status': 'waiting',
-                  'meta/historyId': null,
-                  ...buildReturnToWaitingPlayersPatch(room, adapter.getServerNow()),
-                })
-              }
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-stone-900 px-5 py-2.5 text-sm font-black text-white shadow-sm hover:bg-stone-800"
-            >
-              <RotateCcw className="h-4 w-4" /> 返回房間再玩
-            </button>
+        <div className="space-y-3 pt-2">
+          {!isHost && !readOnly && (
+            <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-center text-xs font-bold text-amber-900 shadow-sm sm:text-sm">
+              <span className="inline-block h-2 w-2 shrink-0 animate-ping rounded-full bg-amber-500" />
+              <span>等待房主重開房間，重開後將自動進入新一局...</span>
+            </div>
           )}
-          <button
-            type="button"
-            onClick={onBackToLobby}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-black text-stone-700 hover:bg-stone-50"
-          >
-            <LogOut className="h-4 w-4" /> 離開房間
-          </button>
+
+          <div className="flex flex-wrap justify-center gap-2.5">
+            {isHost && (
+              <>
+                {onReplay && (
+                  <button
+                    type="button"
+                    onClick={() => void onReplay()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-2.5 text-sm font-black text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-95"
+                  >
+                    <RotateCcw className="h-4 w-4" /> 再來一局
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onReturnToWaiting) {
+                      void onReturnToWaiting();
+                      return;
+                    }
+                    void adapter.patchRoom(roomCode, {
+                      'meta/status': 'waiting',
+                      'meta/historyId': null,
+                      ...buildReturnToWaitingPlayersPatch(room, adapter.getServerNow()),
+                    });
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+                >
+                  回到等待室調整設定
+                </button>
+              </>
+            )}
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={onBackToLobby}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-600 transition hover:bg-stone-50"
+              >
+                <LogOut className="h-4 w-4" /> 離開房間
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
