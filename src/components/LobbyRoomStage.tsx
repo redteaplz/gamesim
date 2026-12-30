@@ -613,6 +613,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   // - Common ingredients track total count and per-ingredient counts (never clutter the log feed).
   const {
     hotpotAllDrops,
+    jackpotEvents,
     collectedDreamIds,
     commonCount,
     commonCounts,
@@ -620,18 +621,29 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   } = useMemo(() => {
     const raw = hotpotFeed;
     const all: HotpotLogEntry[] = [];
+    const jackpots: Array<{ id: string; uid: string; name: string; at: number }> = [];
     if (raw && typeof raw === 'object') {
       for (const [id, item] of Object.entries(raw)) {
         if (!item || typeof item !== 'object') continue;
         const ingId = typeof item.text === 'string' ? item.text : '';
-        const ingredient = getIngredientById(ingId);
-        if (!ingredient) continue;
         const at =
           typeof item.at === 'number' ? item.at : Number.MAX_SAFE_INTEGER;
         const playerName = typeof item.name === 'string' ? item.name : '旅人';
+        if (ingId === 'gacha_jackpot') {
+          jackpots.push({
+            id,
+            uid: typeof item.uid === 'string' ? item.uid : '',
+            name: playerName,
+            at,
+          });
+          continue;
+        }
+        const ingredient = getIngredientById(ingId);
+        if (!ingredient) continue;
         all.push({ id, playerName, ingredient, at });
       }
       all.sort((a, b) => b.at - a.at);
+      jackpots.sort((a, b) => b.at - a.at);
     }
     const special = all.filter((entry) => entry.ingredient.tier !== 'common');
     const latestMine = special.find((entry) => entry.ingredient.tier === 'mine') ?? null;
@@ -664,6 +676,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     keptSpecial.reverse();
     return {
       hotpotAllDrops: all,
+      jackpotEvents: jackpots,
       collectedDreamIds: Array.from(dreamSet),
       commonCount: commons,
       commonCounts: commonMap,
@@ -682,15 +695,60 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     };
   }, []);
 
-  // Trigger splash/toast/SFX/mine-broadcast/fireworks ONLY for drops arriving after initial room join
+  // Trigger splash/toast/SFX/mine-broadcast/fireworks/jackpot money rain ONLY for events arriving after initial room join
   useEffect(() => {
     if (!openPlaza) return;
     if (!initializedHotpotRef.current) {
       for (const entry of hotpotAllDrops) {
         seenHotpotIdsRef.current.add(entry.id);
       }
+      for (const jp of jackpotEvents) {
+        seenHotpotIdsRef.current.add(jp.id);
+      }
       initializedHotpotRef.current = true;
       return;
+    }
+
+    const newJackpots = jackpotEvents.filter((jp) => {
+      if (seenHotpotIdsRef.current.has(jp.id)) return false;
+      seenHotpotIdsRef.current.add(jp.id);
+      return true;
+    });
+    if (newJackpots.length > 0) {
+      const storageKey = `gamesim_jackpot_bonus_${roomCode}`;
+      let savedIds: string[] = [];
+      try {
+        const raw = window.localStorage.getItem(storageKey);
+        if (raw) savedIds = JSON.parse(raw) as string[];
+      } catch {
+        savedIds = [];
+      }
+      const seenSet = new Set(savedIds);
+      let otherBonusCount = 0;
+      for (const jp of newJackpots) {
+        // Drawer already received +50 directly on pull; all other players in room receive +20!
+        if (jp.uid !== currentUserId && !seenSet.has(jp.id)) {
+          seenSet.add(jp.id);
+          otherBonusCount += 1;
+        }
+      }
+      if (otherBonusCount > 0) {
+        try {
+          window.localStorage.setItem(
+            storageKey,
+            JSON.stringify(Array.from(seenSet).slice(-120))
+          );
+        } catch {
+          // ignore storage quota
+        }
+        onUpdatePlazaPlayer?.({}, { plazaPtsDelta: otherBonusCount * 20 });
+      }
+      const latestJp = newJackpots[0];
+      sfx.newyearFanfare();
+      engineRef.current?.emitMoneyRain();
+      showPlazaNotice(
+        `💰 狂賀！${latestJp.name} 扭蛋中大獎啦！天降鈔票雨～全員 +20 積分，${latestJp.name} +50 積分！`
+      );
     }
 
     const newEntries: HotpotLogEntry[] = [];
@@ -784,7 +842,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     } else {
       sfx.hotpot();
     }
-  }, [openPlaza, hotpotAllDrops, collectedDreamIds.length, specialLogs, roomCode, onUpdatePlazaPlayer]);
+  }, [openPlaza, hotpotAllDrops, jackpotEvents, currentUserId, collectedDreamIds.length, specialLogs, roomCode, onUpdatePlazaPlayer]);
 
   const playersInGarden = useMemo(
     () =>
@@ -4191,6 +4249,33 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
         carriedItemName={myCarriedIngredient?.name ?? null}
         collectedDreamIds={collectedDreamIds}
         onPullResult={(reward: GachaponReward, costPts: number) => {
+          if (reward.kind === 'jackpot') {
+            const now = getNowRef.current();
+            const curPose = {
+              x: currentPlayer?.pos?.x ?? 50,
+              y: currentPlayer?.pos?.y ?? 62,
+              c: null,
+              pr: null,
+              em: '💰 中大獎啦！',
+              ef: null,
+              r: localRoom,
+              carry: currentPlayer?.pos?.carry ?? null,
+              hp: currentPlayer?.pos?.hp ?? null,
+              t: now,
+            };
+            const netDelta = -costPts + reward.bonusPts;
+            if (onSubmitHotpotDrop) {
+              onSubmitHotpotDrop('gacha_jackpot', netDelta, curPose);
+            } else {
+              onUpdatePlazaPlayer?.({ pos: curPose }, { plazaPtsDelta: netDelta });
+              sfx.newyearFanfare();
+              engineRef.current?.emitMoneyRain();
+              showPlazaNotice(
+                `💰 狂賀！${currentPlayer?.name || '你'} 扭蛋中大獎啦！天降鈔票雨～全員 +${reward.allPts} 積分，${currentPlayer?.name || '你'} +${reward.bonusPts} 積分！`
+              );
+            }
+            return;
+          }
           const isDupOutfit = reward.kind === 'outfit' && !reward.isNew;
           const ptsDelta = isDupOutfit ? -costPts + OUTFIT_DUPLICATE_REFUND_PTS : -costPts;
           if (reward.kind === 'outfit') {
@@ -4227,11 +4312,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               },
               { plazaPtsDelta: ptsDelta }
             );
-            showPlazaNotice(
-              reward.ingredient.id === 'cat_food' || reward.ingredient.id === 'dog_food'
-                ? `轉蛋獲得「${reward.ingredient.name}」！${replaced}`
-                : `轉蛋獲得食材「${reward.ingredient.name}」！${replaced}`
-            );
+            showPlazaNotice(`轉蛋獲得食材「${reward.ingredient.name}」！${replaced}`);
           }
         }}
         onBuyPetFood={(foodId, costPts) => {

@@ -238,13 +238,15 @@ export function pickGachaIngredient(
     return commons[Math.floor(Math.random() * commons.length)];
   }
 
-  // Default weighted roll: 5% dream, 35% pet food (cat/dog), 60% regular common
+  // Default weighted roll: 5% dream, 20% sea_bream/fresh_beef, 75% regular common (no pet food)
   const r = Math.random();
   if (r < 0.05 && uncollectedDreams.length > 0) {
     return uncollectedDreams[Math.floor(Math.random() * uncollectedDreams.length)];
   }
-  if (r < 0.4) {
-    return pickPetFood();
+  if (r < 0.25) {
+    const seaBream = getIngredientById('sea_bream')!;
+    const freshBeef = getIngredientById('fresh_beef')!;
+    return Math.random() < 0.5 ? seaBream : freshBeef;
   }
   return commons[Math.floor(Math.random() * commons.length)];
 }

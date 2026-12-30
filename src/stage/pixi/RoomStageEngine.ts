@@ -883,6 +883,22 @@ export class RoomStageEngine {
     }, 1350);
   }
 
+  /** Room-wide jackpot celebration: raining fluttering banknotes and golden star sparkles */
+  public emitMoneyRain(): void {
+    if (!this.ready || this.destroyed) return;
+    this.particles.emitMoneyRain(this.width, this.height, 64);
+    window.setTimeout(() => {
+      if (!this.destroyed && this.ready) {
+        this.particles.emitMoneyRain(this.width, this.height, 56);
+      }
+    }, 550);
+    window.setTimeout(() => {
+      if (!this.destroyed && this.ready) {
+        this.particles.emitMoneyRain(this.width, this.height, 46);
+      }
+    }, 1200);
+  }
+
   public emitFlowerShowerAt(xPct: number, yPct: number): void {
     if (!this.ready || this.destroyed) return;
     const x = (xPct / 100) * this.width;
