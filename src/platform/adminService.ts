@@ -39,6 +39,13 @@ import {
   saveLocalMaintenance,
   type MaintenanceConfig,
 } from './maintenance';
+import {
+  NY_STREAMS_RTDB_PATH,
+  normalizeNyStreamsConfig,
+  saveLocalNyStreams,
+  type NyStreamChannel,
+  type NyStreamsConfig,
+} from './nyStreams';
 import type { GameHistoryEntry } from './types';
 
 const ADMIN_APP_NAME = 'gamesim-admin';
@@ -454,5 +461,33 @@ export async function saveAdminMaintenance(
   }
   await set(ref(runtime.db, MAINTENANCE_RTDB_PATH), payload);
   saveLocalMaintenance(payload);
+  return payload;
+}
+
+export async function fetchAdminNyStreams(): Promise<NyStreamsConfig> {
+  const runtime = getAdminRuntime();
+  if (!runtime) {
+    throw new Error('尚未設定 Firebase');
+  }
+  const snap = await get(ref(runtime.db, NY_STREAMS_RTDB_PATH));
+  const next = normalizeNyStreamsConfig(snap.val());
+  saveLocalNyStreams(next);
+  return next;
+}
+
+export async function saveAdminNyStreams(
+  channels: NyStreamChannel[]
+): Promise<NyStreamsConfig> {
+  const payload = normalizeNyStreamsConfig({
+    channels,
+    updatedAt: Date.now(),
+  });
+  const runtime = getAdminRuntime();
+  if (!runtime) {
+    saveLocalNyStreams(payload);
+    return payload;
+  }
+  await set(ref(runtime.db, NY_STREAMS_RTDB_PATH), payload);
+  saveLocalNyStreams(payload);
   return payload;
 }

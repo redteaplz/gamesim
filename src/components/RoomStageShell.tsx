@@ -19,6 +19,7 @@ import type { MusicGameState, MusicTrack } from '../games/music-quiz/types';
 import type { QuizGameState, QuizQuestion } from '../games/quick-quiz/types';
 import { GameSpectatorModal } from './GameSpectatorModal';
 import { LobbyRoomStage } from './LobbyRoomStage';
+import { NewYearStreamBar } from './NewYearStreamBar';
 import { WaitingRoomView } from './WaitingRoomView';
 
 export interface WaitingStageState {
@@ -585,6 +586,15 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         effectiveIsWaiting || isCardGame ? 'max-w-5xl pb-8' : 'max-w-4xl pb-4'
       }`}
     >
+      {/* Collapsible & closable multi-channel YouTube livestream bar (New Year theme only) */}
+      {theme === 'newyear' && (
+        <NewYearStreamBar
+          isMusicQuizPlaying={
+            isPlaying && !isSpectatingInWaiting && room.meta.gameId === 'music-quiz'
+          }
+        />
+      )}
+
       {/* Portal slot for slim playing-mode top status bar */}
       <div
         ref={setTopBarEl}

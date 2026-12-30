@@ -148,6 +148,11 @@
         ".read": true,
         ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'",
         ".validate": "newData.hasChildren(['enabled', 'message', 'updatedAt']) && newData.child('enabled').isBoolean() && newData.child('message').isString() && newData.child('message').val().length <= 500 && newData.child('updatedAt').isNumber()"
+      },
+      "nyStreams": {
+        ".read": true,
+        ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'",
+        ".validate": "newData.hasChildren(['updatedAt']) && newData.child('updatedAt').isNumber()"
       }
     },
     "secretBanks": {
