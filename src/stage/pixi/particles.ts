@@ -468,23 +468,25 @@ export class ParticleSystem {
     for (let i = 0; i < count; i++) {
       const isSparkle = i % 5 === 0;
       const isGoldBill = i % 4 === 0;
-      const groundY = stageH * (0.72 + Math.random() * 0.2);
+      // Stratified horizontal distribution so bills evenly cover the entire width
+      const bandX = ((i + Math.random()) / count) * stageW;
+      const groundY = stageH * (0.78 + Math.random() * 0.24);
       this.emit({
         kind: isSparkle ? 'sparkle' : 'bill',
-        x: Math.random() * stageW,
-        y: -18 - Math.random() * (stageH * 0.45),
-        vx: (Math.random() - 0.5) * 34,
-        vy: isSparkle ? 65 + Math.random() * 55 : 78 + Math.random() * 68,
+        x: bandX,
+        y: -24 - Math.random() * (stageH * 0.55),
+        vx: (Math.random() - 0.5) * 44,
+        vy: isSparkle ? 70 + Math.random() * 58 : 86 + Math.random() * 76,
         gravity: isSparkle ? 14 : 24,
-        size: isSparkle ? 3.8 + Math.random() * 2.2 : 6.2 + Math.random() * 2.4,
-        endSize: isSparkle ? 0.6 : 5.4,
-        maxLife: 2.6 + Math.random() * 1.4,
+        size: isSparkle ? 4.0 + Math.random() * 2.4 : 6.8 + Math.random() * 2.8,
+        endSize: isSparkle ? 0.6 : 5.8,
+        maxLife: 3.0 + Math.random() * 1.6,
         color: isSparkle ? 0xfde047 : isGoldBill ? 0xfbbf24 : billPalette[i % 3],
         alpha: 0.98,
-        rotation: (Math.random() - 0.5) * 1.2,
-        vRot: (Math.random() - 0.5) * 4.2,
-        swayAmp: 20 + Math.random() * 24,
-        swayFreq: 2.2 + Math.random() * 1.8,
+        rotation: (Math.random() - 0.5) * 1.4,
+        vRot: (Math.random() - 0.5) * 4.4,
+        swayAmp: 24 + Math.random() * 28,
+        swayFreq: 2.0 + Math.random() * 1.9,
         groundY: isSparkle ? undefined : groundY,
       });
     }

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowRight,
@@ -699,6 +700,55 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     };
   }, []);
 
+  const [moneyRainBurst, setMoneyRainBurst] = useState<{
+    id: number;
+    bills: Array<{
+      id: number;
+      leftVw: number;
+      delayS: number;
+      durationS: number;
+      swayPx: number;
+      rotStart: number;
+      rotEnd: number;
+      scale: number;
+      isGold: boolean;
+    }>;
+  } | null>(null);
+  const moneyRainTimerRef = useRef<number | null>(null);
+  const moneyRainSeqRef = useRef(0);
+  const triggerFullScreenMoneyRain = () => {
+    moneyRainSeqRef.current += 1;
+    const burstId = moneyRainSeqRef.current;
+    const count = 60;
+    const bills = Array.from({ length: count }, (_, i) => ({
+      id: i,
+      // Stratified spacing across the full viewport width (-2vw .. 100vw)
+      leftVw: ((i + Math.random()) / count) * 102 - 2,
+      delayS: (i % 6) * 0.16 + Math.random() * 0.55,
+      durationS: 2.8 + Math.random() * 1.6,
+      swayPx: (Math.random() < 0.5 ? -1 : 1) * (24 + Math.random() * 42),
+      rotStart: (Math.random() - 0.5) * 60,
+      rotEnd: (Math.random() < 0.5 ? -1 : 1) * (140 + Math.random() * 200),
+      scale: 0.78 + Math.random() * 0.52,
+      isGold: i % 4 === 0,
+    }));
+    setMoneyRainBurst({ id: burstId, bills });
+    if (moneyRainTimerRef.current !== null) {
+      window.clearTimeout(moneyRainTimerRef.current);
+    }
+    moneyRainTimerRef.current = window.setTimeout(() => {
+      moneyRainTimerRef.current = null;
+      setMoneyRainBurst((cur) => (cur?.id === burstId ? null : cur));
+    }, 5400);
+  };
+  useEffect(() => {
+    return () => {
+      if (moneyRainTimerRef.current !== null) {
+        window.clearTimeout(moneyRainTimerRef.current);
+      }
+    };
+  }, []);
+
   // Trigger splash/toast/SFX/mine-broadcast/fireworks/jackpot money rain ONLY for events arriving after initial room join
   useEffect(() => {
     if (!openPlaza) return;
@@ -750,6 +800,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       const latestJp = newJackpots[0];
       sfx.newyearFanfare();
       engineRef.current?.emitMoneyRain();
+      triggerFullScreenMoneyRain();
       showPlazaNotice(
         `💰 狂賀！${latestJp.name} 扭蛋中大獎啦！天降鈔票雨～全員 +20 積分，${latestJp.name} +50 積分！`
       );
@@ -4309,6 +4360,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               onUpdatePlazaPlayer?.({ pos: curPose }, { plazaPtsDelta: netDelta });
               sfx.newyearFanfare();
               engineRef.current?.emitMoneyRain();
+              triggerFullScreenMoneyRain();
               showPlazaNotice(
                 `💰 狂賀！${currentPlayer?.name || '你'} 扭蛋中大獎啦！天降鈔票雨～全員 +${reward.allPts} 積分，${currentPlayer?.name || '你'} +${reward.bonusPts} 積分！`
               );
@@ -4604,6 +4656,84 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           }
         }}
       />
+
+      {moneyRainBurst &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            key={moneyRainBurst.id}
+            className="pointer-events-none fixed inset-0 z-[150] overflow-hidden"
+            aria-hidden="true"
+          >
+            {moneyRainBurst.bills.map((bill) => (
+              <motion.div
+                key={bill.id}
+                initial={{
+                  x: 0,
+                  y: '-12vh',
+                  rotate: bill.rotStart,
+                  opacity: 0,
+                  scale: bill.scale,
+                }}
+                animate={{
+                  x: [0, bill.swayPx, -bill.swayPx * 0.75, bill.swayPx * 0.4],
+                  y: ['-12vh', '30vh', '72vh', '114vh'],
+                  rotate: [bill.rotStart, bill.rotEnd * 0.4, bill.rotEnd * 0.8, bill.rotEnd],
+                  opacity: [0, 1, 1, 0.85],
+                }}
+                transition={{
+                  duration: bill.durationS,
+                  delay: bill.delayS,
+                  ease: 'easeIn',
+                }}
+                style={{ left: `${bill.leftVw}vw` }}
+                className="absolute top-0 will-change-transform"
+              >
+                <svg width="34" height="18" viewBox="0 0 34 18" className="drop-shadow-md">
+                  <rect
+                    x="1"
+                    y="1"
+                    width="32"
+                    height="16"
+                    rx="2.5"
+                    fill={bill.isGold ? '#fbbf24' : '#22c55e'}
+                    stroke={bill.isGold ? '#92400e' : '#14532d'}
+                    strokeWidth="1.5"
+                  />
+                  <rect
+                    x="3.5"
+                    y="3.5"
+                    width="27"
+                    height="11"
+                    rx="1.2"
+                    fill="none"
+                    stroke={bill.isGold ? '#fef08a' : '#bbf7d0'}
+                    strokeWidth="0.9"
+                  />
+                  <circle
+                    cx="17"
+                    cy="9"
+                    r="4.2"
+                    fill={bill.isGold ? '#fef08a' : '#86efac'}
+                    stroke={bill.isGold ? '#b45309' : '#15803d'}
+                    strokeWidth="0.8"
+                  />
+                  <text
+                    x="17"
+                    y="11.6"
+                    textAnchor="middle"
+                    fontSize="7.2"
+                    fontWeight="900"
+                    fill={bill.isGold ? '#92400e' : '#14532d'}
+                  >
+                    $
+                  </text>
+                </svg>
+              </motion.div>
+            ))}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
