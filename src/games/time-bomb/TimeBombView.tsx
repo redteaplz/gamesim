@@ -507,7 +507,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
           </h2>
           <p className="mt-1 text-xs font-bold text-stone-500 sm:text-sm">
             {gameState.winReason === 'defused'
-              ? `成功剪斷全部 ${gameState.defuseTotal} 條解除線，危機解除！`
+              ? `成功剪斷全部 ${gameState.defuseTotal} 條解除引線，危機解除！`
               : gameState.winReason === 'bomb'
                 ? '炸彈被引爆！倫敦陷入火海！'
                 : '4 輪結束仍未完成拆彈，爆破客任務成功！'}
@@ -651,7 +651,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-xl bg-sky-50 px-2.5 py-1 text-xs font-black text-sky-900">
             <ShieldCheck className="h-3.5 w-3.5 text-sky-600" />
-            解除 {gameState.defuseFound}/{gameState.defuseTotal}
+            解除引線 {gameState.defuseFound}/{gameState.defuseTotal}
             <span className="hidden items-center gap-0.5 sm:inline-flex">
               {Array.from({ length: gameState.defuseTotal }).map((_, i) => (
                 <span
@@ -698,14 +698,14 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
         <div className="space-y-3">
           <div>
             <h4 className="mb-1 font-black text-stone-900">🎭 隱藏陣營</h4>
-            <p><strong>拆彈小組（好人）</strong>：想辦法找齊場上所有「解除線」。</p>
-            <p><strong>爆破客（壞人）</strong>：想辦法誤導好人剪中「炸彈線」，或拖完 4 輪不讓好人找齊解除線。</p>
+            <p><strong>拆彈小組（好人）</strong>：想辦法找齊場上所有「解除引線」。</p>
+            <p><strong>爆破客（壞人）</strong>：想辦法誤導好人剪中「炸彈線」，或拖完 4 輪不讓好人找齊解除引線。</p>
           </div>
           <div>
             <h4 className="mb-1 font-black text-stone-900">🔁 每一輪流程</h4>
             <ul className="list-disc space-y-1 pl-4">
               <li>每輪每人面朝下發放引線牌（第 1→4 輪依序為 <strong>5 → 4 → 3 → 2 張</strong>）。</li>
-              <li>大家先查看自己手牌（再蓋牌打亂），自由報牌喊出自己手上有幾條解除線與炸彈。</li>
+              <li>大家先查看自己手牌（再蓋牌打亂），自由報牌喊出自己手上有幾條解除引線與炸彈。</li>
               <li>輪流選擇剪斷<strong>其他玩家</strong>面前的 1 張引線牌；每輪總共剪掉等於玩家人數的刀數。</li>
               <li>被剪到的人成為下一位負責剪線的人！</li>
             </ul>
@@ -713,8 +713,8 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
           <div>
             <h4 className="mb-1 font-black text-stone-900">🏆 勝利條件</h4>
             <ul className="list-disc space-y-1 pl-4">
-              <li>🛡️ <strong>拆彈小組勝</strong>：集齊全部 <strong>{gameState.defuseTotal} 條解除線</strong>。</li>
-              <li>💥 <strong>爆破客勝</strong>：任何時候剪中「炸彈線」，或 4 輪結束仍未集齊解除線。</li>
+              <li>🛡️ <strong>拆彈小組勝</strong>：集齊全部 <strong>{gameState.defuseTotal} 條解除引線</strong>。</li>
+              <li>💥 <strong>爆破客勝</strong>：任何時候剪中「炸彈線」，或 4 輪結束仍未集齊解除引線。</li>
             </ul>
           </div>
         </div>
@@ -832,7 +832,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
           >
             {gameState.phase === 'claim' ? (
               <span>
-                💬 報牌準備中（{remainSec ?? 0}s）— 先宣告你的解除線張數！
+                💬 報牌準備中（{remainSec ?? 0}s）— 先宣告你的解除引線張數！
               </span>
             ) : isMyTurn ? (
               <span>✂️ 輪到你剪線！點選任一位對手的蓋牌</span>
@@ -859,10 +859,10 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
                 >
                   {item.cutterName}→{item.targetName}：
                   {item.card === 'defuse'
-                    ? '解除'
+                    ? '解除引線'
                     : item.card === 'bomb'
                       ? '炸彈!'
-                      : '安全'}
+                      : '安全引線'}
                 </span>
               ))}
             </div>
@@ -974,10 +974,10 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
               </div>
               <div className="flex items-center gap-1.5 text-xs font-black">
                 <span className="rounded-lg bg-sky-100 px-2 py-1 text-sky-900">
-                  解除 ×{privateState.handSummary.defuse}
+                  解除引線 ×{privateState.handSummary.defuse}
                 </span>
                 <span className="rounded-lg bg-emerald-100 px-2 py-1 text-emerald-900">
-                  安全 ×{privateState.handSummary.safe}
+                  安全引線 ×{privateState.handSummary.safe}
                 </span>
                 {privateState.handSummary.bomb > 0 && (
                   <span className="rounded-lg bg-rose-100 px-2 py-1 text-rose-900">

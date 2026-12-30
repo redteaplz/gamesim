@@ -146,6 +146,15 @@ export const ANIME_OUTFITS: AnimeOutfitDef[] = [
     swatchClass: 'from-blue-700 via-sky-500 to-red-600',
     accentHex: '#1d4ed8',
   },
+  {
+    id: 'ani_cooking_master',
+    name: '特級廚師服',
+    series: '中華一番！',
+    emoji: '🐉',
+    desc: '招牌紅頭帶、藍白滾邊中式功夫廚師服、紅腰帶與側面金邊「特」字臂章。',
+    swatchClass: 'from-blue-600 via-red-600 to-amber-400',
+    accentHex: '#d97706',
+  },
 ];
 
 export function getAnimeOutfitById(id: string | null | undefined): AnimeOutfitDef | null {

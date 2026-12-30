@@ -1011,7 +1011,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                 engineRef.current?.emitFlowerShowerAt(burstX, burstY);
                 sfx.ready();
               } else if (text.startsWith('🎊')) {
-                engineRef.current?.emitPartyPopperAt(burstX, burstY);
+                engineRef.current?.emitPartyPopperAt(burstX, burstY, existing.facing);
                 sfx.newyearFanfare();
               }
             }

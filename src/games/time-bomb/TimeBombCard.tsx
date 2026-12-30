@@ -128,10 +128,10 @@ export const WireCardFace: React.FC<{
         </svg>
         <span
           className={`font-black tracking-wide text-sky-50 ${
-            isLg ? 'mt-2 text-lg' : size === 'sm' ? 'text-[8px]' : 'mt-0.5 text-[9px]'
+            isLg ? 'mt-2 text-lg' : size === 'sm' ? 'text-[7px]' : 'mt-0.5 text-[8.5px]'
           }`}
         >
-          解除線
+          解除引線
         </span>
         {isLg && (
           <span className="mt-1 rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold">
@@ -215,10 +215,10 @@ export const WireCardFace: React.FC<{
       </svg>
       <span
         className={`font-black tracking-wide text-emerald-800 ${
-          isLg ? 'mt-2 text-lg' : size === 'sm' ? 'text-[8px]' : 'mt-0.5 text-[9px]'
+          isLg ? 'mt-2 text-lg' : size === 'sm' ? 'text-[7px]' : 'mt-0.5 text-[8.5px]'
         }`}
       >
-        安全線
+        安全引線
       </span>
       {isLg && (
         <span className="mt-1 rounded-full bg-emerald-200/70 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900">

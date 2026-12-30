@@ -912,90 +912,166 @@ export class RoomStageEngine {
     }, 220);
   }
 
-  /** Animated festive party popper (拉炮) with tilted cone sprite, popping flash ring, and curling streamers/confetti */
-  public emitPartyPopperAt(xPct: number, yPct: number): void {
+  /** Animated festive party popper (拉炮): pulled at a 45° upward angle with curling streamers & confetti spraying directly out of the nozzle */
+  public emitPartyPopperAt(
+    xPct: number,
+    yPct: number,
+    facing: 'left' | 'right' = 'right'
+  ): void {
     if (!this.ready || this.destroyed) return;
     const x = (xPct / 100) * this.width;
     const feetY = (yPct / 100) * this.height + 6;
-    const mouthY = Math.max(46, feetY - 48);
+    const dir = facing === 'left' ? -1 : 1;
+    // Hand holds the popper beside/above the character tilted 45° upward
+    const handX = x + dir * 15;
+    const handY = Math.max(54, feetY - 24);
+    const tiltRad = dir === 1 ? Math.PI / 4 : -Math.PI / 4; // +45° tilts local -Y toward up-right; -45° toward up-left
+    const nozzleDist = 14;
+    const shootAng = dir === 1 ? -Math.PI / 4 : -Math.PI * 0.75; // exact 45° upward direction
+    const mouthX = handX + Math.cos(shootAng) * nozzleDist;
+    const mouthY = handY + Math.sin(shootAng) * nozzleDist;
     const colors = [0xf43f5e, 0xfbbf24, 0x38bdf8, 0xa855f7, 0x22c55e, 0xf97316, 0xf472b6];
 
-    // Draw a crisp popping golden-crimson party popper cone + flash ring floating above the player
     const popper = new Container();
-    popper.position.set(x - 10, mouthY + 12);
-    popper.rotation = -0.62;
+    popper.position.set(handX, handY);
+    popper.rotation = tiltRad;
     const pg = new Graphics();
-    // Cone body
-    pg.poly([0, 0, -9, 22, 9, 22])
+    const streamerG = new Graphics();
+    popper.addChild(streamerG);
+    popper.addChild(pg);
+
+    // Narrow handle tip at bottom (0, 12), wide flared opening at top (-8..8, -12)
+    pg.poly([0, 12, -8.5, -12, 8.5, -12])
       .fill(0xfbbf24)
       .stroke({ color: 0x92400e, width: 1.5, join: 'round' });
-    // Crimson festive stripes
-    pg.poly([-3, 7, 3, 7, 5, 11.5, -5, 11.5]).fill(0xef4444);
-    pg.poly([-6, 14.5, 6, 14.5, 7.6, 18.5, -7.6, 18.5]).fill(0xec4899);
-    // Rim & pull string
-    pg.ellipse(0, 0, 3.2, 1.5).fill(0xfef3c7).stroke({ color: 0x92400e, width: 1 });
-    pg.moveTo(0, 22).quadraticCurveTo(4, 28, -2, 32).stroke({ color: 0xffffff, width: 1.4, cap: 'round' });
-    // Bright white/gold blast starburst at mouth
-    pg.circle(0, -4, 9).fill({ color: 0xfef08a, alpha: 0.72 });
-    pg.circle(0, -4, 5).fill({ color: 0xffffff, alpha: 0.92 });
-    popper.addChild(pg);
+    // Festive diagonal-feel color bands along cone
+    pg.poly([-2.4, 5.2, 2.4, 5.2, 4.4, -0.4, -4.4, -0.4]).fill(0xef4444);
+    pg.poly([-5.8, -4.4, 5.8, -4.4, 7.6, -9.6, -7.6, -9.6]).fill(0xec4899);
+    // Wide flared opening rim + bright pop flash at mouth
+    pg.ellipse(0, -12, 8.5, 2.8)
+      .fill(0xfef3c7)
+      .stroke({ color: 0x92400e, width: 1.2 });
+    pg.ellipse(0, -12, 6.2, 1.7).fill(0x78350f);
+    // Pull-string & finger ring at bottom handle tip
+    pg.moveTo(0, 12)
+      .quadraticCurveTo(dir * 3.5, 17, dir * 1, 21)
+      .stroke({ color: 0xffffff, width: 1.5, cap: 'round' });
+    pg.circle(dir * 1, 22.5, 2.2)
+      .stroke({ color: 0xfef08a, width: 1.3 });
+
+    // 5 curling ribbon streamers shooting straight out of the 45° nozzle in popper local -Y space
+    const ribbons = [
+      { angle: -0.34, len: 46, amp: 5.5, freq: 3.0, color: 0xf43f5e },
+      { angle: -0.17, len: 56, amp: 6.2, freq: 3.4, color: 0xfbbf24 },
+      { angle: 0.0, len: 62, amp: 5.0, freq: 3.6, color: 0x38bdf8 },
+      { angle: 0.18, len: 54, amp: 6.0, freq: 3.2, color: 0xa855f7 },
+      { angle: 0.35, len: 44, amp: 5.2, freq: 2.9, color: 0x22c55e },
+    ];
+
     this.lanternLayer.addChild(popper);
 
     const startedAt = performance.now();
     const animStep = () => {
       if (this.destroyed || !popper.parent) return;
       const elapsed = (performance.now() - startedAt) / 1000;
-      if (elapsed >= 0.65) {
+      if (elapsed >= 0.85) {
         this.lanternLayer.removeChild(popper);
         popper.destroy({ children: true });
         return;
       }
-      const recoil = elapsed < 0.14 ? (elapsed / 0.14) * 8 : Math.max(0, (1 - (elapsed - 0.14) / 0.51) * 8);
-      popper.position.set(x - 10 - recoil * 0.6, mouthY + 12 + recoil * 0.9);
-      popper.alpha = elapsed < 0.35 ? 1 : Math.max(0, 1 - (elapsed - 0.35) / 0.3);
+      // Subtle recoil back along the 45° axis when popping
+      const recoil =
+        elapsed < 0.12
+          ? (elapsed / 0.12) * 5.5
+          : Math.max(0, (1 - (elapsed - 0.12) / 0.32) * 5.5);
+      popper.position.set(
+        handX - Math.cos(shootAng) * recoil,
+        handY - Math.sin(shootAng) * recoil
+      );
+      popper.alpha = elapsed < 0.55 ? 1 : Math.max(0, 1 - (elapsed - 0.55) / 0.3);
+
+      // Animate curling streamers & muzzle flash shooting outward from the nozzle!
+      streamerG.clear();
+      const grow = Math.min(1, elapsed / 0.28);
+      const ribbonAlpha = elapsed < 0.45 ? 0.96 : Math.max(0, 1 - (elapsed - 0.45) / 0.4);
+      if (elapsed < 0.2) {
+        const flashR = 5 + (elapsed / 0.2) * 10;
+        const flashA = 1 - elapsed / 0.2;
+        streamerG.circle(0, -15, flashR).fill({ color: 0xfef08a, alpha: flashA * 0.72 });
+        streamerG.circle(0, -15, flashR * 0.52).fill({ color: 0xffffff, alpha: flashA * 0.92 });
+      }
+      for (const rb of ribbons) {
+        const curLen = rb.len * grow;
+        const steps = 10;
+        const cosA = Math.cos(rb.angle);
+        const sinA = Math.sin(rb.angle);
+        for (let s = 0; s <= steps; s++) {
+          const frac = s / steps;
+          const dist = 12 + frac * curLen;
+          const wave = Math.sin(frac * Math.PI * rb.freq - elapsed * 14) * rb.amp * frac;
+          // Local -Y is nozzle forward direction
+          const px = sinA * dist + cosA * wave;
+          const py = -cosA * dist + sinA * wave;
+          if (s === 0) streamerG.moveTo(px, py);
+          else streamerG.lineTo(px, py);
+        }
+        streamerG.stroke({
+          color: rb.color,
+          width: 2.3,
+          alpha: ribbonAlpha,
+          cap: 'round',
+          join: 'round',
+        });
+      }
       requestAnimationFrame(animStep);
     };
     requestAnimationFrame(animStep);
 
-    // Emit crisp upward-right cone blast of confetti & golden sparkles
-    for (let i = 0; i < 34; i++) {
-      const ang = -Math.PI * 0.78 + Math.random() * Math.PI * 0.68;
-      const spd = 115 + Math.random() * 145;
+    // Emit crisp directional 45° cone blast of confetti & golden sparkles straight out of the popper mouth!
+    for (let i = 0; i < 36; i++) {
+      const spread = (Math.random() - 0.5) * 0.74;
+      const ang = shootAng + spread;
+      const spd = 125 + Math.random() * 155;
       const isStar = i % 4 === 0;
       const col = colors[i % colors.length];
       this.particles.emit({
         kind: isStar ? 'sparkle' : i % 3 === 0 ? 'petal' : 'confetti',
-        x: x + (Math.random() - 0.5) * 10,
-        y: mouthY + (Math.random() - 0.5) * 8,
+        x: mouthX + (Math.random() - 0.5) * 5,
+        y: mouthY + (Math.random() - 0.5) * 5,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 24,
-        gravity: isStar ? 120 : 210,
+        vy: Math.sin(ang) * spd,
+        gravity: isStar ? 130 : 220,
         size: isStar ? 4.8 + Math.random() * 2.2 : 5.2 + Math.random() * 2.4,
         endSize: isStar ? 0.5 : 3.0,
         maxLife: 1.05 + Math.random() * 0.65,
         color: col,
         alpha: 1,
+        rotation: ang,
+        vRot: (Math.random() - 0.5) * 8,
         groundY: feetY,
       });
     }
-    // Second mini streamer wave
+    // Second softer trailing wave from nozzle
     window.setTimeout(() => {
       if (this.destroyed || !this.ready) return;
       for (let i = 0; i < 16; i++) {
-        const ang = -Math.PI * 0.72 + Math.random() * Math.PI * 0.56;
-        const spd = 65 + Math.random() * 95;
+        const spread = (Math.random() - 0.5) * 0.62;
+        const ang = shootAng + spread;
+        const spd = 70 + Math.random() * 95;
         this.particles.emit({
           kind: i % 3 === 0 ? 'sparkle' : 'confetti',
-          x: x + (Math.random() - 0.5) * 14,
-          y: mouthY - 8,
+          x: mouthX + (Math.random() - 0.5) * 6,
+          y: mouthY + (Math.random() - 0.5) * 6,
           vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd - 12,
-          gravity: 170,
-          size: 5.4 + Math.random() * 2.0,
+          vy: Math.sin(ang) * spd,
+          gravity: 175,
+          size: 5.2 + Math.random() * 2.0,
           endSize: 2.6,
           maxLife: 1.15 + Math.random() * 0.6,
           color: colors[(i + 3) % colors.length],
           alpha: 0.98,
+          rotation: ang,
+          vRot: (Math.random() - 0.5) * 7,
           groundY: feetY,
         });
       }
