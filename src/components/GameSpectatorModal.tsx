@@ -10,6 +10,7 @@ import {
   LazyTimeBombView,
 } from '../platform/gameLazyViews';
 import { getGameMeta } from '../platform/gameRegistry';
+import type { AppThemeId } from '../platform/theme';
 import type { PlayerState, RoomAdapter, RoomData } from '../platform/types';
 import type { MusicTrack } from '../games/music-quiz/types';
 import type { QuizQuestion } from '../games/quick-quiz/types';
@@ -24,6 +25,7 @@ interface GameSpectatorModalProps {
   adapter: RoomAdapter;
   customQuestions?: QuizQuestion[] | null;
   musicTracks?: MusicTrack[] | null;
+  theme?: AppThemeId;
 }
 
 /**
@@ -41,6 +43,7 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
   adapter,
   customQuestions = null,
   musicTracks = null,
+  theme = 'default',
 }) => {
   const gameId = room.meta.gameId;
   const gameMeta = getGameMeta(gameId);
@@ -168,6 +171,7 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
               tracks={musicTracks}
               adapter={adapter}
               onBackToLobby={onClose}
+              theme={theme}
               readOnly
             />
           );
@@ -180,6 +184,7 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
               customQuestions={customQuestions}
               adapter={adapter}
               onBackToLobby={onClose}
+              theme={theme}
               readOnly
             />
           );

@@ -67,6 +67,7 @@ interface QuickQuizViewProps {
   hostQuestionOrder?: string[];
   onHostQuestionOrderChange?: (ids: string[]) => void;
   readOnly?: boolean;
+  theme?: import('../../platform/theme').AppThemeId;
 }
 
 const OPTION_STYLES = [
@@ -111,6 +112,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
   hostQuestionOrder,
   onHostQuestionOrderChange,
   readOnly = false,
+  theme = 'default',
 }) => {
   const isHost = !readOnly && room.meta.hostId === currentUserId;
   const isStrictHost = Boolean(room.meta.strictHost);
@@ -1073,6 +1075,7 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
           roundResults={gameState.lastRoundResults}
           remainingSec={remainingSec}
           correctOptionLabel={correctOptionLabel}
+          theme={theme}
         />
       )}
 

@@ -2981,6 +2981,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
               sfx.click();
               setLeaveConfirmOpen(true);
             }}
+            theme={theme}
           />
         )}
 

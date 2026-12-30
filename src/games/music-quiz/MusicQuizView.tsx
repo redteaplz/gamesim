@@ -83,6 +83,7 @@ interface MusicQuizViewProps {
   onRemainingSecChange?: (sec: number | undefined) => void;
   onRegisterNextAction?: (fn: (() => void) | null) => void;
   readOnly?: boolean;
+  theme?: import('../../platform/theme').AppThemeId;
 }
 
 const BOT_WRONG_GUESSES = [
@@ -118,6 +119,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   onRemainingSecChange,
   onRegisterNextAction,
   readOnly = false,
+  theme = 'default',
 }) => {
   const isHost = !readOnly && room.meta.hostId === currentUserId;
   const gameState = room.state as unknown as MusicGameState | null;
@@ -1649,6 +1651,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
             remainingSec={remainingSec}
             tableTheme="turntable"
             isTurntableSpinning={false}
+            theme={theme}
           />
         )}
 
@@ -2059,6 +2062,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           tableTheme="turntable"
           isTurntableSpinning={isAudioPlaying}
           turntableArtworkUrl={isReveal ? track.artworkUrl || null : null}
+          theme={theme}
         />
       )}
 
