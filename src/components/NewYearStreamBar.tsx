@@ -61,7 +61,9 @@ export const NewYearStreamBar: React.FC<NewYearStreamBarProps> = ({
   }
 
   const embedUrl =
-    mode === 'closed' ? '' : buildYouTubeEmbedUrl(activeChannel.videoId, muted);
+    mode === 'closed'
+      ? ''
+      : buildYouTubeEmbedUrl(activeChannel.videoId, muted, config.embedHost ?? 'nocookie');
   const watchUrl = buildYouTubeWatchUrl(activeChannel.videoId);
 
   const handleSelectChannel = (id: string) => {

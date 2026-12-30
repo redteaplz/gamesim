@@ -476,10 +476,12 @@ export async function fetchAdminNyStreams(): Promise<NyStreamsConfig> {
 }
 
 export async function saveAdminNyStreams(
-  channels: NyStreamChannel[]
+  channels: NyStreamChannel[],
+  embedHost: NyStreamsConfig['embedHost'] = 'nocookie'
 ): Promise<NyStreamsConfig> {
   const payload = normalizeNyStreamsConfig({
     channels,
+    embedHost,
     updatedAt: Date.now(),
   });
   const runtime = getAdminRuntime();

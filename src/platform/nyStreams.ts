@@ -9,8 +9,11 @@ export interface NyStreamChannel {
   enabled: boolean;
 }
 
+export type NyStreamEmbedHost = 'nocookie' | 'standard';
+
 export interface NyStreamsConfig {
   channels: NyStreamChannel[];
+  embedHost?: NyStreamEmbedHost;
   updatedAt: number;
 }
 
@@ -74,7 +77,11 @@ export function extractYouTubeVideoId(input: string): string | null {
   return null;
 }
 
-export function buildYouTubeEmbedUrl(videoId: string, muted = true): string {
+export function buildYouTubeEmbedUrl(
+  videoId: string,
+  muted = true,
+  embedHost: NyStreamEmbedHost = 'nocookie'
+): string {
   const safeId = extractYouTubeVideoId(videoId) ?? '';
   if (!safeId) return '';
   const params = new URLSearchParams({
@@ -84,7 +91,8 @@ export function buildYouTubeEmbedUrl(videoId: string, muted = true): string {
     playsinline: '1',
     modestbranding: '1',
   });
-  return `https://www.youtube-nocookie.com/embed/${safeId}?${params.toString()}`;
+  const host = embedHost === 'standard' ? 'www.youtube.com' : 'www.youtube-nocookie.com';
+  return `https://${host}/embed/${safeId}?${params.toString()}`;
 }
 
 export function buildYouTubeWatchUrl(videoId: string): string {
@@ -94,9 +102,11 @@ export function buildYouTubeWatchUrl(videoId: string): string {
 
 export function normalizeNyStreamsConfig(value: unknown): NyStreamsConfig {
   if (!value || typeof value !== 'object') {
-    return { channels: [], updatedAt: 0 };
+    return { channels: [], embedHost: 'nocookie', updatedAt: 0 };
   }
-  const obj = value as { channels?: unknown; updatedAt?: unknown };
+  const obj = value as { channels?: unknown; embedHost?: unknown; updatedAt?: unknown };
+  const embedHost: NyStreamEmbedHost =
+    obj.embedHost === 'standard' ? 'standard' : 'nocookie';
   const rawList = Array.isArray(obj.channels)
     ? obj.channels
     : obj.channels && typeof obj.channels === 'object'
@@ -129,6 +139,7 @@ export function normalizeNyStreamsConfig(value: unknown): NyStreamsConfig {
 
   return {
     channels: channels.slice(0, 30),
+    embedHost,
     updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : 0,
   };
 }
