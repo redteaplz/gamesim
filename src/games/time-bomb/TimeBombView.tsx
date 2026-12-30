@@ -755,7 +755,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
                       key={`${opp.id}-${gameState.round}-${sIdx}`}
                       index={sIdx}
                       size="sm"
-                      revealed={slot.revealed}
+                      revealed={slot?.revealed ?? null}
                       interactive={isMyTurn}
                       disabled={!isMyTurn}
                       highlightCut={
@@ -778,7 +778,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
         </div>
 
         {/* Center Table Status Hub */}
-        <div className="relative z-10 mx-auto mt-3 max-w-sm text-center sm:mt-0 sm:pt-12">
+        <div className="pointer-events-none relative z-10 mx-auto mt-3 max-w-sm text-center sm:mt-0 sm:pt-12">
           <div
             className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-black shadow-lg backdrop-blur-xs ${
               isMyTurn
@@ -967,7 +967,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
                 key={`me-${gameState.round}-${sIdx}`}
                 index={sIdx}
                 size="md"
-                revealed={slot.revealed}
+                revealed={slot?.revealed ?? null}
                 interactive={false}
                 highlightCut={
                   lastCut?.targetId === currentUserId && lastCut?.slotIndex === sIdx

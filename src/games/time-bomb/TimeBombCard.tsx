@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import type { TimeBombCardKind, TimeBombRole } from './types';
 
 interface CardSlotProps {
-  revealed: TimeBombCardKind | null;
+  revealed?: TimeBombCardKind | null;
   interactive?: boolean;
   disabled?: boolean;
   size?: 'sm' | 'md' | 'lg';
@@ -238,7 +238,7 @@ export const TimeBombCardSlot: React.FC<CardSlotProps> = ({
   highlightCut = false,
   onClick,
 }) => {
-  const canClick = interactive && !disabled && revealed === null;
+  const canClick = interactive && !disabled && !revealed;
 
   return (
     <motion.button
