@@ -553,7 +553,11 @@ export class LocalRoomAdapter implements RoomAdapter {
       room.meta.wardrobeLock = null;
     }
     const remaining = Object.values(room.players).filter((p) => !p.isBot);
-    if (remaining.length === 0) {
+    const onlineRemaining = remaining.filter((p) => p.online !== false);
+    if (
+      remaining.length === 0 ||
+      (room.meta.hostId === playerId && onlineRemaining.length === 0)
+    ) {
       if (room.meta.historyId && room.meta.status !== 'finished') {
         const now = this.getServerNow();
         void this.updateHistory(room.meta.historyId, {
@@ -571,10 +575,7 @@ export class LocalRoomAdapter implements RoomAdapter {
         room.meta.playingPlayerIds.length > 0
           ? new Set(room.meta.playingPlayerIds)
           : null;
-      remaining.sort((a, b) => {
-        const aOnline = a.online === false ? 1 : 0;
-        const bOnline = b.online === false ? 1 : 0;
-        if (aOnline !== bOnline) return aOnline - bOnline;
+      onlineRemaining.sort((a, b) => {
         if (playingIdSet) {
           const aPlaying = playingIdSet.has(a.id) ? 0 : 1;
           const bPlaying = playingIdSet.has(b.id) ? 0 : 1;
@@ -582,7 +583,7 @@ export class LocalRoomAdapter implements RoomAdapter {
         }
         return a.joinedAt - b.joinedAt;
       });
-      const nextHost = remaining[0];
+      const nextHost = onlineRemaining[0];
       room.meta.hostId = nextHost.id;
       if (
         playingIdSet &&

@@ -45,6 +45,7 @@ import {
   deleteAdminGameHistory,
   fetchAdminActiveRooms,
   fetchAdminGameHistoryPage,
+  forceDeleteAdminRoom,
   fetchAdminMaintenance,
   fetchAdminNyStreams,
   fetchAdminTheme,
@@ -790,13 +791,19 @@ export const AdminView: React.FC = () => {
   };
 
   const handleDelete = async (entry: GameHistoryEntry) => {
+    const isActive = entry.status === 'waiting' || entry.status === 'playing';
     const ok = window.confirm(
-      `確定要刪除房號「${entry.roomCode}」（${formatDateTime(entry.createdAt)}）的歷史紀錄嗎？此操作無法復原。`
+      isActive
+        ? `確定要關閉並刪除房號「${entry.roomCode}」（${formatDateTime(entry.createdAt)}）的實際房間與紀錄嗎？此操作無法復原。`
+        : `確定要刪除房號「${entry.roomCode}」（${formatDateTime(entry.createdAt)}）的歷史紀錄嗎？此操作無法復原。`
     );
     if (!ok) return;
     setDeletingId(entry.id);
     try {
       if (firebaseConfigured) {
+        if (isActive && entry.roomCode) {
+          await forceDeleteAdminRoom(entry.roomCode);
+        }
         await deleteAdminGameHistory(entry.id);
       } else {
         deleteLocalGameHistory(entry.id);
@@ -826,7 +833,7 @@ export const AdminView: React.FC = () => {
     if (staleActiveRooms.length === 0 || cleaningStale) return;
     if (
       !window.confirm(
-        `確定要將超過 6 小時未更新的 ${staleActiveRooms.length} 筆「進行中／等待中」紀錄標記為已結束嗎？`
+        `確定要關閉並清除超過 6 小時未更新的 ${staleActiveRooms.length} 間「進行中／等待中」房間與紀錄嗎？`
       )
     ) {
       return;
@@ -836,6 +843,10 @@ export const AdminView: React.FC = () => {
     try {
       const ids = staleActiveRooms.map((r) => r.id);
       if (firebaseConfigured) {
+        const uniqueCodes = Array.from(
+          new Set(staleActiveRooms.map((r) => r.roomCode).filter(Boolean))
+        );
+        await Promise.allSettled(uniqueCodes.map((code) => forceDeleteAdminRoom(code)));
         await closeAdminHistoryEntries(ids);
       } else {
         closeLocalGameHistoryEntries(ids);
@@ -1308,7 +1319,7 @@ export const AdminView: React.FC = () => {
                                 disabled={deletingId === roomEntry.id}
                                 onClick={() => void handleDelete(roomEntry)}
                                 className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-500 transition hover:bg-rose-50 disabled:opacity-40"
-                                title="清除此筆狀態紀錄"
+                                title="強制關閉並刪除此房間與狀態紀錄"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>

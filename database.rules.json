@@ -3,7 +3,7 @@
     "rooms": {
       "$roomCode": {
         ".read": "auth != null",
-        ".write": "auth != null && ((!data.exists() && newData.child('meta/hostId').val() === auth.uid) || (!newData.exists() && data.child('meta/hostId').val() === auth.uid))",
+        ".write": "auth != null && ((!data.exists() && newData.child('meta/hostId').val() === auth.uid) || (!data.child('meta/hostId').exists() && (newData.child('meta/hostId').val() === auth.uid || !newData.exists())) || (!newData.exists() && (data.child('meta/hostId').val() === auth.uid || (auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'))))",
         "meta": {
           ".write": "auth != null && (auth.uid === data.child('hostId').val() || (data.exists() && data.child('strictHost').val() !== true && data.child('preserveHost').val() !== true && $roomCode !== '2027' && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && (!root.child('rooms/' + $roomCode + '/players/' + data.child('hostId').val()).exists() || root.child('rooms/' + $roomCode + '/players/' + data.child('hostId').val() + '/online').val() === false) && newData.child('hostId').val() === auth.uid))",
           "wardrobeLock": {
@@ -82,7 +82,7 @@
     },
     "submissions": {
       "$roomCode": {
-        ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() && !newData.exists()",
+        ".write": "auth != null && !newData.exists() && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'))",
         "$bucket": {
           ".read": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()",
           ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() && !newData.exists()",
@@ -97,12 +97,12 @@
     "roomQuizzes": {
       "$roomCode": {
         ".read": "auth != null",
-        ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()"
+        ".write": "auth != null && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!newData.exists() && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'))"
       }
     },
     "privateStates": {
       "$roomCode": {
-        ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()",
+        ".write": "auth != null && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!newData.exists() && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'))",
         "$uid": {
           ".read": "auth != null && (auth.uid === $uid || auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || ($uid !== '__host__' && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && root.child('rooms/' + $roomCode + '/meta/playingPlayerMap').exists() && !root.child('rooms/' + $roomCode + '/meta/playingPlayerMap/' + auth.uid).exists()))",
           ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()"
@@ -112,7 +112,7 @@
     "privateActions": {
       "$roomCode": {
         ".read": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()",
-        ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()",
+        ".write": "auth != null && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!newData.exists() && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'))",
         "$msgId": {
           ".write": "auth != null && !data.exists() && root.child('rooms/' + $roomCode + '/meta').exists() && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && root.child('rooms/' + $roomCode + '/meta/status').val() === 'playing' && newData.child('uid').val() === auth.uid",
           ".validate": "newData.hasChildren(['uid', 'type', 'at']) && newData.child('type').isString() && newData.child('type').val().length > 0 && newData.child('type').val().length <= 32 && newData.child('at').val() === now"
@@ -122,13 +122,13 @@
     "drawStrokes": {
       "$roomCode": {
         ".read": "auth != null",
-        ".write": "auth != null && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || auth.uid === root.child('rooms/' + $roomCode + '/state/drawerId').val())"
+        ".write": "auth != null && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || auth.uid === root.child('rooms/' + $roomCode + '/state/drawerId').val() || (!newData.exists() && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'))"
       }
     },
     "gameChat": {
       "$roomCode": {
         ".read": "auth != null && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || root.child('rooms/' + $roomCode + '/meta/playingPlayerMap/' + auth.uid).exists() || root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists())",
-        ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()",
+        ".write": "auth != null && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!newData.exists() && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'))",
         "$bucket": {
           ".indexOn": ["at"],
           "$msgId": {
@@ -142,7 +142,7 @@
       "$roomCode": {
         ".indexOn": ["at"],
         ".read": "auth != null && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists())",
-        ".write": "auth != null && auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val()",
+        ".write": "auth != null && (auth.uid === root.child('rooms/' + $roomCode + '/meta/hostId').val() || (!newData.exists() && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'redteaplz@gmail.com'))",
         "$msgId": {
           ".write": "auth != null && !data.exists() && root.child('rooms/' + $roomCode + '/meta').exists() && root.child('rooms/' + $roomCode + '/players/' + auth.uid).exists() && newData.child('uid').val() === auth.uid",
           ".validate": "newData.hasChildren(['uid', 'name', 'text', 'at']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 20 && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 80 && newData.child('at').val() === now"

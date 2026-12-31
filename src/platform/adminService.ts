@@ -286,6 +286,26 @@ export async function deleteAdminGameHistory(historyId: string): Promise<void> {
   await remove(ref(runtime.db, `gameHistory/${historyId}`));
 }
 
+/** Force-deletes a live/stuck room node and its child collections (requires updated RTDB admin rules). */
+export async function forceDeleteAdminRoom(roomCode: string): Promise<void> {
+  const upper = roomCode.trim().toUpperCase();
+  if (!upper) return;
+  const runtime = getAdminRuntime();
+  if (!runtime) {
+    throw new Error('尚未設定 Firebase');
+  }
+  await Promise.all([
+    remove(ref(runtime.db, `submissions/${upper}`)).catch(() => {}),
+    remove(ref(runtime.db, `roomQuizzes/${upper}`)).catch(() => {}),
+    remove(ref(runtime.db, `privateStates/${upper}`)).catch(() => {}),
+    remove(ref(runtime.db, `privateActions/${upper}`)).catch(() => {}),
+    remove(ref(runtime.db, `drawStrokes/${upper}`)).catch(() => {}),
+    remove(ref(runtime.db, `gameChat/${upper}`)).catch(() => {}),
+    remove(ref(runtime.db, `plazaChat/${upper}`)).catch(() => {}),
+  ]);
+  await remove(ref(runtime.db, `rooms/${upper}`));
+}
+
 export const STALE_ACTIVE_ROOM_MS = 6 * 60 * 60 * 1000;
 
 export function isStaleActiveRoom(
