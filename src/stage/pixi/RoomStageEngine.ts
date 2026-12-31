@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, type Ticker } from 'pixi.js';
+import { Application, Container, Graphics, Text, type Ticker } from 'pixi.js';
 import 'pixi.js/unsafe-eval';
 import {
   getChairLookDir,
@@ -120,6 +120,8 @@ export class RoomStageEngine {
   private readonly chairEntities = new Map<number, LoungeChairEntity>();
   private readonly chairVisualPos = new Map<number, { x: number; y: number; scale: number }>();
   private readonly propGraphics = new Map<RoomPropId, Graphics>();
+  private arcadeIconText: Text | null = null;
+  private lastArcadeIcon = '';
   private readonly propHoverScale = new Map<RoomPropId, number>();
   private readonly propStaticKey = new Map<RoomPropId, string>();
   private readonly playerStates = new Map<string, PlayerAnimState>();
@@ -227,6 +229,19 @@ export class RoomStageEngine {
       this.propHoverScale.set(prop.id, 1);
       this.propsLayer.addChild(g);
     }
+    const arcadeIcon = new Text({
+      text: '',
+      style: {
+        fontSize: 14,
+        align: 'center',
+      },
+      resolution: 2,
+    });
+    arcadeIcon.anchor.set(0.5);
+    arcadeIcon.eventMode = 'none';
+    arcadeIcon.visible = false;
+    this.arcadeIconText = arcadeIcon;
+    this.propsLayer.addChild(arcadeIcon);
 
     // Bind pointer interaction directly on canvas
     canvas.addEventListener('pointerdown', this.handlePointerDown);
@@ -1730,7 +1745,7 @@ export class RoomStageEngine {
     if (this.propsLayer.visible) {
       this.propsLayer.alpha = this.propsBlend;
       const propSet = new Set(snap.activePropIds);
-      const basePropScale = Math.min(1.06, Math.max(0.74, w / 820));
+      const basePropScale = Math.min(0.86, Math.max(0.60, (w / 820) * 0.82));
       const exitScale = 0.78 + 0.22 * this.propsBlend;
       const tuckOffset = (1 - this.propsBlend) * 3.5;
       for (const prop of ROOM_PROPS) {
@@ -1758,14 +1773,30 @@ export class RoomStageEngine {
             drawWardrobeProp(g, isActive, snap.wardrobeBusyByOther, s);
           }
         } else if (prop.id === 'arcade') {
+          const activeIcon = (snap.arcadeGameIcon ?? '').trim();
+          const showInvader = !activeIcon;
           if (isActive) {
             this.propStaticKey.delete(prop.id);
-            drawArcadeProp(g, true, this.timeSec, s);
+            drawArcadeProp(g, true, this.timeSec, s, showInvader);
           } else {
-            const key = `a:0:${roundedS}`;
+            const key = `a:0:${showInvader ? 1 : 0}:${roundedS}`;
             if (this.propStaticKey.get(prop.id) !== key) {
               this.propStaticKey.set(prop.id, key);
-              drawArcadeProp(g, false, 0, s);
+              drawArcadeProp(g, false, 0, s, showInvader);
+            }
+          }
+          if (this.arcadeIconText) {
+            if (activeIcon) {
+              if (this.lastArcadeIcon !== activeIcon) {
+                this.lastArcadeIcon = activeIcon;
+                this.arcadeIconText.text = activeIcon;
+              }
+              this.arcadeIconText.visible = true;
+              // CRT screen center in drawArcadeProp local space is (0, -2.5), rect 28x19
+              this.arcadeIconText.position.set(g.x, g.y - 2.5 * s);
+              this.arcadeIconText.scale.set(s);
+            } else {
+              this.arcadeIconText.visible = false;
             }
           }
         } else if (prop.id === 'coffee') {
@@ -2465,6 +2496,8 @@ export class RoomStageEngine {
     this.chairEntities.clear();
     this.chairVisualPos.clear();
     this.propGraphics.clear();
+    this.arcadeIconText = null;
+    this.lastArcadeIcon = '';
     this.propStaticKey.clear();
     this.playerStates.clear();
     this.overlayMap.clear();

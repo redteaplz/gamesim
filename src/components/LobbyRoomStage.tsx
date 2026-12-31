@@ -617,6 +617,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     hotpotAllDrops,
     jackpotEvents,
     collectedDreamIds,
+    dreamCounts,
     commonCount,
     commonCounts,
     specialLogs,
@@ -652,10 +653,15 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
     const cutoffAt = latestMine?.at ?? -1;
     let commons = 0;
     const commonMap: Record<string, number> = {};
+    const dreamMap: Record<string, number> = {};
     for (const entry of all) {
-      if (entry.ingredient.tier === 'common' && entry.at > cutoffAt) {
-        commons += 1;
-        commonMap[entry.ingredient.id] = (commonMap[entry.ingredient.id] ?? 0) + 1;
+      if (entry.at > cutoffAt) {
+        if (entry.ingredient.tier === 'common') {
+          commons += 1;
+          commonMap[entry.ingredient.id] = (commonMap[entry.ingredient.id] ?? 0) + 1;
+        } else if (entry.ingredient.tier === 'dream') {
+          dreamMap[entry.ingredient.id] = (dreamMap[entry.ingredient.id] ?? 0) + 1;
+        }
       }
     }
     const dreamSet = new Set<string>();
@@ -680,6 +686,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       hotpotAllDrops: all,
       jackpotEvents: jackpots,
       collectedDreamIds: Array.from(dreamSet),
+      dreamCounts: dreamMap,
       commonCount: commons,
       commonCounts: commonMap,
       specialLogs: keptSpecial.slice(0, 20),
@@ -2114,7 +2121,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       if (ingredient.tier === 'mine') {
         showPlazaNotice(`💣 慘啦！你丟進了地雷 ${ingredient.emoji} ${ingredient.name}，鍋底全部清空！`);
       } else if (alreadyInPot) {
-        showPlazaNotice(`🍲 火鍋裡已經有 ${ingredient.emoji} ${ingredient.name} 了，改為獲得 +${pts} 積分！`);
+        showPlazaNotice(`🌟 再次投入夢幻食材 ${ingredient.emoji} ${ingredient.name}，獲得 +${pts} 積分！（數量 +1）`);
       } else if (ingredient.tier === 'dream') {
         showPlazaNotice(`🌟 投入夢幻食材 ${ingredient.emoji} ${ingredient.name}，獲得 +${pts} 積分！`);
       } else {
@@ -2307,9 +2314,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               : nextScore === 3
                 ? ' 貓咪吃太多開始發福啦！（玩逗貓棒可變瘦）'
                 : '';
-        if (!collectedDreamIdsRef.current.includes('king_crab')) {
-          const kingCrab = getIngredientById('king_crab');
-          if (!kingCrab) return;
+        const kingCrab = getIngredientById('king_crab');
+        if (kingCrab) {
           sfx.newyearFanfare();
           lastMoveSentAtRef.current = Date.now();
           onMovePose?.({
@@ -2327,21 +2333,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           showPlazaNotice(`🐱 貓咪收下鯛魚，送了你食材 ${kingCrab.emoji} ${kingCrab.name}！${fatHint}`);
           return;
         }
-        sfx.powerup();
-        lastMoveSentAtRef.current = Date.now();
-        onMovePose?.({
-          x: spotX,
-          y: spotY,
-          c: null,
-          pr: null,
-          em: '🐱 貓咪開心地吃掉了鯛魚！',
-          ef: null,
-          r: 'plaza',
-          carry: null,
-          hp: liveMe?.pos?.hp ?? null,
-          t: now,
-        });
-        showPlazaNotice(`🐱 貓咪呼嚕呼嚕～開心地吃掉了鯛魚！${fatHint}`);
         return;
       }
 
@@ -2457,9 +2448,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       }
 
       if (carriedNow?.id === 'fresh_beef') {
-        if (!collectedDreamIdsRef.current.includes('dragon_bone_broth')) {
-          const broth = getIngredientById('dragon_bone_broth');
-          if (!broth) return;
+        const broth = getIngredientById('dragon_bone_broth');
+        if (broth) {
           sfx.newyearFanfare();
           lastMoveSentAtRef.current = Date.now();
           onMovePose?.({
@@ -2477,21 +2467,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           showPlazaNotice(`🐶 邊牧收下溫體牛肉，送了你食材 ${broth.emoji} ${broth.name}！`);
           return;
         }
-        sfx.powerup();
-        lastMoveSentAtRef.current = Date.now();
-        onMovePose?.({
-          x: spotX,
-          y: spotY,
-          c: null,
-          pr: null,
-          em: '🐶 邊牧開心地吃掉了溫體牛肉！',
-          ef: null,
-          r: 'plaza',
-          carry: null,
-          hp: liveMe?.pos?.hp ?? null,
-          t: now,
-        });
-        showPlazaNotice('🐶 邊牧搖著尾巴大口吃掉了溫體牛肉！');
         return;
       }
 
@@ -3343,6 +3318,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       inviteChairPulse: !openPlaza && isWaiting && !isCurrentHost && !isCurrentReadyNonHost && !hostStarting,
       activePropIds: Array.from(activePropIds),
       wardrobeBusyByOther: false,
+      arcadeGameIcon: gameIcon ?? '',
       players: playerRenderList.map((r) => r.snap),
       activeKick: isWaiting && activeKick
         ? { event: activeKick.event, startedAt: activeKick.startedAt }
@@ -3536,76 +3512,34 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                         : isXmas
                           ? '聖誕樹'
                           : '點唱機';
-              const isArcade = prop.id === 'arcade';
-              const activeGameTitle = gameTitle || '';
-              const activeGameIcon = gameIcon || '';
-              const showArcadeGame = isArcade && Boolean(activeGameTitle || activeGameIcon);
               return (
-                <React.Fragment key={`label-${prop.id}`}>
-                  {showArcadeGame && activeGameIcon && (
-                    <motion.div
-                      key={`arcade-screen-${activeGameIcon}`}
-                      initial={{ opacity: 0, scale: 0.6 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.6 }}
-                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                      className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center rounded bg-cyan-950/85 text-[11px] leading-none shadow-[0_0_8px_rgba(34,211,238,0.55)] ring-1 ring-cyan-300/70 sm:h-6 sm:w-6 sm:text-[13px]"
-                      style={{ left: `${prop.x}%`, top: `${prop.y - 1.2}%`, zIndex: 24 }}
-                    >
-                      {activeGameIcon}
-                    </motion.div>
-                  )}
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.85, y: 6 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.8, y: 6 }}
-                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                    className={`pointer-events-none absolute flex flex-col gap-0.5 ${
-                      isArcade
-                        ? 'right-[2%] items-end sm:right-auto sm:left-[var(--prop-x)] sm:-translate-x-1/2 sm:items-center'
-                        : '-translate-x-1/2 items-center'
-                    }`}
-                    style={
-                      isArcade
-                        ? ({
-                            top: `${prop.y + 5.8}%`,
-                            zIndex: 25,
-                            '--prop-x': `${prop.x}%`,
-                          } as React.CSSProperties)
-                        : { left: `${prop.x}%`, top: `${prop.y + 5.8}%`, zIndex: 25 }
-                    }
-                  >
-                    {isWardrobeBusy && (
-                      <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-amber-500 px-1.5 py-0.5 text-[8px] font-black text-white shadow-sm ring-1 ring-white sm:text-[9px]">
-                        <Lock className="h-2.5 w-2.5" />
-                        {wardrobeLockOwner?.name}
-                      </span>
-                    )}
-                    {showArcadeGame && (
-                      <span
-                        className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-md px-1.5 py-[1px] text-[8.5px] font-black leading-tight shadow-sm sm:px-2 sm:text-[9.5px] ${
-                          isNewYear
-                            ? 'bg-slate-950/92 text-cyan-200 ring-1 ring-amber-300/70'
-                            : 'bg-indigo-950/92 text-cyan-100 ring-1 ring-cyan-300/75'
-                        }`}
-                      >
-                        {activeGameIcon && <span>{activeGameIcon}</span>}
-                        <span>{activeGameTitle}</span>
-                      </span>
-                    )}
-                    <span
-                      className={`whitespace-nowrap rounded px-1.5 text-[8px] font-extrabold shadow-2xs sm:text-[9px] ${
-                        isNewYear
-                          ? 'bg-stone-950/85 text-amber-200 ring-1 ring-amber-400/50'
-                          : isXmas && prop.id === 'jukebox'
-                            ? 'bg-white/95 text-emerald-900 ring-1 ring-emerald-200/70'
-                            : 'bg-white/92 text-stone-700'
-                      }`}
-                    >
-                      {label}
+                <motion.div
+                  key={`label-${prop.id}`}
+                  initial={{ opacity: 0, scale: 0.85, y: 6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.8, y: 6 }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                  className="pointer-events-none absolute -translate-x-1/2 flex flex-col items-center gap-0.5"
+                  style={{ left: `${prop.x}%`, top: `${prop.y + 4.8}%`, zIndex: 25 }}
+                >
+                  {isWardrobeBusy && (
+                    <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-amber-500 px-1.5 py-0.5 text-[8px] font-black text-white shadow-sm ring-1 ring-white sm:text-[9px]">
+                      <Lock className="h-2.5 w-2.5" />
+                      {wardrobeLockOwner?.name}
                     </span>
-                  </motion.div>
-                </React.Fragment>
+                  )}
+                  <span
+                    className={`whitespace-nowrap rounded px-1.5 text-[8px] font-extrabold shadow-2xs sm:text-[9px] ${
+                      isNewYear
+                        ? 'bg-stone-950/85 text-amber-200 ring-1 ring-amber-400/50'
+                        : isXmas && prop.id === 'jukebox'
+                          ? 'bg-white/95 text-emerald-900 ring-1 ring-emerald-200/70'
+                          : 'bg-white/92 text-stone-700'
+                    }`}
+                  >
+                    {label}
+                  </span>
+                </motion.div>
               );
             })}
         </AnimatePresence>
@@ -3615,6 +3549,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           <NewYearHotpotCenter
             carriedIngredient={myCarriedIngredient}
             collectedDreamIds={collectedDreamIds}
+            dreamCounts={dreamCounts}
             commonCount={commonCount}
             commonCounts={commonCounts}
             specialLogs={specialLogs}

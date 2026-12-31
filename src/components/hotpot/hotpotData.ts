@@ -192,6 +192,18 @@ export function getIngredientPoints(ingredient: HotpotIngredientDef | null | und
   return ingredient.tier === 'dream' ? 80 : ingredient.tier === 'mine' ? 0 : ingredient.fine ? 30 : 10;
 }
 
+export const INGREDIENT_SOURCE_LABELS: Record<HotpotIngredientDef['source'], string> = {
+  fish: '🎣 後院釣魚',
+  garden: '🌱 後院種菜',
+  gacha: '🎰 轉蛋機',
+  cat_trade: '🐱 餵貓咪鯛魚',
+  dog_trade: '🐶 餵邊牧溫體牛',
+};
+
+export function getIngredientSourceLabel(source: HotpotIngredientDef['source']): string {
+  return INGREDIENT_SOURCE_LABELS[source] ?? '';
+}
+
 export function getGachaIngredients(): HotpotIngredientDef[] {
   return HOTPOT_INGREDIENTS.filter((item) => item.source === 'gacha');
 }
@@ -213,13 +225,12 @@ function pickFromNonDreamPool(
 }
 
 export function pickGachaIngredient(
-  collectedDreamIds?: string[],
+  _collectedDreamIds?: string[],
   preferredTier?: 'dream' | 'common' | 'mine'
 ): HotpotIngredientDef {
-  const collected = new Set(collectedDreamIds ?? []);
   const commons = HOTPOT_INGREDIENTS.filter((i) => i.tier === 'common' && !i.fine);
-  const uncollectedDreams = HOTPOT_INGREDIENTS.filter(
-    (i) => i.source === 'gacha' && i.tier === 'dream' && !collected.has(i.id)
+  const gachaDreams = HOTPOT_INGREDIENTS.filter(
+    (i) => i.source === 'gacha' && i.tier === 'dream'
   );
   const catFood = getIngredientById('cat_food')!;
   const dogFood = getIngredientById('dog_food')!;
@@ -229,8 +240,8 @@ export function pickGachaIngredient(
     return pickPetFood();
   }
   if (preferredTier === 'dream') {
-    if (uncollectedDreams.length > 0) {
-      return uncollectedDreams[Math.floor(Math.random() * uncollectedDreams.length)];
+    if (gachaDreams.length > 0) {
+      return gachaDreams[Math.floor(Math.random() * gachaDreams.length)];
     }
     return commons[Math.floor(Math.random() * commons.length)];
   }
@@ -240,8 +251,8 @@ export function pickGachaIngredient(
 
   // Default weighted roll: 5% dream, 20% sea_bream/fresh_beef, 75% regular common (no pet food)
   const r = Math.random();
-  if (r < 0.05 && uncollectedDreams.length > 0) {
-    return uncollectedDreams[Math.floor(Math.random() * uncollectedDreams.length)];
+  if (r < 0.05 && gachaDreams.length > 0) {
+    return gachaDreams[Math.floor(Math.random() * gachaDreams.length)];
   }
   if (r < 0.25) {
     const seaBream = getIngredientById('sea_bream')!;
@@ -254,25 +265,21 @@ export function pickGachaIngredient(
 export function pickIngredientBySource(
   source: 'fish' | 'garden' | 'box',
   buffKind?: 'good' | 'bad' | null,
-  collectedDreamIds?: string[]
+  _collectedDreamIds?: string[]
 ): HotpotIngredientDef {
-  const collected = new Set(collectedDreamIds ?? []);
   const r = Math.random();
   if (source === 'fish') {
-    const hasLobster = collected.has('ise_lobster');
-    const hasMagikarp = collected.has('magikarp');
     if (buffKind === 'bad') {
       // 大凶 debuff: fishing catches nothing good (handled in handleFishClick)
       return pickFromNonDreamPool('fish');
     }
     if (buffKind === 'good') {
       // 大吉 buff fixed bands: Magikarp 28%, Lobster 22%, Pufferfish FIXED 12%, Non-dream pool 38%
-      // Already-collected dream rolls fall back to non-dream pool (NEVER mine!)
       if (r < 0.28) {
-        return !hasMagikarp ? getIngredientById('magikarp')! : pickFromNonDreamPool('fish');
+        return getIngredientById('magikarp')!;
       }
       if (r < 0.5) {
-        return !hasLobster ? getIngredientById('ise_lobster')! : pickFromNonDreamPool('fish');
+        return getIngredientById('ise_lobster')!;
       }
       if (r < 0.62) {
         return getIngredientById('pufferfish')!;
@@ -281,7 +288,7 @@ export function pickIngredientBySource(
     }
     // No buff fixed bands: Lobster 16%, Pufferfish FIXED 14%, Non-dream pool 70%
     if (r < 0.16) {
-      return !hasLobster ? getIngredientById('ise_lobster')! : pickFromNonDreamPool('fish');
+      return getIngredientById('ise_lobster')!;
     }
     if (r < 0.3) {
       return getIngredientById('pufferfish')!;
@@ -295,13 +302,11 @@ export function pickIngredientBySource(
   );
   const pickGardenMine = () =>
     gardenMines[Math.floor(Math.random() * gardenMines.length)];
-  const hasGoldCabbage = collected.has('gold_cabbage');
-  const hasMatsutake = collected.has('matsutake');
 
   if (buffKind === 'bad') {
     // 大凶 debuff fixed bands: Matsutake 35%, Mine FIXED 30%, Non-dream pool 35%
     if (r < 0.35) {
-      return !hasMatsutake ? getIngredientById('matsutake')! : pickFromNonDreamPool('garden');
+      return getIngredientById('matsutake')!;
     }
     if (r < 0.65) {
       return pickGardenMine();
@@ -311,7 +316,7 @@ export function pickIngredientBySource(
   if (buffKind === 'good') {
     // 大吉 buff fixed bands: Gold Cabbage 32%, Mine FIXED 10%, Non-dream pool 58%
     if (r < 0.32) {
-      return !hasGoldCabbage ? getIngredientById('gold_cabbage')! : pickFromNonDreamPool('garden');
+      return getIngredientById('gold_cabbage')!;
     }
     if (r < 0.42) {
       return pickGardenMine();
@@ -320,7 +325,7 @@ export function pickIngredientBySource(
   }
   // No buff fixed bands: Gold Cabbage 14%, Mine FIXED 16%, Non-dream pool 70%
   if (r < 0.14) {
-    return !hasGoldCabbage ? getIngredientById('gold_cabbage')! : pickFromNonDreamPool('garden');
+    return getIngredientById('gold_cabbage')!;
   }
   if (r < 0.3) {
     return pickGardenMine();

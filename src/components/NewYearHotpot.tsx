@@ -7,6 +7,7 @@ import {
   COMMON_INGREDIENTS,
   DREAM_INGREDIENT_COUNT,
   DREAM_INGREDIENTS,
+  getIngredientSourceLabel,
   type HotpotIngredientDef,
 } from './hotpot/hotpotData';
 import { IngredientIcon } from './hotpot/IngredientIcon';
@@ -15,6 +16,7 @@ import type { HotpotLogEntry } from './hotpot/HotpotToastStack';
 interface NewYearHotpotCenterProps {
   carriedIngredient: HotpotIngredientDef | null;
   collectedDreamIds: string[];
+  dreamCounts?: Record<string, number>;
   commonCount: number;
   commonCounts?: Record<string, number>;
   specialLogs: HotpotLogEntry[];
@@ -31,6 +33,7 @@ interface NewYearHotpotCenterProps {
 export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
   carriedIngredient,
   collectedDreamIds,
+  dreamCounts = {},
   commonCount,
   commonCounts = {},
   specialLogs,
@@ -165,13 +168,13 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
               ? `丟入 ${carriedIngredient.name}`
               : '查看夢幻火鍋進度'
           }
-          className={`group relative flex h-20 w-24 cursor-pointer items-center justify-center transition-transform duration-200 hover:scale-[1.05] active:scale-95 sm:h-24 sm:w-[120px] ${
+          className={`group relative flex h-12 w-14 cursor-pointer items-center justify-center transition-transform duration-200 hover:scale-[1.06] active:scale-95 sm:h-14 sm:w-[70px] ${
             isGoldenPot
-              ? 'drop-shadow-[0_0_22px_rgba(250,204,21,0.95)]'
+              ? 'drop-shadow-[0_0_16px_rgba(250,204,21,0.95)]'
               : carriedIngredient &&
                   carriedIngredient.id !== 'cat_food' &&
                   carriedIngredient.id !== 'dog_food'
-                ? 'drop-shadow-[0_0_18px_rgba(251,191,36,0.85)]'
+                ? 'drop-shadow-[0_0_14px_rgba(251,191,36,0.85)]'
                 : ''
           }`}
         >
@@ -179,7 +182,7 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
           <motion.div
             animate={{ scale: [0.96, 1.06, 0.96], opacity: isGoldenPot ? [0.65, 0.9, 0.65] : [0.42, 0.62, 0.42] }}
             transition={{ repeat: Infinity, duration: 2.2, ease: 'easeInOut' }}
-            className={`pointer-events-none absolute bottom-0.5 h-8 w-22 rounded-[50%] blur-md sm:h-10 sm:w-28 ${
+            className={`pointer-events-none absolute bottom-0 h-5 w-14 rounded-[50%] blur-md sm:h-6 sm:w-[70px] ${
               isGoldenPot ? 'bg-yellow-400/75' : 'bg-orange-500/50'
             }`}
           />
@@ -324,15 +327,15 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
           )}
 
           {/* Curved Rising Steam Plumes (density scales with broth stage) */}
-          <div className="pointer-events-none absolute -top-4 inset-x-0 flex justify-center gap-1.5 sm:-top-5 sm:gap-2">
+          <div className="pointer-events-none absolute -top-2.5 inset-x-0 flex justify-center gap-1 sm:-top-3 sm:gap-1.5">
             {Array.from({ length: soupPalette.steamCount }).map((_, idx) => (
               <motion.span
                 key={`${brothStage}-${idx}`}
                 animate={{
-                  y: brothStage === 3 ? [6, -20] : brothStage === 2 ? [6, -17] : [6, -13],
-                  x: [0, idx % 2 === 0 ? 3.5 : -3.5, 0],
+                  y: brothStage === 3 ? [4, -14] : brothStage === 2 ? [4, -12] : [4, -9],
+                  x: [0, idx % 2 === 0 ? 2.5 : -2.5, 0],
                   opacity: [0, activeDrop ? 0.92 : brothStage >= 2 ? 0.8 : 0.56, 0],
-                  scale: [0.7, activeDrop ? 1.4 : brothStage === 3 ? 1.32 : brothStage === 2 ? 1.2 : 1.05],
+                  scale: [0.7, activeDrop ? 1.3 : brothStage === 3 ? 1.24 : brothStage === 2 ? 1.12 : 1.0],
                 }}
                 transition={{
                   repeat: Infinity,
@@ -340,7 +343,7 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                   delay: idx * 0.32,
                   ease: 'easeOut',
                 }}
-                className={`block h-5 w-2 rounded-full blur-[2px] sm:h-6 sm:w-2.5 ${soupPalette.steamClass}`}
+                className={`block h-3.5 w-1.5 rounded-full blur-[1.5px] sm:h-4 sm:w-2 ${soupPalette.steamClass}`}
               />
             ))}
           </div>
@@ -648,6 +651,7 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                       <div className="grid grid-cols-2 gap-1.5">
                         {DREAM_INGREDIENTS.map((ing) => {
                           const has = collectedSet.has(ing.id);
+                          const qty = dreamCounts[ing.id] ?? (has ? 1 : 0);
                           return (
                             <div
                               key={ing.id}
@@ -658,14 +662,24 @@ export const NewYearHotpotCenter: React.FC<NewYearHotpotCenterProps> = ({
                               }`}
                             >
                               {has ? (
-                                <div className="flex min-h-[30px] items-center justify-between gap-1 text-xs font-black">
-                                  <span className="truncate">
-                                    <span>{ing.emoji}</span> {ing.name}
-                                  </span>
-                                  <Check className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                <div className="flex min-h-[34px] flex-col justify-center gap-0.5">
+                                  <div className="flex items-center justify-between gap-1 text-xs font-black">
+                                    <span className="truncate">
+                                      <span>{ing.emoji}</span> {ing.name}
+                                    </span>
+                                    <span className="inline-flex shrink-0 items-center gap-0.5">
+                                      <span className="rounded bg-amber-200/90 px-1 py-[1px] font-mono text-[10px] font-black leading-none text-amber-900 tabular-nums">
+                                        ×{qty}
+                                      </span>
+                                      <Check className="h-3 w-3 shrink-0 text-amber-600" />
+                                    </span>
+                                  </div>
+                                  <div className="truncate text-[9.5px] font-bold text-amber-800/75">
+                                    取得：{getIngredientSourceLabel(ing.source)}
+                                  </div>
                                 </div>
                               ) : (
-                                <div className="flex min-h-[30px] items-center justify-center text-base font-black text-stone-400">
+                                <div className="flex min-h-[34px] items-center justify-center text-base font-black text-stone-400">
                                   ?
                                 </div>
                               )}

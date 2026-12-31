@@ -246,7 +246,8 @@ export function drawArcadeProp(
   g: Graphics,
   isActive: boolean,
   timeSec: number,
-  scale: number
+  scale: number,
+  showDefaultInvader = true
 ): void {
   g.clear();
   g.scale.set(scale);
@@ -267,14 +268,16 @@ export function drawArcadeProp(
   // CRT Screen with gentle pulse
   const screenGlow = isActive ? 0.8 + Math.sin(timeSec * 12) * 0.2 : 0.9;
   g.roundRect(-14, -12, 28, 19, 3)
-    .fill(isActive ? 0x67e8f9 : 0x083344)
+    .fill(isActive ? 0x0e7490 : 0x083344)
     .stroke({ color: 0x22d3ee, width: 1.5, alpha: screenGlow });
-  // Cute pixel invader silhouette
-  g.rect(-5, -6, 10, 6).fill(isActive ? 0x0f172a : 0x67e8f9);
-  g.rect(-7, -4, 2, 4).fill(isActive ? 0x0f172a : 0x67e8f9);
-  g.rect(5, -4, 2, 4).fill(isActive ? 0x0f172a : 0x67e8f9);
-  g.circle(-2.5, -3.5, 1.1).fill(isActive ? 0x67e8f9 : 0x083344);
-  g.circle(2.5, -3.5, 1.1).fill(isActive ? 0x67e8f9 : 0x083344);
+  // Cute pixel invader silhouette (hidden when showing selected game icon)
+  if (showDefaultInvader) {
+    g.rect(-5, -6, 10, 6).fill(isActive ? 0x67e8f9 : 0x67e8f9);
+    g.rect(-7, -4, 2, 4).fill(0x67e8f9);
+    g.rect(5, -4, 2, 4).fill(0x67e8f9);
+    g.circle(-2.5, -3.5, 1.1).fill(0x083344);
+    g.circle(2.5, -3.5, 1.1).fill(0x083344);
+  }
   // Joystick & buttons
   g.rect(-15, 10, 30, 10).fill(0x312e81);
   g.circle(-8, 15, 3).fill(0xf43f5e);
