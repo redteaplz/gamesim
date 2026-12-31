@@ -25,6 +25,7 @@ import {
   toHistoryPlayer,
 } from '../gameHistory';
 import { randomFloorSpot } from '../roomGeometry';
+import { NEWYEAR_ROOM_CODE } from '../theme';
 import type {
   FirebaseClientConfig,
   GameChatMessage,
@@ -181,6 +182,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
           createdAt: now,
           historyId,
           ...(options?.strictHost ? { strictHost: true } : {}),
+          ...(code === NEWYEAR_ROOM_CODE ? { preserveHost: true } : {}),
           ...(options?.testRoom ? { testRoom: true } : {}),
           wardrobeLock: null,
           settings,
@@ -753,10 +755,14 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     expectedOfflineHostId: string
   ): Promise<boolean> {
     const upper = code.trim().toUpperCase();
-    const strictSnap = await get(
-      ref(this.db, this.roomPath(upper, 'meta/strictHost'))
-    ).catch(() => null);
-    if (strictSnap?.val() === true) {
+    if (upper === NEWYEAR_ROOM_CODE) {
+      return false;
+    }
+    const [strictSnap, preserveSnap] = await Promise.all([
+      get(ref(this.db, this.roomPath(upper, 'meta/strictHost'))).catch(() => null),
+      get(ref(this.db, this.roomPath(upper, 'meta/preserveHost'))).catch(() => null),
+    ]);
+    if (strictSnap?.val() === true || preserveSnap?.val() === true) {
       return false;
     }
     const hostIdRef = ref(this.db, this.roomPath(upper, 'meta/hostId'));

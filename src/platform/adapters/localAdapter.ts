@@ -4,6 +4,7 @@ import {
   toHistoryPlayer,
 } from '../gameHistory';
 import { randomFloorSpot } from '../roomGeometry';
+import { NEWYEAR_ROOM_CODE } from '../theme';
 import type {
   GameChatMessage,
   GameHistoryEntry,
@@ -445,6 +446,7 @@ export class LocalRoomAdapter implements RoomAdapter {
         createdAt: now,
         historyId,
         ...(options?.strictHost ? { strictHost: true } : {}),
+        ...(code === NEWYEAR_ROOM_CODE ? { preserveHost: true } : {}),
         ...(options?.testRoom ? { testRoom: true } : {}),
         wardrobeLock: null,
         settings,
@@ -793,8 +795,17 @@ export class LocalRoomAdapter implements RoomAdapter {
     playerId: string,
     expectedOfflineHostId: string
   ): Promise<boolean> {
-    const room = this.readRoom(code);
-    if (!room || room.meta.hostId !== expectedOfflineHostId) return false;
+    const upper = code.trim().toUpperCase();
+    const room = this.readRoom(upper);
+    if (
+      !room ||
+      upper === NEWYEAR_ROOM_CODE ||
+      room.meta.strictHost ||
+      room.meta.preserveHost ||
+      room.meta.hostId !== expectedOfflineHostId
+    ) {
+      return false;
+    }
     room.meta.hostId = playerId;
     this.writeRoom(code, room);
     return true;

@@ -166,6 +166,8 @@ export interface RoomMeta {
   historyId?: string;
   /** When true, host disconnect closes the room for everyone instead of transferring host */
   strictHost?: boolean;
+  /** When true, host is never transferred or room closed on temporary host disconnect (New Year theme) */
+  preserveHost?: boolean;
   /** When true, host may spawn automated test bots inside this room (including online Firebase mode) */
   testRoom?: boolean;
   wardrobeLock?: WardrobeLock | null;
