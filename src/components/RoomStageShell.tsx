@@ -7,7 +7,8 @@ import { getGameModule } from '../platform/gameModules';
 import { getGameMeta } from '../platform/gameRegistry';
 import { buildGameFeedClearPatch } from '../platform/plazaRewards';
 import type { ChairDef, RoomPropDef } from '../platform/roomGeometry';
-import type { AppThemeId } from '../platform/theme';
+import { NEWYEAR_ROOM_CODE, type AppThemeId } from '../platform/theme';
+import { useWakeLock } from '../platform/useWakeLock';
 import type {
   GardenPlotActionResult,
   PlayerLobbyPose,
@@ -206,13 +207,24 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
   // Host-only shuffled question order for strictHost rooms (kept out of public RTDB settings)
   const [hostQuestionOrder, setHostQuestionOrder] = useState<string[]>([]);
 
-  // Host offline detection: strictHost rooms disconnect everyone; normal rooms hand over after 8s
+  // Preserve host identity (never kick players or transfer host on offline) in New Year rooms
+  const isPreserveHost =
+    theme === 'newyear' ||
+    Boolean(room.meta.preserveHost) ||
+    room.meta.code === NEWYEAR_ROOM_CODE;
+  const isCurrentHostNow = currentUserId === room.meta.hostId;
+  const [keepAwakeOverride, setKeepAwakeOverride] = useState<boolean | null>(null);
+  const keepAwakeEnabled =
+    theme === 'newyear' && (keepAwakeOverride ?? isCurrentHostNow);
+  const wakeLock = useWakeLock(keepAwakeEnabled);
+
+  // Host offline detection: preserveHost rooms keep everyone & wait; strictHost disconnects; normal hands over after 8s
   const hostPlayer = room.players?.[room.meta.hostId];
   const isHostOffline =
     Boolean(room.meta.hostId) &&
     (!hostPlayer || hostPlayer.online === false);
   const nextHostCandidate = useMemo(() => {
-    if (isStrictHost) return null;
+    if (isStrictHost || isPreserveHost) return null;
     if (playingIdSet !== null) {
       const onlineInGame = gamePlayers.filter(
         (p) => !p.isBot && p.online !== false && p.id !== room.meta.hostId
@@ -224,12 +236,12 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
       (p) => !p.isBot && p.online !== false && p.id !== room.meta.hostId
     );
     return onlineReal[0] || null;
-  }, [players, gamePlayers, playingIdSet, isPlaying, room.meta.hostId, isStrictHost]);
+  }, [players, gamePlayers, playingIdSet, isPlaying, room.meta.hostId, isStrictHost, isPreserveHost]);
 
   const nextHostCandidateId = nextHostCandidate?.id ?? null;
 
   useEffect(() => {
-    if (!isHostOffline) return;
+    if (!isHostOffline || isPreserveHost) return;
 
     if (isStrictHost) {
       if (currentUserId === room.meta.hostId) return;
@@ -259,6 +271,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
     return () => window.clearTimeout(timer);
   }, [
     isHostOffline,
+    isPreserveHost,
     isStrictHost,
     nextHostCandidateId,
     currentUserId,
@@ -593,6 +606,13 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
           isMusicQuizPlaying={
             isPlaying && !isSpectatingInWaiting && room.meta.gameId === 'music-quiz'
           }
+          wakeLockControl={{
+            supported: wakeLock.supported,
+            enabled: keepAwakeEnabled,
+            active: wakeLock.active,
+            onToggle: () =>
+              setKeepAwakeOverride((prev) => !(prev ?? isCurrentHostNow)),
+          }}
         />
       )}
 
@@ -602,14 +622,25 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
         className={isPlaying && !isSpectatingInWaiting ? 'empty:hidden' : 'hidden'}
       />
 
-      {isHostOffline && isStrictHost && currentUserId !== room.meta.hostId && (
+      {isHostOffline && isPreserveHost && currentUserId !== room.meta.hostId && (
+        <div className="flex items-center justify-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-extrabold text-amber-900 shadow-sm">
+          <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-amber-500" />
+          <span>
+            {isPlaying && !isSpectatingInWaiting
+              ? '房主暫時離線，遊戲暫停等待房主回來繼續...'
+              : '房主暫時離線中，等待房主回來（可繼續煮火鍋、釣魚與聊天）'}
+          </span>
+        </div>
+      )}
+
+      {isHostOffline && !isPreserveHost && isStrictHost && currentUserId !== room.meta.hostId && (
         <div className="flex items-center justify-center gap-2 rounded-2xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-extrabold text-rose-900 shadow-sm">
           <span className="inline-block h-2 w-2 animate-ping rounded-full bg-rose-500" />
           <span>房主已離線，房間即將關閉...</span>
         </div>
       )}
 
-      {isHostOffline && !isStrictHost && nextHostCandidate && (
+      {isHostOffline && !isPreserveHost && !isStrictHost && nextHostCandidate && (
         <div className="flex items-center justify-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-extrabold text-amber-900 shadow-sm">
           <span className="inline-block h-2 w-2 animate-ping rounded-full bg-amber-500" />
           <span>

@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  CalendarDays,
   ChevronDown,
   ChevronUp,
   ExternalLink,
   Minimize2,
+  Sun,
   Tv,
   Volume2,
   VolumeX,
@@ -18,12 +20,22 @@ import {
   type NyStreamsConfig,
 } from '../platform/nyStreams';
 import { sfx } from '../platform/utils';
+import { NewYearScheduleModal } from './NewYearScheduleModal';
 
 type PlayerMode = 'closed' | 'open' | 'mini';
+
+interface WakeLockControl {
+  supported: boolean;
+  enabled: boolean;
+  active: boolean;
+  onToggle: () => void;
+}
 
 interface NewYearStreamBarProps {
   /** Hint banner shown when player is inside an active Music Quiz match */
   isMusicQuizPlaying?: boolean;
+  /** Optional Screen Wake Lock status/toggle rendered cleanly beside schedule button */
+  wakeLockControl?: WakeLockControl;
 }
 
 /**
@@ -36,6 +48,7 @@ interface NewYearStreamBarProps {
  */
 export const NewYearStreamBar: React.FC<NewYearStreamBarProps> = ({
   isMusicQuizPlaying = false,
+  wakeLockControl,
 }) => {
   const [config, setConfig] = useState<NyStreamsConfig>({ channels: [], updatedAt: 0 });
   const [mode, setMode] = useState<PlayerMode>('closed');
@@ -43,6 +56,34 @@ export const NewYearStreamBar: React.FC<NewYearStreamBarProps> = ({
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     loadPreferredNyChannelId()
   );
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+
+  const wakeLockBtn = wakeLockControl?.supported ? (
+    <button
+      type="button"
+      onClick={() => {
+        sfx.click();
+        wakeLockControl.onToggle();
+      }}
+      title={
+        wakeLockControl.enabled
+          ? wakeLockControl.active
+            ? '螢幕防休眠已啟用（點擊關閉）'
+            : '已開啟螢幕防休眠，等待瀏覽器前景授權（點擊關閉）'
+          : '點擊開啟螢幕防休眠（避免平板自動休眠斷線）'
+      }
+      className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl px-2 py-1 text-[10px] font-black transition active:scale-95 sm:text-[10.5px] ${
+        wakeLockControl.enabled
+          ? wakeLockControl.active
+            ? 'bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50 hover:bg-emerald-500/35'
+            : 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/40 hover:bg-amber-500/30'
+          : 'bg-white/10 text-amber-100/75 hover:bg-white/20'
+      }`}
+    >
+      <Sun className={`h-3 w-3 ${wakeLockControl.active ? 'text-emerald-300' : ''}`} />
+      <span className="hidden sm:inline">{wakeLockControl.enabled ? '常亮中' : '防休眠'}</span>
+    </button>
+  ) : null;
 
   useEffect(() => subscribeNyStreams(setConfig), []);
 
@@ -56,8 +97,47 @@ export const NewYearStreamBar: React.FC<NewYearStreamBarProps> = ({
     return liveChannels.find((ch) => ch.id === selectedId) ?? liveChannels[0];
   }, [liveChannels, selectedId]);
 
+  const handleSelectChannel = (id: string, openPlayer = false) => {
+    sfx.click();
+    setSelectedId(id);
+    savePreferredNyChannelId(id);
+    if (openPlayer) {
+      setMode((m) => (m === 'closed' ? 'open' : m));
+    }
+  };
+
   if (liveChannels.length === 0 || !activeChannel) {
-    return null;
+    return (
+      <>
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/50 bg-gradient-to-r from-[#241634] via-[#3a1938] to-[#241634] px-3 py-1.5 text-amber-50 shadow-sm">
+          <div className="flex min-w-0 items-center gap-2">
+            <CalendarDays className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span className="truncate text-[11px] font-black tracking-wide sm:text-xs">
+              跨年晚會節目表
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {wakeLockBtn}
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
+                setScheduleOpen(true);
+              }}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-2.5 py-1 text-[11px] font-black text-stone-950 shadow-xs transition hover:bg-amber-300 active:scale-95"
+            >
+              <CalendarDays className="h-3.5 w-3.5" />
+              查看節目表
+            </button>
+          </div>
+        </div>
+        <NewYearScheduleModal
+          open={scheduleOpen}
+          onClose={() => setScheduleOpen(false)}
+          liveChannels={[]}
+        />
+      </>
+    );
   }
 
   const embedUrl =
@@ -66,38 +146,54 @@ export const NewYearStreamBar: React.FC<NewYearStreamBarProps> = ({
       : buildYouTubeEmbedUrl(activeChannel.videoId, muted, config.embedHost ?? 'nocookie');
   const watchUrl = buildYouTubeWatchUrl(activeChannel.videoId);
 
-  const handleSelectChannel = (id: string) => {
-    if (id === activeChannel.id) return;
-    sfx.click();
-    setSelectedId(id);
-    savePreferredNyChannelId(id);
-  };
-
   if (mode === 'closed') {
     return (
-      <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/50 bg-gradient-to-r from-[#241634] via-[#3a1938] to-[#241634] px-3 py-1.5 text-amber-50 shadow-sm">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="inline-flex h-2 w-2 shrink-0 animate-pulse rounded-full bg-rose-400" />
-          <Tv className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-          <span className="truncate text-[11px] font-black tracking-wide sm:text-xs">
-            跨年直播
-          </span>
-          <span className="hidden truncate rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-amber-200 sm:inline">
-            {activeChannel.name}（共 {liveChannels.length} 台）
-          </span>
+      <>
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-400/50 bg-gradient-to-r from-[#241634] via-[#3a1938] to-[#241634] px-3 py-1.5 text-amber-50 shadow-sm">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="inline-flex h-2 w-2 shrink-0 animate-pulse rounded-full bg-rose-400" />
+            <Tv className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span className="truncate text-[11px] font-black tracking-wide sm:text-xs">
+              跨年直播
+            </span>
+            <span className="hidden truncate rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-amber-200 sm:inline">
+              {activeChannel.name}（共 {liveChannels.length} 台）
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {wakeLockBtn}
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
+                setScheduleOpen(true);
+              }}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-amber-300/45 bg-white/10 px-2.5 py-1 text-[11px] font-black text-amber-100 shadow-xs transition hover:bg-white/20 active:scale-95"
+            >
+              <CalendarDays className="h-3.5 w-3.5" />
+              節目表
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
+                setMode('open');
+              }}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-2.5 py-1 text-[11px] font-black text-stone-950 shadow-xs transition hover:bg-amber-300 active:scale-95"
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+              開啟直播
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            sfx.click();
-            setMode('open');
-          }}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-amber-400 px-2.5 py-1 text-[11px] font-black text-stone-950 shadow-xs transition hover:bg-amber-300 active:scale-95"
-        >
-          <ChevronDown className="h-3.5 w-3.5" />
-          開啟直播
-        </button>
-      </div>
+        <NewYearScheduleModal
+          open={scheduleOpen}
+          onClose={() => setScheduleOpen(false)}
+          liveChannels={liveChannels}
+          activeChannelId={activeChannel.id}
+          onSwitchChannel={(id) => handleSelectChannel(id, true)}
+        />
+      </>
     );
   }
 
@@ -118,6 +214,20 @@ export const NewYearStreamBar: React.FC<NewYearStreamBarProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {wakeLockBtn}
+          <button
+            type="button"
+            onClick={() => {
+              sfx.click();
+              setScheduleOpen(true);
+            }}
+            title="查看跨年晚會節目表"
+            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-300/40 bg-amber-400/15 px-2 py-1 text-[10px] font-black text-amber-200 transition hover:bg-amber-400/25"
+          >
+            <CalendarDays className="h-3 w-3" />
+            <span className="hidden sm:inline">節目表</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -244,6 +354,13 @@ export const NewYearStreamBar: React.FC<NewYearStreamBarProps> = ({
           </button>
         </div>
       )}
+      <NewYearScheduleModal
+        open={scheduleOpen}
+        onClose={() => setScheduleOpen(false)}
+        liveChannels={liveChannels}
+        activeChannelId={activeChannel.id}
+        onSwitchChannel={(id) => handleSelectChannel(id, true)}
+      />
     </div>
   );
 };
