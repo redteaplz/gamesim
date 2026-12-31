@@ -130,6 +130,8 @@ export interface PixiStageSnapshot {
   inviteChairPulse: boolean;
   activePropIds: RoomPropId[];
   wardrobeBusyByOther: boolean;
+  /** Current selected game emoji rendered inside the arcade cabinet CRT screen */
+  arcadeGameIcon?: string;
   players: PixiPlayerSnapshot[];
   activeKick: PixiKickSnapshot | null;
   currentUserId: string;

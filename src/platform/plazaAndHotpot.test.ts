@@ -102,19 +102,19 @@ describe('plazaRewards & hotpotData', () => {
     expect(getIngredientById('baby_bok_choy')?.fine).toBe(true);
   });
 
-  it('keeps mine probability bands strictly fixed even when dream ingredients are already collected', () => {
-    // Fish without buff: 0.00..0.16 dream -> falls back to non-dream common (NOT mine) when already collected
+  it('allows repeating dream ingredients while keeping mine probability bands strictly fixed', () => {
+    // Fish without buff: 0.00..0.16 is ALWAYS ise_lobster even when already collected
     vi.spyOn(Math, 'random').mockReturnValue(0.05);
-    expect(pickIngredientBySource('fish', null, ['ise_lobster']).tier).toBe('common');
+    expect(pickIngredientBySource('fish', null, ['ise_lobster']).id).toBe('ise_lobster');
 
     // Fish without buff: 0.16..0.30 is ALWAYS pufferfish mine regardless of collected dreams
     vi.spyOn(Math, 'random').mockReturnValue(0.2);
     expect(pickIngredientBySource('fish', null, []).id).toBe('pufferfish');
     expect(pickIngredientBySource('fish', null, ['ise_lobster', 'magikarp']).id).toBe('pufferfish');
 
-    // Garden without buff: 0.00..0.14 falls back to common when gold_cabbage collected
+    // Garden without buff: 0.00..0.14 is ALWAYS gold_cabbage even when already collected
     vi.spyOn(Math, 'random').mockReturnValue(0.08);
-    expect(pickIngredientBySource('garden', null, ['gold_cabbage']).tier).toBe('common');
+    expect(pickIngredientBySource('garden', null, ['gold_cabbage']).id).toBe('gold_cabbage');
 
     // Garden without buff: 0.14..0.30 is ALWAYS a mine
     vi.spyOn(Math, 'random').mockReturnValue(0.25);
