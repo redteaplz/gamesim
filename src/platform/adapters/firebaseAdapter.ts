@@ -196,7 +196,12 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       const tx = await runTransaction(
         ref(this.db, this.roomPath(code)),
         (current) => {
-          if (current !== null) return; // abort — room code already occupied
+          const hasValidMeta = Boolean(
+            current &&
+              typeof current === 'object' &&
+              (current as { meta?: { code?: unknown } }).meta?.code
+          );
+          if (hasValidMeta) return; // abort — valid room code already occupied
           return room;
         },
         { applyLocally: false }
@@ -426,7 +431,9 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       remove(ref(this.db, `gameChat/${upper}`)).catch(() => {}),
       remove(ref(this.db, `plazaChat/${upper}`)).catch(() => {}),
     ]);
-    await remove(ref(this.db, this.roomPath(upper))).catch(() => {});
+    await remove(ref(this.db, this.roomPath(upper))).catch((err) => {
+      console.warn('Firebase deleteRoom failed:', upper, err);
+    });
   }
 
   async leaveRoom(code: string, playerId: string): Promise<void> {
@@ -444,6 +451,9 @@ export class FirebaseRoomAdapter implements RoomAdapter {
     const otherRealPlayers = Object.values(room.players || {}).filter(
       (p) => Boolean(p && p.id && !p.isBot && p.id !== playerId)
     );
+    const onlineOtherRealPlayers = otherRealPlayers.filter(
+      (p) => p.online !== false
+    );
     const roomMeta = {
       historyId: room.meta?.historyId ?? null,
       status: room.meta?.status ?? null,
@@ -453,8 +463,12 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       await this.deleteRoom(upper, roomMeta);
       return;
     }
-    if (otherRealPlayers.length === 0) {
-      // Ensure caller is host before deleting entire room (matches hardened RTDB rules)
+    // If host leaves and no other ONLINE real player remains, delete the room instead of
+    // handing hostId to an offline player (which would strand the room with an offline host).
+    if (
+      otherRealPlayers.length === 0 ||
+      (room.meta?.hostId === playerId && onlineOtherRealPlayers.length === 0)
+    ) {
       let isHostNow = room.meta?.hostId === playerId;
       if (!isHostNow) {
         isHostNow = await this.claimHostIfOffline(
@@ -466,7 +480,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
       if (isHostNow) {
         await this.deleteRoom(upper, roomMeta);
       } else {
-        // Still remove self if unable to delete room (e.g., strictHost room with online host)
+        // Still remove self if unable to delete room (e.g., preserveHost/strictHost room with offline host)
         await remove(ref(this.db, this.roomPath(upper, `players/${playerId}`))).catch(() => {});
       }
       return;
@@ -480,10 +494,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
         room.meta.playingPlayerIds.length > 0
           ? new Set(room.meta.playingPlayerIds)
           : null;
-      otherRealPlayers.sort((a, b) => {
-        const aOnline = a.online === false ? 1 : 0;
-        const bOnline = b.online === false ? 1 : 0;
-        if (aOnline !== bOnline) return aOnline - bOnline;
+      onlineOtherRealPlayers.sort((a, b) => {
         if (playingIdSet) {
           const aPlaying = playingIdSet.has(a.id) ? 0 : 1;
           const bPlaying = playingIdSet.has(b.id) ? 0 : 1;
@@ -491,7 +502,7 @@ export class FirebaseRoomAdapter implements RoomAdapter {
         }
         return (a.joinedAt || 0) - (b.joinedAt || 0);
       });
-      const nextHost = otherRealPlayers[0];
+      const nextHost = onlineOtherRealPlayers[0];
       metaPatch.hostId = nextHost.id;
       if (
         playingIdSet &&
