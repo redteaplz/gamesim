@@ -162,5 +162,9 @@ export interface CameraFrameState {
   worldH: number;
   viewW: number;
   viewH: number;
+  zoom: number;
+  minZoom: number;
+  maxZoom: number;
+  fitZoom: number;
   isExpanded: boolean;
 }
