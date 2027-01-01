@@ -829,6 +829,20 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
         </span>
       </div>
 
+      {/* Private Toast Banner (in-flow above tabletop so it never overlaps opponent seats) */}
+      <AnimatePresence>
+        {toastMsg && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            className="mx-auto w-full rounded-xl border border-amber-300 bg-amber-400 px-3.5 py-2 text-center text-[13px] font-black text-slate-950 shadow-sm"
+          >
+            {toastMsg}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Moonlit Lacquer Tabletop */}
       <div className="table-felt-ninja relative overflow-hidden rounded-[28px] border-2 border-amber-500/55 px-2.5 py-3 text-white shadow-xl sm:px-5 sm:py-4">
         <div className="table-grain-overlay pointer-events-none absolute inset-0" />
@@ -838,20 +852,6 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
         {needsTargetPick && (
           <div className="pointer-events-none absolute inset-0 z-0 bg-black/32" />
         )}
-
-        {/* Private Toast Banner */}
-        <AnimatePresence>
-          {toastMsg && (
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className="pointer-events-none absolute left-1/2 top-2.5 z-30 -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-200 bg-amber-400 px-4 py-1 text-[13px] font-black text-slate-950 shadow-lg"
-            >
-              {toastMsg}
-            </motion.div>
-          )}
-        </AnimatePresence>
 
         {/* Opponents Grid (Mobile 2-col compact) / Arc (Desktop) */}
         <div className="relative z-10 grid grid-cols-2 gap-2.5 pt-2 sm:block sm:min-h-[200px]">
@@ -1053,12 +1053,13 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                     : '輪抽 2：再選 1 張保留，最後 1 張棄置'}
               </div>
               {!me?.hasSubmitted && (
-                <div className="flex flex-wrap justify-center gap-2.5">
+                <div className="grid grid-cols-3 gap-2">
                   {(privateState?.draftPack || []).map((c) => (
                     <NinjaCardView
                       key={c.id}
                       card={c}
                       interactive
+                      fluid
                       onClick={() => {
                         sfx.click();
                         sendAction({ type: 'draft_pick', cardId: c.id });
@@ -1117,7 +1118,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                           cardIds: selectedCallIds,
                         });
                       }}
-                      className="foil-edge cursor-pointer rounded-xl bg-amber-400 px-5 py-2 text-[14px] font-black text-slate-950 hover:bg-amber-300 disabled:opacity-45"
+                      className="foil-edge relative cursor-pointer overflow-hidden rounded-xl bg-amber-400 px-5 py-2 text-[14px] font-black text-slate-950 hover:bg-amber-300 disabled:opacity-45"
                     >
                       打出所選（{selectedCallIds.length}）
                     </button>

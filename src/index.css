@@ -178,11 +178,16 @@ html[data-theme='christmas'] body {
   100% { background-position: 240% 0; }
 }
 
-.foil-edge {
+.foil-edge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
   background-image: linear-gradient(
     115deg,
     transparent 32%,
-    rgba(254, 240, 138, 0.26) 50%,
+    rgba(254, 240, 138, 0.24) 50%,
     transparent 68%
   );
   background-size: 200% 100%;

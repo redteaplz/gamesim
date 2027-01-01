@@ -73,6 +73,7 @@ export const NinjaCardView: React.FC<{
   interactive?: boolean;
   disabled?: boolean;
   compact?: boolean;
+  fluid?: boolean;
   highlighted?: boolean;
   statusLabel?: string;
   onClick?: () => void;
@@ -82,6 +83,7 @@ export const NinjaCardView: React.FC<{
   interactive = false,
   disabled = false,
   compact = false,
+  fluid = false,
   highlighted = false,
   statusLabel,
   onClick,
@@ -105,7 +107,9 @@ export const NinjaCardView: React.FC<{
       } ${
         compact
           ? 'min-h-[78px] w-full p-2.5'
-          : 'min-h-[128px] w-[108px] p-2.5 sm:min-h-[138px] sm:w-[116px]'
+          : fluid
+            ? 'min-h-[112px] w-full p-2 sm:min-h-[132px] sm:p-2.5'
+            : 'min-h-[128px] w-[108px] p-2.5 sm:min-h-[138px] sm:w-[116px]'
       } ${
         selected
           ? 'border-amber-300 ring-2 ring-amber-300/90 -translate-y-1 shadow-lg shadow-amber-400/25'
