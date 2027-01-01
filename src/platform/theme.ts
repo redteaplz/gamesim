@@ -97,8 +97,22 @@ export function applyDocumentTheme(theme: AppThemeId): void {
   document.documentElement.dataset.theme = theme;
 }
 
+function getUrlThemeOverride(): AppThemeId | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = new URLSearchParams(window.location.search).get('theme');
+    if (raw === 'default' || raw === 'christmas' || raw === 'newyear') {
+      return raw;
+    }
+  } catch {
+    // ignore URL parse errors
+  }
+  return null;
+}
+
 /**
  * Subscribe to the globally active app theme.
+ * - Honors an explicit `?theme=default|christmas|newyear` URL override for preview/testing.
  * - Uses cached localStorage value immediately to avoid visual flicker.
  * - Syncs live with Firebase RTDB `appConfig/theme` when configured.
  * - Also syncs across browser tabs via BroadcastChannel & storage events in local mode.
@@ -106,6 +120,13 @@ export function applyDocumentTheme(theme: AppThemeId): void {
 export function subscribeGlobalTheme(
   onTheme: (theme: AppThemeId) => void
 ): () => void {
+  const urlOverride = getUrlThemeOverride();
+  if (urlOverride) {
+    applyDocumentTheme(urlOverride);
+    onTheme(urlOverride);
+    return () => {};
+  }
+
   const initial = loadLocalTheme();
   applyDocumentTheme(initial);
   onTheme(initial);

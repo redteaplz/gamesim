@@ -4192,7 +4192,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               className="pointer-events-none absolute inset-x-2 flex -translate-y-full"
               style={
                 isMapExpanded
-                  ? { bottom: '84px', justifyContent: 'center', zIndex: 340 }
+                  ? { bottom: '84px', justifyContent: 'center', zIndex: 370 }
                   : {
                       top: `${Math.max(28, Math.min(82, petMenu.yPct - 5))}%`,
                       justifyContent:
@@ -4201,7 +4201,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
                           : petMenu.xPct > 66
                             ? 'flex-end'
                             : 'center',
-                      zIndex: 340,
+                      zIndex: 370,
                     }
               }
             >
@@ -4327,7 +4327,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               }
             }}
             className="absolute bottom-2.5 right-2.5 h-[68px] w-[96px] cursor-pointer overflow-hidden rounded-xl border border-amber-300/55 bg-stone-950/75 shadow-lg backdrop-blur-xs"
-            style={{ zIndex: 320 }}
+            style={{ zIndex: 360 }}
           >
             {/* 4 Corner prop dots */}
             {ROOM_PROPS.map((rp) => (
