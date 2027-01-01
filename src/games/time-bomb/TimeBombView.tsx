@@ -1,15 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  AlertTriangle,
   ArrowLeft,
-  Eye,
-  EyeOff,
+  Award,
+  Bomb,
+  BookOpen,
   LogOut,
-  MessageSquareQuote,
+  Megaphone,
+  MessageCircle,
   RotateCcw,
-  Scissors,
+  Shield,
   ShieldCheck,
-  Timer,
+  Shuffle,
   Trophy,
 } from 'lucide-react';
 import { CrewmateBody } from '../../components/CrewmateAvatar';
@@ -22,8 +25,14 @@ import {
   isPlayerOfflinePastGrace,
   pruneProcessedIds,
 } from '../card-core/progressionSafety';
-import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
-import { InGameChatPanel } from '../card-core/InGameChatPanel';
+import { InGameChatSheetBody, useInGameChat } from '../card-core/InGameChatPanel';
+import { WireCuttersIcon } from '../card-core/TabletopIcons';
+import {
+  GameHudBar,
+  HoldToPeekButton,
+  TabletopDockBar,
+  TabletopSheet,
+} from '../card-core/TabletopUI';
 import { RolePill, TimeBombCardSlot, WireCardFace } from './TimeBombCard';
 import {
   applyTimeBombAction,
@@ -82,11 +91,20 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
   const gamePhase = gameState?.phase;
 
   const [privateState, setPrivateState] = useState<TimeBombPrivateState | null>(null);
-  const [revealSecret, setRevealSecret] = useState(true);
-  const [claimPanelOpen, setClaimPanelOpen] = useState(false);
-  const [rulesOpen, setRulesOpen] = useState(false);
+  const [revealSecret, setRevealSecret] = useState(false);
+  const [activeSheet, setActiveSheet] = useState<null | 'chat' | 'claim' | 'rules'>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => adapter.getServerNow());
+  const chat = useInGameChat({
+    roomCode,
+    bucket: `r${gameState?.round ?? 1}`,
+    currentUserId,
+    currentUserName: room.players[currentUserId]?.name || '玩家',
+    currentUserColor: room.players[currentUserId]?.color,
+    adapter,
+    readOnly,
+    isOpen: activeSheet === 'chat',
+  });
 
   // Host-only refs
   const latestStateRef = useRef<TimeBombGameState | null>(null);
@@ -491,29 +509,34 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
       });
 
     return (
-      <div className="mx-auto max-w-3xl space-y-4 rounded-3xl border border-stone-200 bg-white p-5 shadow-xl sm:p-7">
+      <div className="mx-auto max-w-3xl space-y-5 rounded-3xl border border-stone-200 bg-white p-5 shadow-xl sm:p-7">
         <div className="text-center">
           <div
-            className={`mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-3xl text-white shadow-lg ${
+            className={`mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg ${
               defusersWon
-                ? 'bg-gradient-to-br from-sky-500 to-indigo-600'
-                : 'bg-gradient-to-br from-rose-600 to-stone-900'
+                ? 'bg-gradient-to-br from-sky-600 to-indigo-800'
+                : 'bg-gradient-to-br from-rose-700 to-stone-900'
             }`}
           >
-            <Trophy className="h-9 w-9" />
+            <Trophy className="h-8 w-8" />
           </div>
-          <h2 className="text-2xl font-black text-stone-900 sm:text-3xl">
-            {defusersWon ? '🛡️ 拆彈小組獲勝！' : '💣 爆破客獲勝！'}
+          <h2 className="inline-flex items-center gap-2 text-2xl font-black text-stone-900">
+            {defusersWon ? (
+              <Shield className="h-6 w-6 text-sky-600" />
+            ) : (
+              <Bomb className="h-6 w-6 text-rose-600" />
+            )}
+            <span>{defusersWon ? '拆彈小組獲勝' : '爆破客獲勝'}</span>
           </h2>
-          <p className="mt-1 text-xs font-bold text-stone-500 sm:text-sm">
+          <p className="mt-1 text-[14px] font-bold text-stone-500">
             {gameState.winReason === 'defused'
-              ? `成功剪斷全部 ${gameState.defuseTotal} 條解除引線，危機解除！`
+              ? `成功剪斷全部 ${gameState.defuseTotal} 條解除引線，危機解除`
               : gameState.winReason === 'bomb'
-                ? '炸彈被引爆！倫敦陷入火海！'
-                : '4 輪結束仍未完成拆彈，爆破客任務成功！'}
+                ? '炸彈被引爆，倫敦陷入火海'
+                : '4 輪結束仍未完成拆彈，爆破客任務成功'}
           </p>
           {gameState.unusedRole && (
-            <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-stone-100 px-3 py-1 text-[11px] font-bold text-stone-600">
+            <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-stone-100 px-3 py-1 text-xs font-bold text-stone-600">
               <span>未發出的隱藏身分牌：</span>
               <RolePill role={gameState.unusedRole} compact />
             </div>
@@ -526,15 +549,15 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
             return (
               <div
                 key={p.id}
-                className={`flex items-center gap-3 rounded-2xl border p-3 ${
+                className={`flex items-center gap-3 rounded-2xl border p-3.5 ${
                   won
                     ? defusersWon
-                      ? 'border-sky-300 bg-sky-50/70'
-                      : 'border-rose-300 bg-rose-50/70'
+                      ? 'border-sky-300 bg-sky-50/75'
+                      : 'border-rose-300 bg-rose-50/75'
                     : 'border-stone-200 bg-stone-50/60 opacity-85'
                 }`}
               >
-                <div className="scale-75">
+                <div className="-my-2 scale-75">
                   <CrewmateBody
                     color={p.color}
                     hat={p.hat}
@@ -544,18 +567,18 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="truncate text-sm font-black text-stone-900">
+                    <span className="truncate text-[15px] font-black text-stone-900">
                       {p.name}
                       {p.id === currentUserId ? '（你）' : ''}
                     </span>
                     {p.revealedRole && <RolePill role={p.revealedRole} compact />}
                   </div>
-                  <div className="mt-0.5 text-[11px] font-bold text-stone-500">
-                    剪出解除 {p.stats.defusesFound} 次 ・ 剪刀 {p.stats.cutsMade} 刀
-                    {p.stats.hitBomb ? ' ・ 💥引爆炸彈' : ''}
+                  <div className="mt-0.5 text-xs font-bold text-stone-500">
+                    解除 {p.stats.defusesFound} 次 ・ 剪刀 {p.stats.cutsMade} 刀
+                    {p.stats.hitBomb ? ' ・ 引爆炸彈' : ''}
                   </div>
                 </div>
-                <span className="text-lg">{won ? '🏅' : ''}</span>
+                {won && <Award className="h-5 w-5 shrink-0 text-amber-500" />}
               </div>
             );
           })}
@@ -563,9 +586,9 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
 
         <div className="space-y-3 pt-2">
           {!isHost && !readOnly && (
-            <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-center text-xs font-bold text-amber-900 shadow-sm sm:text-sm">
+            <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-center text-[13.5px] font-bold text-amber-900 shadow-sm">
               <span className="inline-block h-2 w-2 shrink-0 animate-ping rounded-full bg-amber-500" />
-              <span>等待房主重開房間，重開後將自動進入新一局...</span>
+              <span>等待房主重開房間，重開後將自動進入新一局</span>
             </div>
           )}
 
@@ -576,7 +599,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void onReplay()}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-2.5 text-sm font-black text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-95"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-slate-900 px-6 py-3 text-[14.5px] font-black text-amber-200 shadow-lg transition hover:bg-slate-800 active:scale-95"
                   >
                     <RotateCcw className="h-4 w-4" /> 再來一局
                   </button>
@@ -594,7 +617,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
                       ...buildReturnToWaitingPlayersPatch(room, adapter.getServerNow()),
                     });
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-[14px] font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
                 >
                   回到等待室調整設定
                 </button>
@@ -604,7 +627,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
               <button
                 type="button"
                 onClick={onReturnToRoom}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-[14px] font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
               >
                 <ArrowLeft className="h-4 w-4" /> 回到房間
               </button>
@@ -613,7 +636,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
               <button
                 type="button"
                 onClick={onBackToLobby}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-600 transition hover:bg-stone-50"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-[14px] font-bold text-stone-600 transition hover:bg-stone-50"
               >
                 <LogOut className="h-4 w-4" /> 離開房間
               </button>
@@ -624,7 +647,7 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
     );
   }
 
-  // ---------- Active Tabletop UI ----------
+  // ---------- Active Boutique Baize Tabletop UI ----------
   const lastCut = gameState.lastCut;
   const lastCutterName = lastCut ? gameState.players[lastCut.cutterId]?.name : '';
   const lastTargetName = lastCut ? gameState.players[lastCut.targetId]?.name : '';
@@ -637,118 +660,99 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
           : { x: 0, y: 0 }
       }
       transition={{ duration: 0.55 }}
-      className="space-y-2.5"
+      className="space-y-2"
     >
-      {/* Top Status Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200/90 bg-white/95 px-3.5 py-2 shadow-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-xl bg-slate-900 px-2.5 py-1 text-xs font-black text-amber-300">
-            第 {gameState.round}/{gameState.maxRounds} 輪
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-xl bg-amber-50 px-2.5 py-1 text-xs font-black text-amber-900">
-            <Scissors className="h-3.5 w-3.5 text-amber-600" />
-            本輪 {gameState.cutsThisRound}/{gameState.cutsPerRound}
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-xl bg-sky-50 px-2.5 py-1 text-xs font-black text-sky-900">
-            <ShieldCheck className="h-3.5 w-3.5 text-sky-600" />
-            解除引線 {gameState.defuseFound}/{gameState.defuseTotal}
-            <span className="hidden items-center gap-0.5 sm:inline-flex">
-              {Array.from({ length: gameState.defuseTotal }).map((_, i) => (
-                <span
-                  key={i}
-                  className={`h-2 w-2 rounded-full ${
-                    i < gameState.defuseFound ? 'bg-sky-500' : 'bg-sky-200'
-                  }`}
-                />
-              ))}
+      {/* Unified Slim Top HUD */}
+      <GameHudBar
+        leftPill={`第 ${gameState.round}/${gameState.maxRounds} 輪`}
+        leftTone="dark"
+        centerText={
+          <span className="inline-flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-sky-700">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              解除 {gameState.defuseFound}/{gameState.defuseTotal}
+            </span>
+            <span className="hidden text-stone-300 sm:inline">|</span>
+            <span className="hidden sm:inline">
+              剪線 {gameState.cutsThisRound}/{gameState.cutsPerRound}
             </span>
           </span>
-          {remainSec !== null && (gameState.phase === 'playing' || gameState.phase === 'claim') && (
-            <span
-              className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 font-mono text-xs font-black ${
-                remainSec <= 10
-                  ? 'animate-pulse bg-rose-600 text-white'
-                  : 'bg-stone-100 text-stone-800'
-              }`}
-            >
-              <Timer className="h-3.5 w-3.5" />
-              {remainSec}s
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 text-[11px] font-bold text-stone-500">
-          <span>{gameState.rolePoolHint}</span>
-          <RuleGuideButton onClick={() => setRulesOpen(true)} />
-        </div>
-      </div>
+        }
+        timerSec={
+          gameState.phase === 'playing' || gameState.phase === 'claim'
+            ? remainSec
+            : null
+        }
+        timerUrgent={remainSec !== null && remainSec <= 10}
+        actions={[
+          {
+            key: 'rules',
+            label: '規則',
+            title: '規則速查卡',
+            icon: <BookOpen className="h-4 w-4" />,
+            onClick: () => {
+              sfx.click();
+              setActiveSheet('rules');
+            },
+          },
+        ]}
+      />
 
       {actionError && (
-        <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-center text-xs font-bold text-rose-700 shadow-xs">
-          ⚠️ {actionError}
+        <div className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-[13px] font-bold text-rose-700 shadow-xs">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>{actionError}</span>
         </div>
       )}
 
-      <RuleGuideModal
-        open={rulesOpen}
-        onClose={() => setRulesOpen(false)}
-        title="驚爆倫敦・規則速查卡"
-        accentClass="from-emerald-700 to-teal-700"
-      >
-        <div className="space-y-3">
-          <div>
-            <h4 className="mb-1 font-black text-stone-900">🎭 隱藏陣營</h4>
-            <p><strong>拆彈小組（好人）</strong>：想辦法找齊場上所有「解除引線」。</p>
-            <p><strong>爆破客（壞人）</strong>：想辦法誤導好人剪中「炸彈線」，或拖完 4 輪不讓好人找齊解除引線。</p>
+      {/* Main Emerald Baize Tabletop */}
+      <div className="table-felt-bomb relative overflow-hidden rounded-[28px] border-2 border-amber-600/65 px-2.5 py-3 shadow-xl sm:px-5 sm:py-4">
+        <div className="table-grain-overlay pointer-events-none absolute inset-0" />
+        <div className="table-vignette-overlay pointer-events-none absolute inset-0" />
+        <span className="pointer-events-none absolute left-2.5 top-2.5 h-2 w-2 rounded-full bg-amber-300/65 shadow" />
+        <span className="pointer-events-none absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-amber-300/65 shadow" />
+        <div className="pointer-events-none absolute inset-6 rounded-full border border-amber-300/12" />
+
+        {/* Compact Status Pill inside felt */}
+        <div className="wood-rim relative z-10 mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-amber-300/25 bg-black/40 px-3 py-1.5 text-[13px] font-black text-white">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                isMyTurn ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'
+              }`}
+            />
+            <span className="truncate">
+              {gameState.phase === 'claim'
+                ? `報牌準備（${remainSec ?? 0}s）— 先宣告解除引線數量`
+                : isMyTurn
+                  ? '輪到你剪線，點擊任一位對手的蓋牌'
+                  : `等待「${activeCutter?.name || '玩家'}」剪線`}
+            </span>
           </div>
-          <div>
-            <h4 className="mb-1 font-black text-stone-900">🔁 每一輪流程</h4>
-            <ul className="list-disc space-y-1 pl-4">
-              <li>每輪每人面朝下發放引線牌（第 1→4 輪依序為 <strong>5 → 4 → 3 → 2 張</strong>）。</li>
-              <li>大家先查看自己手牌（再蓋牌打亂），自由報牌喊出自己手上有幾條解除引線與炸彈。</li>
-              <li>輪流選擇剪斷<strong>其他玩家</strong>面前的 1 張引線牌；每輪總共剪掉等於玩家人數的刀數。</li>
-              <li>被剪到的人成為下一位負責剪線的人！</li>
-            </ul>
-          </div>
-          <div>
-            <h4 className="mb-1 font-black text-stone-900">🏆 勝利條件</h4>
-            <ul className="list-disc space-y-1 pl-4">
-              <li>🛡️ <strong>拆彈小組勝</strong>：集齊全部 <strong>{gameState.defuseTotal} 條解除引線</strong>。</li>
-              <li>💥 <strong>爆破客勝</strong>：任何時候剪中「炸彈線」，或 4 輪結束仍未集齊解除引線。</li>
-            </ul>
-          </div>
+          <span className="shrink-0 font-mono text-xs text-amber-200 tabular-nums sm:hidden">
+            {gameState.cutsThisRound}/{gameState.cutsPerRound}刀
+          </span>
         </div>
-      </RuleGuideModal>
 
-      {/* Main Circular Felt Card Table */}
-      <div className="relative min-h-[380px] overflow-hidden rounded-[32px] border-4 border-amber-700/80 bg-radial from-[#1b4d46] via-[#123632] to-[#0a211f] px-3 py-4 shadow-xl sm:min-h-[410px] sm:px-6">
-        {/* Subtle brass compass rings on felt */}
-        <div className="pointer-events-none absolute inset-6 rounded-full border border-amber-300/15" />
-        <div className="pointer-events-none absolute inset-14 rounded-full border border-dashed border-amber-200/12" />
-
-        {/* Opponent Seats Grid/Arc */}
-        <div className="relative z-10 flex min-h-[260px] flex-wrap items-start justify-center gap-3 sm:block sm:min-h-[300px]">
+        {/* Opponent Seats Grid (Mobile 2-col) / Arc (Desktop) */}
+        <div className="relative z-10 grid grid-cols-2 gap-2.5 sm:block sm:min-h-[290px]">
           {orderedOpponents.map((opp, idx) => {
             const seat = opponentSeats[idx] || { x: 50, y: 20, side: 'top' };
             const hasScissors = gameState.activeCutterId === opp.id;
             return (
               <div
                 key={opp.id}
-                style={{
-                  left: `${seat.x}%`,
-                  top: `${seat.y}%`,
-                }}
-                className="flex flex-col items-center sm:absolute sm:-translate-x-1/2 sm:-translate-y-1/2"
+                style={{ left: `${seat.x}%`, top: `${seat.y}%` }}
+                className="flex flex-col items-stretch sm:absolute sm:w-[220px] sm:-translate-x-1/2 sm:-translate-y-1/2"
               >
-                {/* Claim speech bubble */}
                 <AnimatePresence>
                   {opp.claim && (
                     <motion.div
                       key={opp.claim.id}
-                      initial={{ opacity: 0, y: 6, scale: 0.85 }}
+                      initial={{ opacity: 0, y: 6, scale: 0.9 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0 }}
-                      className={`mb-1 max-w-[140px] truncate rounded-full border px-2.5 py-0.5 text-[10px] font-black shadow-md ${claimToneClass(
+                      className={`mb-1 self-center max-w-[160px] truncate rounded-full border px-2.5 py-0.5 text-xs font-black shadow-md ${claimToneClass(
                         opp.claim.tone
                       )}`}
                     >
@@ -757,114 +761,159 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
                   )}
                 </AnimatePresence>
 
-                {/* Avatar + Name + Scissors indicator */}
                 <div
-                  className={`relative flex items-center gap-1.5 rounded-2xl border px-2.5 py-1 shadow-md backdrop-blur-xs transition ${
+                  className={`card-physical relative flex flex-col gap-1.5 rounded-2xl border p-2.5 backdrop-blur-xs transition ${
                     hasScissors
-                      ? 'border-amber-300 bg-amber-500/25 ring-2 ring-amber-300/70'
-                      : 'border-white/15 bg-slate-950/45'
+                      ? 'border-amber-300 bg-amber-500/20 ring-2 ring-amber-300/75'
+                      : 'border-amber-200/20 bg-slate-950/60'
                   }`}
                 >
-                  <div className="-my-3 scale-[0.56]">
-                    <CrewmateBody
-                      color={opp.color}
-                      hat={opp.hat}
-                      seed={opp.id}
-                      facing={seat.side === 'right' ? 'left' : 'right'}
-                    />
-                  </div>
-                  <div className="pr-0.5">
-                    <div className="flex items-center gap-1 text-xs font-black text-white">
-                      <span className="max-w-[78px] truncate">{opp.name}</span>
-                      {hasScissors && (
-                        <motion.span
-                          animate={{ rotate: [-12, 16, -12] }}
-                          transition={{ repeat: Infinity, duration: 1.1 }}
-                          className="text-sm"
-                          title="持有剪線鉗"
-                        >
-                          ✂️
-                        </motion.span>
-                      )}
+                  {hasScissors && (
+                    <motion.span
+                      animate={{ rotate: [-10, 12, -10] }}
+                      transition={{ repeat: Infinity, duration: 1.15 }}
+                      className="absolute -top-2.5 right-2 inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-black leading-none text-slate-950 shadow"
+                    >
+                      <WireCuttersIcon className="h-3.5 w-3.5" />
+                      持刀
+                    </motion.span>
+                  )}
+
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="-my-3 shrink-0 scale-[0.58]">
+                      <CrewmateBody
+                        color={opp.color}
+                        hat={opp.hat}
+                        seed={opp.id}
+                        facing={seat.side === 'right' ? 'left' : 'right'}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[14px] font-black leading-tight text-white">
+                        {opp.name}
+                      </div>
+                      <div className="text-xs font-semibold text-emerald-100/75">
+                        {isMyTurn ? '點牌剪線' : `${(opp.slots || []).length} 張引線`}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Opponent Wire Cards */}
-                <div className="mt-1.5 flex items-center justify-center gap-1">
-                  {(opp.slots || []).map((slot, sIdx) => (
-                    <TimeBombCardSlot
-                      key={`${opp.id}-${gameState.round}-${sIdx}`}
-                      index={sIdx}
-                      size="sm"
-                      revealed={slot?.revealed ?? null}
-                      interactive={isMyTurn}
-                      disabled={!isMyTurn}
-                      highlightCut={
-                        lastCut?.targetId === opp.id && lastCut?.slotIndex === sIdx
-                      }
-                      onClick={() => {
-                        sfx.click();
-                        sendAction({
-                          type: 'cut',
-                          targetId: opp.id,
-                          slotIndex: sIdx,
-                        });
-                      }}
-                    />
-                  ))}
+                  {/* Opponent Wire Cards */}
+                  <div className="flex flex-wrap items-center justify-center gap-1 pt-0.5">
+                    {(opp.slots || []).map((slot, sIdx) => (
+                      <TimeBombCardSlot
+                        key={`${opp.id}-${gameState.round}-${sIdx}`}
+                        index={sIdx}
+                        size="sm"
+                        revealed={slot?.revealed ?? null}
+                        interactive={isMyTurn}
+                        disabled={!isMyTurn}
+                        highlightCut={
+                          lastCut?.targetId === opp.id && lastCut?.slotIndex === sIdx
+                        }
+                        onClick={() => {
+                          sfx.click();
+                          sendAction({
+                            type: 'cut',
+                            targetId: opp.id,
+                            slotIndex: sIdx,
+                          });
+                        }}
+                      />
+                    ))}
+                  </div>
                 </div>
               </div>
             );
           })}
         </div>
 
-        {/* Center Table Status Hub */}
-        <div className="pointer-events-none relative z-10 mx-auto mt-3 max-w-sm text-center sm:mt-0 sm:pt-12">
-          <div
-            className={`inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-xs font-black shadow-lg backdrop-blur-xs ${
-              isMyTurn
-                ? 'animate-pulse border-amber-300 bg-amber-400 text-slate-950'
-                : gameState.phase === 'claim'
-                  ? 'border-sky-300/60 bg-sky-950/80 text-sky-100'
-                  : 'border-white/20 bg-slate-950/65 text-white'
-            }`}
-          >
-            {gameState.phase === 'claim' ? (
-              <span>
-                💬 報牌準備中（{remainSec ?? 0}s）— 先宣告你的解除引線張數！
+        {/* Mini recent cut log pills */}
+        {(gameState.history || []).length > 0 && (
+          <div className="relative z-10 mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+            {(gameState.history || []).slice(-3).map((item) => (
+              <span
+                key={item.id}
+                className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                  item.card === 'defuse'
+                    ? 'bg-sky-500/35 text-sky-100'
+                    : item.card === 'bomb'
+                      ? 'bg-rose-600/85 text-white'
+                      : 'bg-black/35 text-emerald-100'
+                }`}
+              >
+                {item.cutterName}→{item.targetName}：
+                {item.card === 'defuse'
+                  ? '解除引線'
+                  : item.card === 'bomb'
+                    ? '炸彈'
+                    : '安全引線'}
               </span>
-            ) : isMyTurn ? (
-              <span>✂️ 輪到你剪線！點選任一位對手的蓋牌</span>
-            ) : (
-              <span>
-                ✂️ 等待「{activeCutter?.name || '玩家'}」剪線...
+            ))}
+          </div>
+        )}
+
+        {/* Parchment Hold-to-Peek Secret + My Shuffled Cards */}
+        <div className="wood-rim relative z-10 mt-3 rounded-2xl border border-amber-200/35 bg-[#f5efe2] p-2.5 text-stone-900">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <HoldToPeekButton
+              revealed={revealSecret}
+              onChange={(show) => setRevealSecret(show)}
+              hiddenLabel="按住看身分與手牌"
+              revealedContent={
+                privateState ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>{privateState.role === 'defuser' ? '拆彈小組' : '爆破客'}</span>
+                    <span className="font-mono text-xs opacity-90">
+                      解{privateState.handSummary.defuse} 安{privateState.handSummary.safe}
+                      {privateState.handSummary.bomb > 0
+                        ? ` 彈${privateState.handSummary.bomb}`
+                        : ''}
+                    </span>
+                  </span>
+                ) : (
+                  '載入中'
+                )
+              }
+              revealedClassName={
+                privateState?.role === 'defuser'
+                  ? 'bg-sky-800 border-sky-950 text-white'
+                  : 'bg-rose-800 border-rose-950 text-white'
+              }
+            />
+
+            {me?.id === gameState.activeCutterId && (
+              <span className="token-chip inline-flex items-center gap-1 rounded-lg bg-amber-400 px-2.5 py-1 text-[13px] font-black text-slate-950">
+                <WireCuttersIcon className="h-3.5 w-3.5" />
+                持刀中
               </span>
             )}
           </div>
 
-          {/* Mini cut log */}
-          {(gameState.history || []).length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
-              {(gameState.history || []).slice(-3).map((item) => (
-                <span
-                  key={item.id}
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    item.card === 'defuse'
-                      ? 'bg-sky-500/30 text-sky-100'
-                      : item.card === 'bomb'
-                        ? 'bg-rose-600/80 text-white'
-                        : 'bg-white/12 text-emerald-100'
-                  }`}
-                >
-                  {item.cutterName}→{item.targetName}：
-                  {item.card === 'defuse'
-                    ? '解除引線'
-                    : item.card === 'bomb'
-                      ? '炸彈!'
-                      : '安全引線'}
-                </span>
-              ))}
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            {(me?.slots || []).map((slot, sIdx) => (
+              <TimeBombCardSlot
+                key={`me-${gameState.round}-${sIdx}`}
+                index={sIdx}
+                size="md"
+                revealed={slot?.revealed ?? null}
+                interactive={false}
+                highlightCut={
+                  lastCut?.targetId === currentUserId && lastCut?.slotIndex === sIdx
+                }
+              />
+            ))}
+          </div>
+
+          {me?.claim && (
+            <div className="mt-2 text-center">
+              <span
+                className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-black ${claimToneClass(
+                  me.claim.tone
+                )}`}
+              >
+                你的宣告：{me.claim.text}
+              </span>
             </div>
           )}
         </div>
@@ -879,10 +928,10 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
               exit={{ opacity: 0 }}
               className={`absolute inset-0 z-30 flex flex-col items-center justify-center backdrop-blur-[2px] ${
                 lastCut.card === 'bomb'
-                  ? 'bg-rose-950/78'
+                  ? 'bg-rose-950/80'
                   : lastCut.card === 'defuse'
-                    ? 'bg-sky-950/70'
-                    : 'bg-slate-950/65'
+                    ? 'bg-sky-950/75'
+                    : 'bg-slate-950/70'
               }`}
             >
               <motion.div
@@ -893,8 +942,8 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
               >
                 <WireCardFace kind={lastCut.card} size="lg" />
               </motion.div>
-              <div className="mt-3 rounded-full bg-black/50 px-4 py-1 text-sm font-black text-white">
-                {lastCutterName} 剪了 {lastTargetName} 的線！
+              <div className="mt-3 rounded-full bg-black/55 px-4 py-1.5 text-[15px] font-black text-white">
+                {lastCutterName} 剪了 {lastTargetName} 的線
               </div>
             </motion.div>
           )}
@@ -908,29 +957,31 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
               initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0 }}
-              className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-slate-950/78 p-4 text-center text-white backdrop-blur-[2px]"
+              className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-slate-950/82 p-5 text-center text-white backdrop-blur-[2px]"
             >
-              <div className="text-4xl">🔀</div>
-              <h3 className="mt-2 text-xl font-black">
-                第 {gameState.round} 輪結束！
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-300">
+                <Shuffle className="h-7 w-7" />
+              </div>
+              <h3 className="mt-3 text-xl font-black">
+                第 {gameState.round} 輪結束
               </h3>
-              <p className="mt-1 text-xs font-bold text-slate-300">
-                回收未剪開的牌堆重新洗牌，下一輪每人 {Math.max(2, 5 - gameState.round)} 張！
+              <p className="mt-1.5 text-[13.5px] font-bold text-slate-300">
+                回收未剪開牌堆重新洗牌，下一輪每人 {Math.max(2, 5 - gameState.round)} 張
               </p>
               {gameState.autoNextRound && remainSec !== null ? (
-                <div className="mt-3 rounded-full bg-amber-400 px-4 py-1 font-mono text-sm font-black text-slate-950">
+                <div className="mt-4 rounded-full bg-amber-400 px-4 py-1.5 font-mono text-[14px] font-black text-slate-950 tabular-nums">
                   {remainSec}s 後自動發牌
                 </div>
               ) : isHost ? (
                 <button
                   type="button"
                   onClick={() => sendAction({ type: 'next_round' })}
-                  className="mt-3 cursor-pointer rounded-2xl bg-amber-400 px-5 py-2 text-sm font-black text-slate-950 hover:bg-amber-300"
+                  className="mt-4 cursor-pointer rounded-2xl bg-amber-400 px-6 py-2.5 text-[14.5px] font-black text-slate-950 hover:bg-amber-300"
                 >
                   開始第 {gameState.round + 1} 輪
                 </button>
               ) : (
-                <div className="mt-3 text-xs font-bold text-amber-200">
+                <div className="mt-4 text-[13.5px] font-bold text-amber-200">
                   等待房主發牌...
                 </div>
               )}
@@ -939,146 +990,128 @@ export const TimeBombView: React.FC<TimeBombViewProps> = ({
         </AnimatePresence>
       </div>
 
-      {/* Bottom Player Hand & Secret Summary Dock */}
-      <div className="grid gap-2.5 lg:grid-cols-[260px_1fr_auto]">
-        {/* Secret Role & Dealt Card Summary (with privacy peek toggle) */}
-        <div className="rounded-2xl border border-stone-200 bg-white/95 p-3 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-black text-stone-600">
-              你的隱藏情報
-            </span>
+      {/* Unified Bottom Dock (Chat & Claims collapsed by default!) */}
+      <TabletopDockBar
+        items={[
+          {
+            key: 'chat',
+            label: '聊天',
+            icon: <MessageCircle className="h-4 w-4" />,
+            badge: chat.unreadCount,
+            active: activeSheet === 'chat',
+            onClick: () => {
+              sfx.click();
+              setActiveSheet('chat');
+            },
+          },
+          {
+            key: 'claim',
+            label: '宣告報牌',
+            icon: <Megaphone className="h-4 w-4" />,
+            active: activeSheet === 'claim',
+            onClick: () => {
+              sfx.click();
+              setActiveSheet('claim');
+            },
+          },
+        ]}
+      />
+
+      {/* Shared Bottom Sheets */}
+      <TabletopSheet
+        open={activeSheet === 'chat'}
+        onClose={() => setActiveSheet(null)}
+        title={
+          <>
+            <MessageCircle className="h-4 w-4" />
+            <span>即時聊天室（第 {gameState.round} 輪）</span>
+          </>
+        }
+        accentClass="bg-emerald-950 text-amber-200"
+      >
+        <InGameChatSheetBody
+          chat={chat}
+          currentUserId={currentUserId}
+          readOnly={readOnly}
+        />
+      </TabletopSheet>
+
+      <TabletopSheet
+        open={activeSheet === 'claim'}
+        onClose={() => setActiveSheet(null)}
+        title={
+          <>
+            <Megaphone className="h-4 w-4" />
+            <span>宣告報牌</span>
+          </>
+        }
+        accentClass="bg-emerald-950 text-amber-200"
+      >
+        <div className="grid grid-cols-2 gap-2.5">
+          {TIME_BOMB_CLAIM_PRESETS.slice(0, 6).map((preset) => (
             <button
+              key={preset.id}
               type="button"
-              onClick={() => setRevealSecret((prev) => !prev)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-bold text-stone-600 hover:bg-stone-200"
-            >
-              {revealSecret ? (
-                <>
-                  <EyeOff className="h-3 w-3" /> 隱藏
-                </>
-              ) : (
-                <>
-                  <Eye className="h-3 w-3" /> 偷看
-                </>
-              )}
-            </button>
-          </div>
-
-          {revealSecret && privateState ? (
-            <div className="mt-2 space-y-2">
-              <div className="flex items-center justify-between">
-                <RolePill role={privateState.role} />
-                <span className="text-[10px] font-bold text-stone-400">
-                  第 {privateState.round} 輪手牌統計
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 text-xs font-black">
-                <span className="rounded-lg bg-sky-100 px-2 py-1 text-sky-900">
-                  解除引線 ×{privateState.handSummary.defuse}
-                </span>
-                <span className="rounded-lg bg-emerald-100 px-2 py-1 text-emerald-900">
-                  安全引線 ×{privateState.handSummary.safe}
-                </span>
-                {privateState.handSummary.bomb > 0 && (
-                  <span className="rounded-lg bg-rose-100 px-2 py-1 text-rose-900">
-                    💣 ×{privateState.handSummary.bomb}
-                  </span>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="mt-2 flex h-12 items-center justify-center rounded-xl border border-dashed border-stone-200 bg-stone-50 text-xs font-bold text-stone-400">
-              {privateState ? '情報已遮蔽（點右上角偷看）' : '載入秘密身分中...'}
-            </div>
-          )}
-        </div>
-
-        {/* My Own Shuffled Face-Down Cards */}
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-stone-200 bg-white/95 px-3 py-2.5 shadow-xs">
-          <div className="mb-1.5 flex items-center gap-2 text-[11px] font-black text-stone-700">
-            <span>你面前的線（位置已洗混保密，不能自剪）</span>
-            {me?.id === gameState.activeCutterId && (
-              <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] text-slate-950">
-                ✂️ 你持有剪線鉗
-              </span>
-            )}
-          </div>
-          <div className="flex items-center justify-center gap-1.5">
-            {(me?.slots || []).map((slot, sIdx) => (
-              <TimeBombCardSlot
-                key={`me-${gameState.round}-${sIdx}`}
-                index={sIdx}
-                size="md"
-                revealed={slot?.revealed ?? null}
-                interactive={false}
-                highlightCut={
-                  lastCut?.targetId === currentUserId && lastCut?.slotIndex === sIdx
-                }
-              />
-            ))}
-          </div>
-          {me?.claim && (
-            <div
-              className={`mt-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-black ${claimToneClass(
-                me.claim.tone
+              onClick={() => {
+                sfx.click();
+                sendAction({
+                  type: 'claim',
+                  claimText: preset.text,
+                  claimTone: preset.tone,
+                });
+                setActiveSheet(null);
+              }}
+              className={`cursor-pointer rounded-xl border px-3 py-3 text-[14px] font-black transition hover:brightness-95 active:scale-95 ${claimToneClass(
+                preset.tone
               )}`}
             >
-              你的宣告：{me.claim.text}
-            </div>
-          )}
+              {preset.text}
+            </button>
+          ))}
         </div>
+      </TabletopSheet>
 
-        {/* One-Tap Claim Bubbles */}
-        <div className="flex flex-col justify-center rounded-2xl border border-stone-200 bg-white/95 p-2.5 shadow-xs">
-          <button
-            type="button"
-            onClick={() => setClaimPanelOpen((prev) => !prev)}
-            className="mb-1.5 flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-stone-900 px-3 py-1.5 text-xs font-black text-white lg:hidden"
-          >
-            <MessageSquareQuote className="h-3.5 w-3.5" />
-            {claimPanelOpen ? '收起宣告' : '宣告報牌'}
-          </button>
-          <div
-            className={`${
-              claimPanelOpen ? 'grid' : 'hidden'
-            } grid-cols-2 gap-1.5 lg:grid`}
-          >
-            {TIME_BOMB_CLAIM_PRESETS.slice(0, 6).map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => {
-                  sfx.click();
-                  sendAction({
-                    type: 'claim',
-                    claimText: preset.text,
-                    claimTone: preset.tone,
-                  });
-                  setClaimPanelOpen(false);
-                }}
-                className={`cursor-pointer rounded-xl border px-2.5 py-1.5 text-[10.5px] font-black transition hover:brightness-95 active:scale-95 ${claimToneClass(
-                  preset.tone
-                )}`}
-              >
-                {preset.text}
-              </button>
-            ))}
+      <TabletopSheet
+        open={activeSheet === 'rules'}
+        onClose={() => setActiveSheet(null)}
+        title={
+          <>
+            <BookOpen className="h-4 w-4" />
+            <span>驚爆倫敦・規則速查卡</span>
+          </>
+        }
+        accentClass="bg-emerald-900 text-white"
+      >
+        <div className="space-y-4 text-[14px]">
+          <div>
+            <h4 className="mb-1.5 font-black text-stone-900">隱藏陣營</h4>
+            <p className="text-stone-700">
+              <strong>拆彈小組（好人）</strong>：找齊場上所有「解除引線」。
+            </p>
+            <p className="mt-1 text-stone-700">
+              <strong>爆破客（壞人）</strong>：誤導好人剪中「炸彈線」，或拖完 4 輪不讓好人集齊解除引線。
+            </p>
+          </div>
+          <div>
+            <h4 className="mb-1.5 font-black text-stone-900">每一輪流程</h4>
+            <ul className="list-disc space-y-1 pl-4 text-stone-700">
+              <li>每輪每人面朝下發放引線牌（第 1→4 輪依序為 <strong>5 → 4 → 3 → 2 張</strong>）。</li>
+              <li>查看手牌後蓋牌打亂，自由報牌宣告解除引線與炸彈數量。</li>
+              <li>輪流剪斷<strong>其他玩家</strong>面前的 1 張引線牌，被剪到的人成為下一位持刀者。</li>
+            </ul>
+          </div>
+          <div>
+            <h4 className="mb-1.5 font-black text-stone-900">勝利條件</h4>
+            <ul className="list-disc space-y-1 pl-4 text-stone-700">
+              <li><strong>拆彈小組勝</strong>：集齊全部 <strong>{gameState.defuseTotal} 條解除引線</strong>。</li>
+              <li><strong>爆破客勝</strong>：剪中炸彈線，或 4 輪結束仍未集齊解除引線。</li>
+            </ul>
+          </div>
+          <div className="rounded-xl bg-stone-100 px-3 py-2 text-[13px] font-bold text-stone-600">
+            本場配置：{gameState.rolePoolHint}
           </div>
         </div>
-      </div>
-
-      <InGameChatPanel
-        roomCode={roomCode}
-        bucket={`r${gameState.round}`}
-        currentUserId={currentUserId}
-        currentUserName={room.players[currentUserId]?.name || '玩家'}
-        currentUserColor={room.players[currentUserId]?.color}
-        adapter={adapter}
-        readOnly={readOnly}
-        title={`即時聊天室（第 ${gameState.round} 輪）`}
-        tone="emerald"
-        defaultOpen
-      />
+      </TabletopSheet>
     </motion.div>
   );
 };

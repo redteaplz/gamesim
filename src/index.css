@@ -70,3 +70,132 @@ html[data-theme='christmas'] body {
     filter: brightness(1.3);
   }
 }
+
+/* ---------- Shared Boutique Tabletop Surface System ---------- */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.table-grain-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.14'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+
+.table-vignette-overlay {
+  background: radial-gradient(circle at 50% 44%, transparent 40%, rgba(0, 0, 0, 0.5) 100%);
+}
+
+.table-felt-ninja {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 28px),
+    radial-gradient(circle at 50% 38%, #263063 0%, #14193b 58%, #090c1e 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(217, 174, 102, 0.36),
+    inset 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.table-felt-werewolf {
+  background: radial-gradient(circle at 50% 42%, #442763 0%, #1f1335 60%, #0d0818 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(217, 174, 102, 0.3),
+    inset 0 10px 30px rgba(0, 0, 0, 0.52);
+}
+
+.table-felt-werewolf-dawn {
+  background: radial-gradient(circle at 50% 22%, #e8bc72 0%, #a35c1e 48%, #472419 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(253, 224, 71, 0.4),
+    inset 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.table-felt-bomb {
+  background: radial-gradient(circle at 50% 42%, #1b5950 0%, #0f3630 60%, #081c19 100%);
+  box-shadow:
+    inset 0 0 0 3px rgba(189, 146, 74, 0.52),
+    inset 0 10px 30px rgba(0, 0, 0, 0.52);
+}
+
+.card-physical {
+  box-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.42),
+    0 6px 14px rgba(0, 0, 0, 0.34);
+}
+
+.card-back-lacquer {
+  background-color: #1c2342;
+  background-image:
+    repeating-linear-gradient(45deg, rgba(235, 190, 110, 0.16) 0 4px, transparent 4px 10px),
+    repeating-linear-gradient(-45deg, rgba(235, 190, 110, 0.1) 0 4px, transparent 4px 10px);
+}
+
+.card-back-baize {
+  background-color: #0e2d29;
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(235, 190, 110, 0.17) 0 3px,
+    transparent 3px 9px
+  );
+}
+
+.token-chip {
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.42),
+    0 2px 0 rgba(0, 0, 0, 0.42),
+    0 3px 6px rgba(0, 0, 0, 0.32);
+}
+
+.wood-rim {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
+.hold-peek-surface {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+@keyframes tabletop-target-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.95), 0 0 14px rgba(251, 191, 36, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.5), 0 0 22px rgba(251, 191, 36, 0.65);
+  }
+}
+
+.tabletop-target-pulse {
+  animation: tabletop-target-pulse 1.25s ease-in-out infinite;
+}
+
+@keyframes tabletop-foil-sheen {
+  0% { background-position: -140% 0; }
+  100% { background-position: 240% 0; }
+}
+
+.foil-edge {
+  background-image: linear-gradient(
+    115deg,
+    transparent 32%,
+    rgba(254, 240, 138, 0.26) 50%,
+    transparent 68%
+  );
+  background-size: 200% 100%;
+  animation: tabletop-foil-sheen 4.6s linear infinite;
+}
+
+@keyframes tabletop-candle-flicker {
+  0%, 100% { opacity: 0.36; transform: translate(-50%, -50%) scale(1); }
+  38% { opacity: 0.52; transform: translate(-50%, -50%) scale(1.06); }
+  70% { opacity: 0.3; transform: translate(-50%, -50%) scale(0.96); }
+}
+
+.tabletop-candle-glow {
+  animation: tabletop-candle-flicker 3.8s ease-in-out infinite;
+}
+

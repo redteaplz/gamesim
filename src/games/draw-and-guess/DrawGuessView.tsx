@@ -3,10 +3,11 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowLeft,
   CheckCircle2,
-  Clock,
   Crown,
+  Flame,
   Loader2,
   LogOut,
+  MessageCircle,
   Pencil,
   RotateCcw,
   Send,
@@ -18,6 +19,7 @@ import { buildHistoryPlayersMap } from '../../platform/gameHistory';
 import { buildTop3PlazaPtsPatch } from '../../platform/plazaRewards';
 import type { PlayerState, RoomAdapter, RoomData } from '../../platform/types';
 import { getSuitColor, sfx } from '../../platform/utils';
+import { GameHudBar, TabletopSheet } from '../card-core/TabletopUI';
 import {
   isPlayerOfflinePastGrace,
   pruneProcessedIds,
@@ -112,6 +114,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
   const [leaving, setLeaving] = useState(false);
   const [returning, setReturning] = useState(false);
   const [closeFlash, setCloseFlash] = useState(false);
+  const [activeSheet, setActiveSheet] = useState<null | 'ranking' | 'chat'>(null);
 
   const chatListRef = useRef<HTMLDivElement | null>(null);
   const processedActionsRef = useRef<Set<string>>(new Set());
@@ -894,118 +897,92 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
         ? secretWordDisplay
         : state.revealedHint || '_ '.repeat(Math.max(1, state.wordLength || 2)).trim();
 
-  return (
-    <div className="mx-auto w-full max-w-6xl space-y-3">
-      {/* Top HUD Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-stone-200 bg-white/95 px-3 py-2.5 shadow-sm backdrop-blur">
-        <div className="flex items-center gap-2">
-          <span className="rounded-xl bg-sky-100 px-2.5 py-1 text-xs font-black text-sky-800">
-            🎨 第 {Math.min(state.roundIndex + 1, state.totalRounds)} / {state.totalRounds} 回合
-          </span>
-          <span className="hidden rounded-xl bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-600 sm:inline-flex">
-            {state.bankLabel}
-          </span>
-        </div>
+  const recentMobileFeed = feedMessages.slice(-2);
 
-        {/* Center Gartic Word / Hint Bar */}
-        <div className="order-3 flex w-full flex-col items-center sm:order-2 sm:w-auto">
-          <div
-            className={`rounded-xl px-4 py-1 text-center font-black tracking-widest ${
-              secretWordDisplay
-                ? 'bg-amber-100 text-base text-amber-900'
-                : 'bg-stone-100 text-base text-stone-800'
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-2">
+      {/* Unified Slim Single-Line Top HUD */}
+      <GameHudBar
+        leftPill={`${Math.min(state.roundIndex + 1, state.totalRounds)}/${state.totalRounds} 回合`}
+        leftTone="sky"
+        centerText={
+          <span
+            className={`font-black tracking-wider ${
+              secretWordDisplay ? 'text-amber-700' : 'text-stone-800'
             }`}
           >
             {wordHeaderText}
-          </div>
-          {state.phase === 'drawing' && !secretWordDisplay && state.wordLength > 0 && (
-            <span className="mt-0.5 text-[10px] font-bold text-stone-400">
-              共 {state.wordLength} 個字
-            </span>
-          )}
-        </div>
-
-        <div className="order-2 flex items-center gap-2 sm:order-3">
-          {state.phase !== 'finished' && (
-            <div
-              className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-black tabular-nums ${
-                remainingSec <= 10
-                  ? 'animate-pulse bg-rose-100 text-rose-700'
-                  : 'bg-stone-900 text-white'
-              }`}
-            >
-              <Clock className="h-3.5 w-3.5" />
-              {remainingSec}s
-            </div>
-          )}
-          {isHost && (
-            <button
-              type="button"
-              disabled={returning}
-              onClick={async () => {
-                setReturning(true);
-                await onBackToLobby();
-                setReturning(false);
-              }}
-              className="cursor-pointer rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1 text-xs font-extrabold text-stone-700 transition hover:bg-stone-100 disabled:opacity-50"
-            >
-              回大廳
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={leaving}
-            onClick={async () => {
+            {state.phase === 'drawing' && !secretWordDisplay && state.wordLength > 0
+              ? ` (${state.wordLength}字)`
+              : ''}
+          </span>
+        }
+        timerSec={state.phase !== 'finished' ? remainingSec : null}
+        timerUrgent={remainingSec <= 10}
+        actions={[
+          {
+            key: 'ranking',
+            label: '排名',
+            title: '查看玩家排名',
+            icon: <Trophy className="h-4 w-4" />,
+            onClick: () => {
+              sfx.click();
+              setActiveSheet('ranking');
+            },
+          },
+          {
+            key: 'leave',
+            label: '離開',
+            title: '離開房間',
+            icon: <LogOut className="h-4 w-4" />,
+            tone: 'danger',
+            onClick: () => {
+              if (leaving) return;
               setLeaving(true);
-              await onLeave();
-              setLeaving(false);
-            }}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-extrabold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">離開</span>
-          </button>
-        </div>
+              void onLeave().finally(() => setLeaving(false));
+            },
+          },
+        ]}
+      />
 
-        {/* Countdown Progress Bar */}
-        {state.phase !== 'finished' && (
-          <div className="order-4 h-1.5 w-full overflow-hidden rounded-full bg-stone-100">
-            <div
-              className={`h-full rounded-full transition-all duration-200 ${
-                remainingSec <= 10
-                  ? 'bg-rose-500'
-                  : state.phase === 'choosing'
-                    ? 'bg-amber-400'
-                    : 'bg-sky-500'
-              }`}
-              style={{ width: `${timerPct}%` }}
-            />
-          </div>
-        )}
-      </div>
+      {/* Slim Countdown Progress Bar */}
+      {state.phase !== 'finished' && (
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200/80">
+          <div
+            className={`h-full rounded-full transition-all duration-200 ${
+              remainingSec <= 10
+                ? 'bg-rose-500'
+                : state.phase === 'choosing'
+                  ? 'bg-amber-400'
+                  : 'bg-sky-500'
+            }`}
+            style={{ width: `${timerPct}%` }}
+          />
+        </div>
+      )}
 
       {/* Finished Podium */}
       {state.phase === 'finished' ? (
         <motion.div
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="rounded-3xl border border-amber-200 bg-white/95 p-6 text-center shadow-lg"
+          className="rounded-3xl border border-amber-200 bg-white/95 p-5 text-center shadow-xl sm:p-7"
         >
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 shadow-lg">
             <Trophy className="h-8 w-8" />
           </div>
-          <h2 className="text-2xl font-black text-stone-900">你畫我猜結算！</h2>
-          <p className="mt-1 text-xs font-bold text-stone-500">
-            最後一題答案：<strong className="text-stone-800">{state.lastWord || '—'}</strong>
+          <h2 className="text-2xl font-black text-stone-900">你畫我猜結算</h2>
+          <p className="mt-1 text-[14px] font-bold text-stone-500">
+            最後一題答案：<strong className="text-stone-900">{state.lastWord || '—'}</strong>
           </p>
 
-          <div className="mx-auto mt-5 max-w-md space-y-2">
+          <div className="mx-auto mt-5 max-w-md space-y-2.5">
             {players.map((p, idx) => (
               <div
                 key={p.id}
-                className={`flex items-center justify-between rounded-2xl border px-4 py-2.5 ${
+                className={`flex items-center justify-between rounded-2xl border px-4 py-3 ${
                   idx === 0
-                    ? 'border-amber-300 bg-amber-50'
+                    ? 'border-amber-400 bg-amber-50'
                     : idx === 1
                       ? 'border-stone-300 bg-stone-50'
                       : idx === 2
@@ -1013,21 +990,21 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                         : 'border-stone-100 bg-white'
                 }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <span className="w-6 text-sm font-black text-stone-500">
-                    {idx === 0 ? '👑' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex w-6 shrink-0 items-center justify-center font-mono text-[14px] font-black text-amber-600 tabular-nums">
+                    {idx === 0 ? <Crown className="h-5 w-5 fill-amber-400 text-amber-600" /> : `#${idx + 1}`}
                   </span>
                   <span
-                    className="h-6 w-6 rounded-full border border-white shadow-sm"
+                    className="h-7 w-7 shrink-0 rounded-full border border-white shadow-sm"
                     style={{ backgroundColor: getSuitColor(p.color, p.id).body }}
                   />
-                  <span className="text-sm font-black text-stone-900">{p.name}</span>
+                  <span className="truncate text-[15px] font-black text-stone-900">{p.name}</span>
                 </div>
-                <div className="text-right">
-                  <span className="text-sm font-black text-sky-700 tabular-nums">
+                <div className="shrink-0 text-right">
+                  <span className="text-[15px] font-black text-sky-700 tabular-nums">
                     {(p.score || 0).toLocaleString()} 分
                   </span>
-                  <div className="text-[10px] font-bold text-stone-400">
+                  <div className="text-xs font-bold text-stone-400">
                     猜中 {p.correctCount || 0} 題
                   </div>
                 </div>
@@ -1037,9 +1014,9 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
 
           <div className="mt-6 space-y-3">
             {!isHost && !readOnly && (
-              <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-center text-xs font-bold text-amber-900 shadow-sm sm:text-sm">
+              <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-center text-[13.5px] font-bold text-amber-900 shadow-sm">
                 <span className="inline-block h-2 w-2 shrink-0 animate-ping rounded-full bg-amber-500" />
-                <span>等待房主重開房間，重開後將自動進入新一局...</span>
+                <span>等待房主重開房間，重開後將自動進入新一局</span>
               </div>
             )}
 
@@ -1050,15 +1027,20 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                     <button
                       type="button"
                       onClick={() => void onReplay()}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-2.5 text-sm font-black text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-95"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-slate-900 px-6 py-3 text-[14.5px] font-black text-amber-200 shadow-lg transition hover:bg-slate-800 active:scale-95"
                     >
                       <RotateCcw className="h-4 w-4" /> 再來一局
                     </button>
                   )}
                   <button
                     type="button"
-                    onClick={() => void onBackToLobby()}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+                    disabled={returning}
+                    onClick={async () => {
+                      setReturning(true);
+                      await onBackToLobby();
+                      setReturning(false);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-[14px] font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
                   >
                     回到等待室調整設定
                   </button>
@@ -1068,7 +1050,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                 <button
                   type="button"
                   onClick={onReturnToRoom}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-[14px] font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
                 >
                   <ArrowLeft className="h-4 w-4" /> 回到房間
                 </button>
@@ -1077,7 +1059,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                 <button
                   type="button"
                   onClick={() => void onLeave()}
-                  className="cursor-pointer rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-extrabold text-stone-700 transition hover:bg-stone-50"
+                  className="cursor-pointer rounded-2xl border border-stone-200 bg-white px-5 py-3 text-[14px] font-extrabold text-stone-700 transition hover:bg-stone-50"
                 >
                   離開房間
                 </button>
@@ -1086,21 +1068,48 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
           </div>
         </motion.div>
       ) : (
-        /* Main 3-Column Gartic Layout */
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[190px_minmax(0,1fr)_270px]">
-          {/* Left: Players & Scores */}
-          <div className="order-2 rounded-2xl border border-stone-200 bg-white/95 p-2.5 shadow-sm lg:order-1">
-            <div className="mb-2 flex items-center gap-1.5 px-1 text-[11px] font-black text-stone-500">
-              <Users className="h-3.5 w-3.5" /> 玩家排名（{players.length}）
+        /* Responsive Layout: Mobile = Slim Score Strip -> Canvas -> Guess Input DIRECTLY Below! Desktop = 3-col */
+        <div className="space-y-2 lg:grid lg:grid-cols-[200px_minmax(0,1fr)_285px] lg:gap-3 lg:space-y-0">
+          {/* Mobile Ultra-Compact Horizontal Score Pill Strip */}
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:hidden">
+            {players.map((p) => {
+              const isThisDrawer = p.id === state.drawerId;
+              const solvedEntry = state.solved?.[p.id];
+              return (
+                <span
+                  key={p.id}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[13px] font-bold whitespace-nowrap ${
+                    solvedEntry
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                      : isThisDrawer
+                        ? 'border-sky-300 bg-sky-50 text-sky-900'
+                        : 'border-stone-200 bg-white text-stone-700'
+                  }`}
+                >
+                  {isThisDrawer && <Pencil className="h-3.5 w-3.5 text-sky-600" />}
+                  {solvedEntry && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />}
+                  <span className="max-w-[72px] truncate font-black">{p.name}</span>
+                  <span className="font-mono text-xs opacity-75 tabular-nums">
+                    {(p.score || 0).toLocaleString()}
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+
+          {/* Desktop Left Column: Full Players Ranking */}
+          <div className="hidden rounded-2xl border border-stone-200 bg-white/95 p-3 shadow-sm lg:block">
+            <div className="mb-2 flex items-center gap-1.5 px-1 text-[13px] font-black text-stone-600">
+              <Users className="h-4 w-4" /> 玩家排名（{players.length}）
             </div>
-            <div className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:overflow-x-visible">
+            <div className="space-y-1.5">
               {players.map((p, idx) => {
                 const isThisDrawer = p.id === state.drawerId;
                 const solvedEntry = state.solved?.[p.id];
                 return (
                   <div
                     key={p.id}
-                    className={`flex shrink-0 items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs transition lg:w-full ${
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-[13px] transition ${
                       solvedEntry
                         ? 'border-emerald-200 bg-emerald-50'
                         : isThisDrawer
@@ -1110,12 +1119,12 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <span
-                        className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white text-[10px] font-black text-white shadow-sm"
+                        className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white text-xs font-black text-white shadow-sm"
                         style={{ backgroundColor: getSuitColor(p.color, p.id).body }}
                       >
                         {idx + 1}
                         {isThisDrawer && (
-                          <span className="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-sky-500 text-white">
+                          <span className="absolute -bottom-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-sky-600 text-white">
                             <Pencil className="h-2 w-2" />
                           </span>
                         )}
@@ -1124,10 +1133,10 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                         <div className="flex items-center gap-1 truncate font-black text-stone-900">
                           <span className="truncate">{p.name}</span>
                           {p.id === room.meta.hostId && (
-                            <Crown className="h-3 w-3 shrink-0 text-amber-500" />
+                            <Crown className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                           )}
                         </div>
-                        <div className="text-[10px] font-bold text-stone-500 tabular-nums">
+                        <div className="text-xs font-bold text-stone-500 tabular-nums">
                           {(p.score || 0).toLocaleString()} 分
                         </div>
                       </div>
@@ -1141,8 +1150,8 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
             </div>
           </div>
 
-          {/* Center: Canvas + Choosing / Reveal Overlays */}
-          <div className="order-1 relative lg:order-2">
+          {/* Center: Canvas + Overlays */}
+          <div className="relative">
             <DrawCanvas
               canDraw={!readOnly && isDrawer && state.phase === 'drawing'}
               strokes={strokes}
@@ -1159,14 +1168,14 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  className="absolute inset-0 flex flex-col items-center justify-center overflow-y-auto rounded-2xl bg-stone-900/80 p-2.5 text-white backdrop-blur-xs sm:p-4"
+                  className="absolute inset-0 flex flex-col items-center justify-center overflow-y-auto rounded-2xl bg-stone-900/82 p-3 text-white backdrop-blur-xs sm:p-4"
                 >
                   {isDrawer && drawerPrivate?.roundIndex === state.roundIndex ? (
-                    <div className="w-full max-w-md space-y-1.5 text-center sm:space-y-3">
-                      <div className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-black text-stone-950 sm:gap-1.5 sm:px-3 sm:py-1 sm:text-xs">
-                        <Sparkles className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> 輪到你作畫！請選 1 題
+                    <div className="w-full max-w-md space-y-2.5 text-center">
+                      <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-1 text-[13px] font-black text-stone-950">
+                        <Sparkles className="h-3.5 w-3.5" /> 輪到你作畫，請選 1 題
                       </div>
-                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3 sm:gap-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         {(drawerPrivate.choices || []).map((choice) => {
                           const diff = DIFFICULTY_META[choice.difficulty] || DIFFICULTY_META[1];
                           return (
@@ -1174,14 +1183,14 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                               key={choice.word}
                               type="button"
                               onClick={() => void handleChooseWord(choice)}
-                              className="flex cursor-pointer flex-row items-center justify-between gap-2 rounded-xl border-2 border-white/20 bg-white px-3 py-1.5 text-stone-900 shadow-lg transition hover:-translate-y-0.5 hover:border-amber-400 hover:bg-amber-50 sm:flex-col sm:justify-center sm:gap-1.5 sm:rounded-2xl sm:p-3.5"
+                              className="flex cursor-pointer flex-row items-center justify-between gap-2 rounded-xl border-2 border-white/20 bg-white px-3.5 py-2.5 text-stone-900 shadow-lg transition hover:-translate-y-0.5 hover:border-amber-400 hover:bg-amber-50 sm:flex-col sm:justify-center sm:gap-1.5 sm:rounded-2xl sm:p-3.5"
                             >
-                              <span className="truncate text-sm font-black sm:text-lg">{choice.word}</span>
+                              <span className="truncate text-[15px] font-black sm:text-lg">{choice.word}</span>
                               <div className="flex shrink-0 items-center gap-1">
-                                <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap text-stone-600">
+                                <span className="rounded bg-stone-100 px-1.5 py-0.5 text-xs font-bold whitespace-nowrap text-stone-600">
                                   {choice.bankName}
                                 </span>
-                                <span className={`rounded px-1.5 py-0.5 text-[10px] font-black whitespace-nowrap ${diff.cls}`}>
+                                <span className={`rounded px-1.5 py-0.5 text-xs font-black whitespace-nowrap ${diff.cls}`}>
                                   {diff.label}
                                 </span>
                               </div>
@@ -1189,20 +1198,20 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                           );
                         })}
                       </div>
-                      <p className="text-[10px] font-bold text-white/80 sm:text-[11px]">
+                      <p className="text-xs font-bold text-white/80">
                         剩餘 {remainingSec} 秒，逾時將自動隨機選題
                       </p>
                     </div>
                   ) : (
-                    <div className="space-y-1.5 text-center sm:space-y-2">
-                      <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-sky-500/20 text-xl sm:h-12 sm:w-12 sm:text-2xl">
-                        🎨
+                    <div className="space-y-2 text-center">
+                      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/25 text-sky-200">
+                        <Pencil className="h-6 w-6" />
                       </div>
-                      <div className="text-base font-black sm:text-lg">
+                      <div className="text-lg font-black">
                         {drawerPlayer?.name || '畫家'} 正在選題中...
                       </div>
-                      <div className="text-[11px] font-bold text-white/70 sm:text-xs">
-                        準備好你的眼力與手速！（{remainingSec}s）
+                      <div className="text-[13px] font-bold text-white/75 tabular-nums">
+                        準備好眼力與手速（{remainingSec}s）
                       </div>
                     </div>
                   )}
@@ -1214,42 +1223,42 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                   initial={{ opacity: 0, scale: 0.96 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0 }}
-                  className="absolute inset-0 flex flex-col items-center justify-center overflow-y-auto rounded-2xl bg-stone-900/80 p-2.5 text-center text-white backdrop-blur-xs sm:p-4"
+                  className="absolute inset-0 flex flex-col items-center justify-center overflow-y-auto rounded-2xl bg-stone-900/82 p-3 text-center text-white backdrop-blur-xs sm:p-4"
                 >
-                  <div className="text-[11px] font-bold text-white/75 sm:text-xs">
+                  <div className="text-[13px] font-bold text-white/75">
                     {state.lastRoundEndReason === 'all_solved'
-                      ? '🎉 全員猜中！'
-                      : '⏰ 時間到！'}
+                      ? '全員猜中'
+                      : '時間到'}
                   </div>
-                  <div className="mt-0.5 text-2xl font-black tracking-wide text-amber-300 sm:mt-1 sm:text-3xl">
+                  <div className="mt-1 text-2xl font-black tracking-wide text-amber-300 sm:text-3xl">
                     {state.lastWord || '—'}
                   </div>
                   {state.lastCategory && (
-                    <span className="mt-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold sm:text-[11px]">
+                    <span className="mt-1 rounded-full bg-white/15 px-3 py-0.5 text-xs font-bold">
                       題庫：{state.lastCategory}
                     </span>
                   )}
 
                   {Object.keys(state.solved || {}).length > 0 ? (
-                    <div className="mt-2 flex max-w-md flex-wrap justify-center gap-1 sm:mt-3 sm:gap-1.5">
+                    <div className="mt-2.5 flex max-w-md flex-wrap justify-center gap-1.5">
                       {Object.values(state.solved)
                         .sort((a, b) => a.order - b.order)
                         .map((entry) => (
                           <span
                             key={entry.playerId}
-                            className="rounded-xl bg-emerald-500/25 px-2 py-0.5 text-[11px] font-extrabold text-emerald-100 sm:px-2.5 sm:py-1 sm:text-xs"
+                            className="rounded-xl bg-emerald-500/25 px-2.5 py-1 text-[13px] font-extrabold text-emerald-100"
                           >
                             #{entry.order} {entry.name} +{entry.points}
                           </span>
                         ))}
                     </div>
                   ) : (
-                    <p className="mt-2 text-[11px] font-bold text-rose-200 sm:mt-3 sm:text-xs">
-                      本回合無人猜中，下回合加油！
+                    <p className="mt-2 text-[13px] font-bold text-rose-200">
+                      本回合無人猜中，下回合加油
                     </p>
                   )}
 
-                  <div className="mt-2 text-[10px] font-bold text-white/70 sm:mt-3 sm:text-[11px]">
+                  <div className="mt-2 text-xs font-bold text-white/75">
                     畫家獲得 +{state.drawerPointsEarned || 0} 分
                   </div>
 
@@ -1257,7 +1266,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                     <button
                       type="button"
                       onClick={() => void advanceToNextRound()}
-                      className="mt-3 cursor-pointer rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-stone-950 transition hover:bg-amber-300"
+                      className="mt-3 cursor-pointer rounded-xl bg-amber-400 px-5 py-2 text-[14px] font-black text-stone-950 transition hover:bg-amber-300"
                     >
                       {state.roundIndex + 1 >= state.totalRounds ? '查看結算' : '下一回合'}
                     </button>
@@ -1267,22 +1276,111 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
             </AnimatePresence>
           </div>
 
-          {/* Right: Guess Chat Feed */}
-          <div className="order-3 flex h-[300px] flex-col rounded-2xl border border-stone-200 bg-white/95 shadow-sm lg:h-[520px]">
-            <div className="flex items-center justify-between border-b border-stone-100 px-3 py-2">
-              <span className="text-xs font-black text-stone-800">💬 猜題聊天室</span>
-              <span className="text-[10px] font-bold text-stone-400">
+          {/* Mobile Guess Card DIRECTLY BELOW Canvas (Zero scrolling past ranking!) */}
+          <div className="rounded-2xl border border-stone-200 bg-white/95 p-2.5 shadow-sm lg:hidden">
+            <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1 font-bold text-stone-500">
+                <MessageCircle className="h-3.5 w-3.5 text-sky-600" />
+                最新猜題（{Object.keys(state.solved || {}).length}/{Math.max(1, activeGuessers.length)} 已猜中）
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setActiveSheet('chat');
+                }}
+                className="cursor-pointer font-black text-sky-700"
+              >
+                全部紀錄
+              </button>
+            </div>
+
+            {recentMobileFeed.length > 0 && (
+              <div className="mb-2 space-y-1">
+                {recentMobileFeed.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`truncate rounded-xl px-2.5 py-1.5 text-[13px] font-bold ${
+                      msg.kind === 'solved'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : msg.kind === 'close'
+                          ? 'inline-flex w-full items-center gap-1 border border-amber-200 bg-amber-50 text-amber-800'
+                          : msg.kind === 'system'
+                            ? 'bg-sky-50 text-sky-800'
+                            : 'bg-stone-100 text-stone-700'
+                    }`}
+                  >
+                    {msg.kind === 'close' && <Flame className="h-3.5 w-3.5 shrink-0" />}
+                    {msg.kind === 'solved' || msg.kind === 'close' || msg.kind === 'system' ? (
+                      <span className="truncate">{msg.text}</span>
+                    ) : (
+                      <span>
+                        <strong className="text-stone-900">{msg.name || '玩家'}：</strong>
+                        {msg.text}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <form onSubmit={(e) => void handleSubmitGuess(e)} className="flex items-center gap-2">
+              <input
+                type="text"
+                value={guessInput}
+                maxLength={40}
+                disabled={state.phase !== 'drawing' || isDrawer || mySolved}
+                onChange={(e) => setGuessInput(e.target.value)}
+                placeholder={
+                  isDrawer
+                    ? '你正在作畫中'
+                    : mySolved
+                      ? '已猜中，欣賞畫作中'
+                      : state.phase !== 'drawing'
+                        ? '等待開始作畫'
+                        : '看圖直接輸入答案...'
+                }
+                className={`min-w-0 flex-1 rounded-xl border px-3.5 py-2.5 text-[14px] font-bold outline-none transition ${
+                  closeFlash
+                    ? 'border-amber-400 bg-amber-50'
+                    : 'border-stone-300 bg-stone-50 focus:border-sky-500 focus:bg-white'
+                } disabled:cursor-not-allowed disabled:opacity-60`}
+              />
+              <button
+                type="submit"
+                disabled={
+                  state.phase !== 'drawing' ||
+                  isDrawer ||
+                  mySolved ||
+                  !guessInput.trim() ||
+                  submittingGuess
+                }
+                className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl bg-sky-600 px-4 text-[14px] font-black text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Send className="h-4 w-4" />
+                <span>送出</span>
+              </button>
+            </form>
+          </div>
+
+          {/* Desktop Right Column: Full Guess Chat Feed */}
+          <div className="hidden h-[520px] flex-col rounded-2xl border border-stone-200 bg-white/95 shadow-sm lg:flex">
+            <div className="flex items-center justify-between border-b border-stone-100 px-3 py-2.5">
+              <span className="inline-flex items-center gap-1.5 text-[13px] font-black text-stone-800">
+                <MessageCircle className="h-4 w-4 text-sky-600" /> 猜題聊天室
+              </span>
+              <span className="text-xs font-bold text-stone-400 tabular-nums">
                 {Object.keys(state.solved || {}).length}/{Math.max(1, activeGuessers.length)} 已猜中
               </span>
             </div>
 
             <div
               ref={chatListRef}
-              className="flex-1 space-y-1.5 overflow-y-auto px-3 py-2 text-xs"
+              className="flex-1 space-y-1.5 overflow-y-auto px-3 py-2 text-[13px]"
             >
               {feedMessages.length === 0 && (
-                <div className="py-8 text-center text-[11px] font-bold text-stone-400">
-                  在下方輸入你的答案！
+                <div className="py-8 text-center text-[13px] font-bold text-stone-400">
+                  在下方輸入你的答案
                 </div>
               )}
               {feedMessages.map((msg) => {
@@ -1300,9 +1398,10 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                   return (
                     <div
                       key={msg.id}
-                      className="rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-extrabold text-amber-800"
+                      className="inline-flex w-full items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-extrabold text-amber-800"
                     >
-                      {msg.text}
+                      <Flame className="h-3.5 w-3.5 shrink-0" />
+                      <span>{msg.text}</span>
                     </div>
                   );
                 }
@@ -1310,7 +1409,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                   return (
                     <div
                       key={msg.id}
-                      className="rounded-xl bg-sky-50 px-2.5 py-1.5 text-[11px] font-bold text-sky-800"
+                      className="rounded-xl bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-800"
                     >
                       {msg.text}
                     </div>
@@ -1327,7 +1426,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
 
             <form
               onSubmit={(e) => void handleSubmitGuess(e)}
-              className="border-t border-stone-100 p-2"
+              className="border-t border-stone-100 p-2.5"
             >
               <div className="flex items-center gap-1.5">
                 <input
@@ -1345,7 +1444,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                           ? '等待開始作畫...'
                           : '輸入你的答案...'
                   }
-                  className={`min-w-0 flex-1 rounded-xl border px-3 py-2 text-xs font-bold outline-none transition ${
+                  className={`min-w-0 flex-1 rounded-xl border px-3 py-2 text-[13.5px] font-bold outline-none transition ${
                     closeFlash
                       ? 'border-amber-400 bg-amber-50'
                       : 'border-stone-200 bg-stone-50 focus:border-sky-400 focus:bg-white'
@@ -1360,7 +1459,7 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
                     !guessInput.trim() ||
                     submittingGuess
                   }
-                  className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-sky-500 text-white transition hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-sky-600 text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Send className="h-4 w-4" />
                 </button>
@@ -1369,6 +1468,97 @@ export const DrawGuessView: React.FC<DrawGuessViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Mobile Sheets: Full Ranking & Full Guess History */}
+      <TabletopSheet
+        open={activeSheet === 'ranking'}
+        onClose={() => setActiveSheet(null)}
+        title={
+          <>
+            <Trophy className="h-4 w-4" />
+            <span>即時玩家排名（{players.length}）</span>
+          </>
+        }
+        accentClass="bg-slate-900 text-amber-200"
+      >
+        <div className="space-y-2">
+          {players.map((p, idx) => {
+            const isThisDrawer = p.id === state.drawerId;
+            const solvedEntry = state.solved?.[p.id];
+            return (
+              <div
+                key={p.id}
+                className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-[14px] ${
+                  solvedEntry
+                    ? 'border-emerald-200 bg-emerald-50'
+                    : isThisDrawer
+                      ? 'border-sky-300 bg-sky-50'
+                      : 'border-stone-200 bg-stone-50'
+                }`}
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="inline-flex w-6 shrink-0 items-center justify-center font-mono font-black text-stone-500 tabular-nums">
+                    {idx === 0 ? <Crown className="h-4.5 w-4.5 text-amber-500" /> : `#${idx + 1}`}
+                  </span>
+                  <span
+                    className="h-6 w-6 shrink-0 rounded-full border border-white shadow-xs"
+                    style={{ backgroundColor: getSuitColor(p.color, p.id).body }}
+                  />
+                  <span className="truncate font-black text-stone-900">{p.name}</span>
+                  {isThisDrawer && <Pencil className="h-3.5 w-3.5 text-sky-600" />}
+                </div>
+                <span className="font-mono font-black text-sky-700 tabular-nums">
+                  {(p.score || 0).toLocaleString()}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </TabletopSheet>
+
+      <TabletopSheet
+        open={activeSheet === 'chat'}
+        onClose={() => setActiveSheet(null)}
+        title={
+          <>
+            <MessageCircle className="h-4 w-4" />
+            <span>本回合完整猜題紀錄</span>
+          </>
+        }
+        accentClass="bg-slate-900 text-amber-200"
+      >
+        <div className="max-h-[50dvh] space-y-1.5 overflow-y-auto pr-1 text-[13.5px]">
+          {feedMessages.length === 0 ? (
+            <div className="py-8 text-center font-bold text-stone-400">
+              目前還沒有任何猜題紀錄
+            </div>
+          ) : (
+            feedMessages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`rounded-xl px-3 py-2 font-bold ${
+                  msg.kind === 'solved'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : msg.kind === 'close'
+                      ? 'border border-amber-200 bg-amber-50 text-amber-800'
+                      : msg.kind === 'system'
+                        ? 'bg-sky-50 text-sky-800'
+                        : 'bg-stone-100 text-stone-700'
+                }`}
+              >
+                {msg.kind === 'solved' || msg.kind === 'close' || msg.kind === 'system' ? (
+                  msg.text
+                ) : (
+                  <>
+                    <strong className="text-stone-900">{msg.name || '玩家'}：</strong>
+                    {msg.text}
+                  </>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </TabletopSheet>
     </div>
   );
 };
