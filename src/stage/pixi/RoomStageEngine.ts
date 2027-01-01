@@ -38,7 +38,7 @@ import { FollowerPetEntity } from './drawPet';
 import { sfx } from '../../platform/utils';
 import { LoungeChairEntity } from './LoungeChairEntity';
 import { ParticleSystem } from './particles';
-import type { PixiStageSnapshot, PlayerOverlayTransform } from './types';
+import type { CameraFrameState, PixiStageSnapshot, PlayerOverlayTransform } from './types';
 
 interface PlayerAnimState {
   id: string;
@@ -74,6 +74,7 @@ export interface RoomStageCallbacks {
   onDogClick?: (dogXPct: number, dogYPct: number) => void;
   onPlayerClick?: (playerId: string) => void;
   onOverlayFrame?: (transforms: Map<string, PlayerOverlayTransform>) => void;
+  onCameraFrame?: (cam: CameraFrameState) => void;
   onInitError?: (message: string) => void;
 }
 
@@ -83,6 +84,13 @@ export class RoomStageEngine {
   private app: Application | null = null;
   private destroyed = false;
   private ready = false;
+
+  // World camera container (enables smooth follow-camera on enlarged open plazas)
+  private readonly worldContainer = new Container();
+  private camX = 0;
+  private camY = 0;
+  private cameraSnapped = false;
+  private lastCameraMapId = 'plaza';
 
   // Scene layers
   private readonly floorG = new Graphics();
@@ -203,24 +211,26 @@ export class RoomStageEngine {
     canvas.style.touchAction = 'manipulation';
     this.hostEl.appendChild(canvas);
 
-    // Mount layer stack in strict 2.5D order
-    app.stage.addChild(this.floorG);
-    app.stage.addChild(this.chairsLayer);
-    app.stage.addChild(this.tableG);
-    app.stage.addChild(this.gardenFxG);
-    app.stage.addChild(this.propsLayer);
-    app.stage.addChild(this.playersLayer);
+    // Mount layer stack in strict 2.5D order inside worldContainer (camera-panned root)
+    this.worldContainer.label = 'world-camera-root';
+    app.stage.addChild(this.worldContainer);
+    this.worldContainer.addChild(this.floorG);
+    this.worldContainer.addChild(this.chairsLayer);
+    this.worldContainer.addChild(this.tableG);
+    this.worldContainer.addChild(this.gardenFxG);
+    this.worldContainer.addChild(this.propsLayer);
+    this.worldContainer.addChild(this.playersLayer);
     this.playersLayer.addChild(this.cat.container);
     this.playersLayer.addChild(this.dog.container);
     this.petBrawlG.eventMode = 'none';
     this.playersLayer.addChild(this.petBrawlG);
     this.frisbeeG.eventMode = 'none';
     this.playersLayer.addChild(this.frisbeeG);
-    app.stage.addChild(this.kickFx.container);
-    app.stage.addChild(this.particles.container);
+    this.worldContainer.addChild(this.kickFx.container);
+    this.worldContainer.addChild(this.particles.container);
     this.lanternLayer.label = 'sky-lanterns';
     this.lanternLayer.eventMode = 'none';
-    app.stage.addChild(this.lanternLayer);
+    this.worldContainer.addChild(this.lanternLayer);
 
     // Create persistent prop graphics
     for (const prop of ROOM_PROPS) {
@@ -1237,13 +1247,17 @@ export class RoomStageEngine {
 
   private getCanvasCoords(ev: PointerEvent): { x: number; y: number; xPct: number; yPct: number } {
     const rect = this.hostEl.getBoundingClientRect();
-    const x = ev.clientX - rect.left;
-    const y = ev.clientY - rect.top;
+    const sx = ev.clientX - rect.left;
+    const sy = ev.clientY - rect.top;
+    const x = sx + this.camX;
+    const y = sy + this.camY;
+    const worldW = Math.max(1, this.width || rect.width);
+    const worldH = Math.max(1, this.height || rect.height);
     return {
       x,
       y,
-      xPct: (x / Math.max(1, rect.width)) * 100,
-      yPct: (y / Math.max(1, rect.height)) * 100,
+      xPct: (x / worldW) * 100,
+      yPct: (y / worldH) * 100,
     };
   }
 
@@ -1390,14 +1404,18 @@ export class RoomStageEngine {
     const dtSec = Math.min(0.05, ticker.deltaMS / 1000);
     this.timeSec += dtSec;
 
-    const w = Math.max(1, this.hostEl.clientWidth);
-    const h = Math.max(1, this.hostEl.clientHeight);
-    this.width = w;
-    this.height = h;
+    const viewW = Math.max(1, this.hostEl.clientWidth);
+    const viewH = Math.max(1, this.hostEl.clientHeight);
 
     const snap = this.snapshot;
     const isXmas = snap.theme === 'christmas';
     const isNewYear = snap.theme === 'newyear';
+    const isGarden = Boolean(snap.openPlaza && snap.mapId === 'garden');
+    const isExpandedPlaza = Boolean(snap.openPlaza && !snap.isPlayingStage && !isGarden);
+    const w = isExpandedPlaza ? Math.max(viewW, 960) : viewW;
+    const h = isExpandedPlaza ? Math.max(viewH, 680) : viewH;
+    this.width = w;
+    this.height = h;
     const nowMs = Date.now() + snap.clockOffsetMs;
 
     // Smooth transition blends synchronized with the 500ms container height transition
@@ -1414,16 +1432,14 @@ export class RoomStageEngine {
         ? targetPropsBlend
         : this.propsBlend + (targetPropsBlend - this.propsBlend) * propsStep;
 
-    const isGarden = Boolean(snap.openPlaza && snap.mapId === 'garden');
-
     // 1. Static / responsive room floor + central table (morphs smoothly during stage transition)
-    const floorKey = `${w}x${h}:${Math.round(this.playingBlend * 100)}:${snap.theme}:${isGarden ? 'garden' : 'plaza'}`;
+    const floorKey = `${viewW}x${viewH}:${w}x${h}:${Math.round(this.playingBlend * 100)}:${snap.theme}:${isGarden ? 'garden' : 'plaza'}`;
     if (floorKey !== this.lastFloorKey) {
       this.lastFloorKey = floorKey;
       const rw = Math.round(this.app.renderer.width / this.app.renderer.resolution);
       const rh = Math.round(this.app.renderer.height / this.app.renderer.resolution);
-      if (rw !== w || rh !== h) {
-        this.app.renderer.resize(w, h);
+      if (rw !== viewW || rh !== viewH) {
+        this.app.renderer.resize(viewW, viewH);
       }
       if (isGarden) {
         drawGardenStatic(this.floorG, w, h);
@@ -2456,8 +2472,61 @@ export class RoomStageEngine {
       }
     }
 
-    // 8. Push direct DOM transform coordinates (zero React re-renders!)
+    // 7b. Smooth follow-camera tracking local player (enlarged open plaza only)
+    const isCameraExpanded = isExpandedPlaza && (w > viewW + 8 || h > viewH + 8);
+    const maxCamX = Math.max(0, w - viewW);
+    const maxCamY = Math.max(0, h - viewH);
+    const curMapId = snap.mapId ?? 'plaza';
+    const meSt = this.playerStates.get(snap.currentUserId);
+    if (isCameraExpanded && meSt) {
+      const targetCamX = Math.max(
+        0,
+        Math.min(maxCamX, (meSt.x / 100) * w - viewW * 0.5)
+      );
+      const targetCamY = Math.max(
+        0,
+        Math.min(maxCamY, (meSt.y / 100) * h - viewH * 0.52)
+      );
+      if (!this.cameraSnapped || curMapId !== this.lastCameraMapId) {
+        this.camX = targetCamX;
+        this.camY = targetCamY;
+        this.cameraSnapped = true;
+      } else {
+        const camLerp = 1 - Math.exp(-dtSec * 6.8);
+        this.camX += (targetCamX - this.camX) * camLerp;
+        this.camY += (targetCamY - this.camY) * camLerp;
+      }
+    } else {
+      this.camX = 0;
+      this.camY = 0;
+      this.cameraSnapped = false;
+    }
+    this.lastCameraMapId = curMapId;
+    const renderCamX = Math.round(this.camX);
+    const renderCamY = Math.round(this.camY);
+    this.worldContainer.position.set(-renderCamX, -renderCamY);
+
+    // 8. Push direct DOM transform coordinates projected into viewport pixels (zero React re-renders!)
+    if (renderCamX !== 0 || renderCamY !== 0 || isCameraExpanded) {
+      for (const t of this.overlayMap.values()) {
+        const sx = t.xPx - renderCamX;
+        const sy = t.yPx - renderCamY;
+        t.xPx = sx;
+        t.yPx = sy;
+        t.visible =
+          sx >= -96 && sx <= viewW + 96 && sy >= -96 && sy <= viewH + 96;
+      }
+    }
     this.callbacks.onOverlayFrame?.(this.overlayMap);
+    this.callbacks.onCameraFrame?.({
+      camX: renderCamX,
+      camY: renderCamY,
+      worldW: w,
+      worldH: h,
+      viewW,
+      viewH,
+      isExpanded: isCameraExpanded,
+    });
   }
 
   public destroy(): void {
@@ -2492,6 +2561,7 @@ export class RoomStageEngine {
       this.kickFx.destroy();
       this.particles.destroy();
       this.lanternLayer.destroy({ children: true });
+      this.worldContainer.destroy({ children: true });
     }
     this.chairEntities.clear();
     this.chairVisualPos.clear();
