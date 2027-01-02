@@ -49,6 +49,7 @@ import {
   NINJA_QUICK_CHATS,
 } from './cards';
 import { HouseCardView, NinjaCardView } from './NinjaTabletopCard';
+import { NinjaFxOverlay, NinjaPhaseSummaryBar } from './NinjaFxOverlay';
 import {
   applyNinjaAction,
   chooseBotAction,
@@ -843,6 +844,20 @@ export const NightOfTheNinjaTabletopView: React.FC<NightOfTheNinjaViewProps> = (
         )}
       </AnimatePresence>
 
+      {/* Full-screen kill slash / card swap / reflect FX overlay */}
+      <NinjaFxOverlay fx={gameState.lastFx} />
+
+      {/* Prominent last-phase revealed cards strip so nobody misses what was played */}
+      <NinjaPhaseSummaryBar
+        summary={gameState.lastPhaseSummary}
+        currentRound={gameState.round}
+        variant="tabletop"
+        onOpenHistory={() => {
+          sfx.click();
+          setActiveSheet('history');
+        }}
+      />
+
       {/* Moonlit Lacquer Tabletop */}
       <div className="table-felt-ninja relative overflow-hidden rounded-[28px] border-2 border-amber-500/55 px-2.5 py-3 text-white shadow-xl sm:px-5 sm:py-4">
         <div className="table-grain-overlay pointer-events-none absolute inset-0" />
@@ -1002,16 +1017,23 @@ export const NightOfTheNinjaTabletopView: React.FC<NightOfTheNinjaViewProps> = (
 
                   {(opp.playedCards || []).length > 0 && (
                     <div className="flex flex-wrap gap-1">
-                      {(opp.playedCards || []).map((c) => (
-                        <span
-                          key={c.id}
-                          className="inline-flex items-center gap-1 rounded-md bg-black/50 px-1.5 py-0.5 text-xs font-bold text-amber-200"
-                        >
-                          {renderNinjaCardIcon(c.type, 'h-3 w-3')}
-                          <span>{NINJA_CARD_DEFS[c.type].name}</span>
-                          {c.priority ? `(${c.priority})` : ''}
-                        </span>
-                      ))}
+                      {(opp.playedCards || []).map((c, cIdx, arr) => {
+                        const isLatest = cIdx === arr.length - 1;
+                        return (
+                          <span
+                            key={c.id}
+                            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-black ${
+                              isLatest
+                                ? 'border border-amber-300/70 bg-amber-400/25 text-amber-100 shadow-2xs'
+                                : 'bg-black/55 text-amber-200/85'
+                            }`}
+                          >
+                            {renderNinjaCardIcon(c.type, 'h-3 w-3')}
+                            <span>{NINJA_CARD_DEFS[c.type].name}</span>
+                            {c.priority ? `(${c.priority})` : ''}
+                          </span>
+                        );
+                      })}
                     </div>
                   )}
                 </button>

@@ -1002,6 +1002,36 @@ export const AdminView: React.FC = () => {
                 </button>
               </div>
             )}
+            {typeof window !== 'undefined' &&
+            window.location.pathname.includes('/staging') ? (
+              <a
+                href="../"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-black text-amber-900 transition hover:bg-amber-100"
+              >
+                <FlaskConical className="h-3.5 w-3.5" />
+                <span>Staging 測試中・回正式版</span>
+              </a>
+            ) : (
+              <a
+                href={
+                  typeof window !== 'undefined' &&
+                  window.location.hostname.endsWith('github.io')
+                    ? './staging/'
+                    : 'https://redteaplz.github.io/gamesim/staging/'
+                }
+                target={
+                  typeof window !== 'undefined' &&
+                  window.location.hostname.endsWith('github.io')
+                    ? undefined
+                    : '_blank'
+                }
+                rel="noopener noreferrer"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-black text-indigo-800 transition hover:bg-indigo-100"
+              >
+                <FlaskConical className="h-3.5 w-3.5" />
+                <span>進入 Staging 測試</span>
+              </a>
+            )}
             <button
               type="button"
               onClick={goBackToLobby}

@@ -33,6 +33,7 @@ import {
   NINJA_QUICK_CHATS,
 } from './cards';
 import { HouseCardView, NinjaCardView } from './NinjaCard';
+import { NinjaFxOverlay, NinjaPhaseSummaryBar } from './NinjaFxOverlay';
 import {
   applyNinjaAction,
   chooseBotAction,
@@ -960,22 +961,45 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
 
                 {/* Played cards badges */}
                 {(opp.playedCards || []).length > 0 && (
-                  <div className="mt-1 flex gap-1">
-                    {(opp.playedCards || []).map((c) => (
-                      <span
-                        key={c.id}
-                        className="rounded-md bg-black/55 px-1.5 py-0.5 text-[9px] font-black text-amber-200"
-                      >
-                        {NINJA_CARD_DEFS[c.type].emoji}
-                        {NINJA_CARD_DEFS[c.type].name}
-                        {c.priority ? `(${c.priority})` : ''}
-                      </span>
-                    ))}
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {(opp.playedCards || []).map((c, cIdx, arr) => {
+                      const isLatest = cIdx === arr.length - 1;
+                      return (
+                        <span
+                          key={c.id}
+                          className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-black ${
+                            isLatest
+                              ? 'border border-amber-300/75 bg-amber-400/25 text-amber-100'
+                              : 'bg-black/55 text-amber-200/85'
+                          }`}
+                        >
+                          {NINJA_CARD_DEFS[c.type].emoji}
+                          {NINJA_CARD_DEFS[c.type].name}
+                          {c.priority ? `(${c.priority})` : ''}
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
               </div>
             );
           })}
+        </div>
+
+        {/* Full-screen kill slash / card swap / reflect FX overlay */}
+        <NinjaFxOverlay fx={gameState.lastFx} />
+
+        {/* Last-phase revealed cards banner */}
+        <div className="relative z-20 mx-auto mt-2 max-w-xl">
+          <NinjaPhaseSummaryBar
+            summary={gameState.lastPhaseSummary}
+            currentRound={gameState.round}
+            variant="classic"
+            onOpenHistory={() => {
+              sfx.click();
+              setHistoryOpen(true);
+            }}
+          />
         </div>
 
         {/* Center Interactive Prompt Strip */}

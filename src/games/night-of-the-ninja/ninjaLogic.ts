@@ -12,6 +12,7 @@ import type {
   HouseCard,
   NinjaActionPayload,
   NinjaCardInstance,
+  NinjaFxEvent,
   NinjaGameState,
   NinjaHostSecret,
   NinjaHouse,
@@ -23,6 +24,18 @@ import type {
 
 function makeId(prefix: string, now: number): string {
   return `${prefix}_${now}_${Math.floor(Math.random() * 10000)}`;
+}
+
+function pushFx(
+  state: NinjaGameState,
+  fx: Omit<NinjaFxEvent, 'id' | 'at'>,
+  now: number
+): void {
+  state.lastFx = {
+    ...fx,
+    id: makeId('fx', now),
+    at: now,
+  };
 }
 
 function pushLog(
@@ -195,6 +208,8 @@ function startNewRound(
   state.playQueue = [];
   state.activeQueueIdx = 0;
   state.pendingKill = null;
+  state.lastPhaseSummary = null;
+  state.lastFx = null;
   state.lastWinnerHouse = null;
   state.lastWinReason = null;
   state.phaseEndsAt = now + state.actionTimeSec * 1000;
@@ -466,13 +481,41 @@ function finalizeKill(
   privateStates: Record<string, NinjaPrivateState>,
   targetId: string,
   sourceLabel: string,
-  now: number
+  now: number,
+  options?: { isReflect?: boolean; actorId?: string }
 ): void {
   const victim = state.players[targetId];
   if (!victim || !victim.alive) return;
   victim.alive = false;
   pushLog(state, `💀 ${victim.name} 被「${sourceLabel}」斬殺！`, 'kill', now);
   setToast(privateStates[targetId], `💀 你在黑夜中陣亡了（流派暫不公開）`, now);
+  if (options?.isReflect) {
+    const actorName = options.actorId ? state.players[options.actorId]?.name || '還施僧' : '還施僧';
+    pushFx(
+      state,
+      {
+        kind: 'reflect',
+        title: '還施僧反殺！',
+        subtitle: `${actorName} 反殺了 ${victim.name}`,
+        actorId: options.actorId,
+        targetIds: [targetId],
+        swapNames: [actorName, victim.name],
+      },
+      now
+    );
+  } else {
+    pushFx(
+      state,
+      {
+        kind: 'kill',
+        title: '一刀斬殺！',
+        subtitle: `${victim.name} 被「${sourceLabel}」斬殺`,
+        actorId: options?.actorId,
+        targetIds: [targetId],
+      },
+      now
+    );
+  }
 }
 
 function attemptKill(
@@ -510,7 +553,9 @@ function attemptKill(
     state.updatedAt = now;
     return;
   }
-  finalizeKill(state, hostSecret, privateStates, targetId, sourceLabel, now);
+  finalizeKill(state, hostSecret, privateStates, targetId, sourceLabel, now, {
+    actorId: attackerId,
+  });
   finishCurrentQueueItem(state, hostSecret, privateStates, now);
 }
 
@@ -555,11 +600,46 @@ function beginPhaseResolve(
   state.activeQueueIdx = 0;
   syncHandPublic(state, hostSecret, privateStates);
 
+  const curPhase = state.nightPhase;
+  const phaseDef = curPhase ? NIGHT_PHASES.find((p) => p.id === curPhase) : null;
+  if (curPhase && phaseDef) {
+    state.lastPhaseSummary = {
+      id: makeId('ps', now),
+      round: state.round,
+      phase: curPhase,
+      label: phaseDef.label,
+      plays: queue.map((q) => ({
+        playerId: q.playerId,
+        playerName: state.players[q.playerId]?.name || '玩家',
+        card: q.card,
+      })),
+      at: now,
+    };
+  }
+
   if (queue.length === 0) {
-    pushLog(state, `本階段無人出牌，跳至下一階段`, 'info', now);
+    pushLog(
+      state,
+      `${phaseDef ? `「${phaseDef.label}」` : '本階段'}無人出牌，跳至下一階段`,
+      'info',
+      now
+    );
     advanceToNextNightPhase(state, hostSecret, privateStates, now);
     return;
   }
+  const summaryText = queue
+    .map((q) => {
+      const name = state.players[q.playerId]?.name || '玩家';
+      const def = NINJA_CARD_DEFS[q.card.type];
+      return `${name}「${def.name}${q.card.priority ? `(${q.card.priority})` : ''}」`;
+    })
+    .join('、');
+  pushLog(
+    state,
+    `📜 ${phaseDef ? `「${phaseDef.label}」` : '本階段'}出牌：${summaryText}`,
+    'reveal',
+    now
+  );
   advanceQueue(state, hostSecret, privateStates, now);
 }
 
@@ -981,6 +1061,18 @@ export function applyNinjaAction(
         setToast(priv, `🦝 成功從 ${target.name} 偷走 1 枚標記（+${stolen} 分）！`, now);
         setToast(privateStates[targetId], `🦝 ${actor.name} 偷走了你 1 枚榮譽標記！`, now);
         pushLog(state, `🦝 ${actor.name} 偷走了 ${target.name} 的 1 枚榮譽標記！`, 'trick', now);
+        pushFx(
+          state,
+          {
+            kind: 'steal_token',
+            title: '暗中竊取！',
+            subtitle: `${actor.name} 從 ${target.name} 偷走 1 枚標記`,
+            actorId: action.uid,
+            targetIds: [targetId],
+            swapNames: [target.name, actor.name],
+          },
+          now
+        );
       } else {
         pushLog(state, `🦝 ${actor.name} 沒找到分數更高的目標`, 'trick', now);
       }
@@ -1076,10 +1168,24 @@ export function applyNinjaAction(
         if (state.players[idB]?.revealedHouse) {
           state.players[idB].revealedHouse = hostSecret.houses[idB];
         }
+        const nameA = state.players[idA]?.name || '玩家';
+        const nameB = state.players[idB]?.name || '玩家';
         pushLog(
           state,
-          `🎭 ${actor.name} 秘密對調了 ${state.players[idA]?.name} 與 ${state.players[idB]?.name} 的流派！`,
+          `🎭 ${actor.name} 秘密對調了 ${nameA} 與 ${nameB} 的流派！`,
           'trick',
+          now
+        );
+        pushFx(
+          state,
+          {
+            kind: 'swap_house',
+            title: '流派對調！',
+            subtitle: `${actor.name} 交換了 ${nameA} ⇄ ${nameB} 的流派`,
+            actorId: action.uid,
+            targetIds: [idA, idB],
+            swapNames: [nameA, nameB],
+          },
           now
         );
       } else {
@@ -1126,9 +1232,10 @@ export function applyNinjaAction(
         const tmp = myT[i];
         myT[i] = oppT[j];
         oppT[j] = tmp;
+        const targetName = state.players[tid]?.name || '對手';
         setToast(
           priv,
-          `🏮 已與 ${state.players[tid]?.name} 交換 1 枚榮譽標記（${oppT[j]} 分 → ${myT[i]} 分）`,
+          `🏮 已與 ${targetName} 交換 1 枚榮譽標記（${oppT[j]} 分 → ${myT[i]} 分）`,
           now
         );
         setToast(
@@ -1138,8 +1245,20 @@ export function applyNinjaAction(
         );
         pushLog(
           state,
-          `🏮 ${actor.name} 與 ${state.players[tid]?.name} 交換了 1 枚榮譽標記！`,
+          `🏮 ${actor.name} 與 ${targetName} 交換了 1 枚榮譽標記！`,
           'trick',
+          now
+        );
+        pushFx(
+          state,
+          {
+            kind: 'swap_token',
+            title: '標記交換！',
+            subtitle: `${actor.name} ⇄ ${targetName} 交換了榮譽標記`,
+            actorId: action.uid,
+            targetIds: [tid],
+            swapNames: [actor.name, targetName],
+          },
           now
         );
       } else {
@@ -1202,10 +1321,13 @@ export function applyNinjaAction(
           privateStates,
           pk.attackerId,
           '還施僧反擊',
-          now
+          now,
+          { isReflect: true, actorId: pk.targetId }
         );
       } else if (chosen.type === 'martyr') {
-        finalizeKill(state, hostSecret, privateStates, pk.targetId, pk.sourceLabel, now);
+        finalizeKill(state, hostSecret, privateStates, pk.targetId, pk.sourceLabel, now, {
+          actorId: pk.attackerId,
+        });
         grantHonorToken(
           state,
           hostSecret,
