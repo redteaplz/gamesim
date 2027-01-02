@@ -101,6 +101,7 @@ export class RoomStageEngine {
   private readonly activePointers = new Map<number, { x: number; y: number }>();
   private pointerDownOrigin: { id: number; x: number; y: number } | null = null;
   private pinchStartDist = 0;
+  private smoothedPinchDist = 0;
   private pinchStartZoom = 1;
   private suppressTapUntilIdle = false;
 
@@ -1385,9 +1386,18 @@ export class RoomStageEngine {
     if (this.activePointers.has(ev.pointerId)) {
       this.activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       if (this.isCameraExpanded && this.activePointers.size >= 2 && this.pinchStartDist > 8) {
-        const dist = this.getPinchDistance();
-        if (dist > 0) {
-          this.targetZoom = this.clampZoom(this.pinchStartZoom * (dist / this.pinchStartDist));
+        const rawDist = this.getPinchDistance();
+        if (rawDist > 0) {
+          this.smoothedPinchDist =
+            this.smoothedPinchDist > 0
+              ? this.smoothedPinchDist + (rawDist - this.smoothedPinchDist) * 0.35
+              : rawDist;
+          const nextZoom = this.clampZoom(
+            this.pinchStartZoom * (this.smoothedPinchDist / this.pinchStartDist)
+          );
+          if (Math.abs(nextZoom - this.targetZoom) >= 0.002) {
+            this.targetZoom = nextZoom;
+          }
         }
         return;
       }
@@ -1415,9 +1425,12 @@ export class RoomStageEngine {
       if (this.pointerDownOrigin?.id === ev.pointerId) {
         this.pointerDownOrigin = null;
       }
+      if (this.activePointers.size < 2) {
+        this.pinchStartDist = 0;
+        this.smoothedPinchDist = 0;
+      }
       if (this.activePointers.size === 0) {
         this.suppressTapUntilIdle = false;
-        this.pinchStartDist = 0;
       }
     }
   };
@@ -1464,7 +1477,8 @@ export class RoomStageEngine {
     } else if (this.activePointers.size === 2) {
       this.suppressTapUntilIdle = true;
       this.pinchStartDist = this.getPinchDistance();
-      this.pinchStartZoom = this.targetZoom;
+      this.smoothedPinchDist = this.pinchStartDist;
+      this.pinchStartZoom = this.zoom;
     }
   };
 
@@ -1479,19 +1493,25 @@ export class RoomStageEngine {
         this.dispatchStageTap(ev);
       }
     }
+    if (this.activePointers.size < 2) {
+      this.pinchStartDist = 0;
+      this.smoothedPinchDist = 0;
+    }
     if (this.activePointers.size === 0) {
       this.pointerDownOrigin = null;
       this.suppressTapUntilIdle = false;
-      this.pinchStartDist = 0;
     }
   };
 
   private handlePointerCancel = (ev: PointerEvent): void => {
     this.activePointers.delete(ev.pointerId);
+    if (this.activePointers.size < 2) {
+      this.pinchStartDist = 0;
+      this.smoothedPinchDist = 0;
+    }
     if (this.activePointers.size === 0) {
       this.pointerDownOrigin = null;
       this.suppressTapUntilIdle = false;
-      this.pinchStartDist = 0;
     }
   };
 
@@ -2604,6 +2624,7 @@ export class RoomStageEngine {
         this.pointerDownOrigin = null;
         this.suppressTapUntilIdle = false;
         this.pinchStartDist = 0;
+        this.smoothedPinchDist = 0;
       }
     }
 
@@ -2611,8 +2632,15 @@ export class RoomStageEngine {
     const meSt = this.playerStates.get(snap.currentUserId);
     if (isCameraExpanded && meSt) {
       this.targetZoom = this.clampZoom(this.targetZoom);
+      const prevZoom = this.zoom;
+      const isPinching = this.activePointers.size >= 2 && this.pinchStartDist > 8;
       if (!this.cameraSnapped || curMapId !== this.lastCameraMapId) {
         this.zoom = this.targetZoom;
+      } else if (isPinching) {
+        this.zoom =
+          Math.abs(this.targetZoom - this.zoom) < 0.0005
+            ? this.targetZoom
+            : this.zoom + (this.targetZoom - this.zoom) * (1 - Math.exp(-dtSec * 24));
       } else {
         const zoomLerp = 1 - Math.exp(-dtSec * 12);
         this.zoom =
@@ -2632,7 +2660,8 @@ export class RoomStageEngine {
           ? (scaledH - viewH) * 0.5
           : Math.max(0, Math.min(scaledH - viewH, (meSt.y / 100) * scaledH - viewH * 0.52));
 
-      if (!this.cameraSnapped || curMapId !== this.lastCameraMapId) {
+      const zoomChanged = Math.abs(this.zoom - prevZoom) > 0.0002;
+      if (!this.cameraSnapped || curMapId !== this.lastCameraMapId || isPinching || zoomChanged) {
         this.camX = targetCamX;
         this.camY = targetCamY;
         this.cameraSnapped = true;
@@ -2650,8 +2679,8 @@ export class RoomStageEngine {
     }
     this.lastCameraMapId = curMapId;
     const renderZoom = isCameraExpanded ? this.zoom : 1;
-    const renderCamX = Math.round(this.camX);
-    const renderCamY = Math.round(this.camY);
+    const renderCamX = Math.round(this.camX * 100) / 100;
+    const renderCamY = Math.round(this.camY * 100) / 100;
     this.worldContainer.scale.set(renderZoom);
     this.worldContainer.position.set(-renderCamX, -renderCamY);
 

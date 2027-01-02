@@ -125,6 +125,19 @@ export interface NinjaLogItem {
   at: number;
 }
 
+export interface NinjaPhaseActionItem {
+  id: string;
+  round: number;
+  phase: NinjaPhaseKind;
+  actorId: string;
+  actorName: string;
+  card: NinjaCardInstance;
+  targetNames: string[];
+  effectLabel: string;
+  tone: 'info' | 'kill' | 'reveal' | 'trick';
+  at: number;
+}
+
 export interface NinjaPhaseSummary {
   id: string;
   round: number;
@@ -135,6 +148,7 @@ export interface NinjaPhaseSummary {
     playerName: string;
     card: NinjaCardInstance;
   }>;
+  actions?: NinjaPhaseActionItem[];
   at: number;
 }
 

@@ -50,7 +50,7 @@ import {
   NINJA_QUICK_CHATS,
 } from './cards';
 import { HouseCardView, NinjaCardView } from './NinjaTabletopCard';
-import { NinjaFxOverlay, NinjaPhaseSummaryBar } from './NinjaFxOverlay';
+import { NinjaFxOverlay, NinjaPhaseModal, NinjaPhaseSummaryBar } from './NinjaFxOverlay';
 import {
   applyNinjaAction,
   chooseBotAction,
@@ -191,6 +191,7 @@ export const NightOfTheNinjaTabletopView: React.FC<NightOfTheNinjaViewProps> = (
     ids: [],
   });
   const [activeSheet, setActiveSheet] = useState<NinjaSheetKind>(null);
+  const [phaseModalOpen, setPhaseModalOpen] = useState(false);
   const [inspectedCard, setInspectedCard] = useState<NinjaCardInstance | null>(null);
   const [nowTick, setNowTick] = useState(() => adapter.getServerNow());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -773,7 +774,7 @@ export const NightOfTheNinjaTabletopView: React.FC<NightOfTheNinjaViewProps> = (
   const aliveCount = allOrderedPlayers.filter((p) => p.alive).length;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 pb-24 sm:pb-6">
       {/* Unified Slim Single-Line Top HUD */}
       <GameHudBar
         leftPill={`第 ${gameState.round} 夜`}
@@ -849,6 +850,23 @@ export const NightOfTheNinjaTabletopView: React.FC<NightOfTheNinjaViewProps> = (
       {/* Full-screen kill slash / card swap / reflect FX overlay */}
       <NinjaFxOverlay fx={gameState.lastFx} />
 
+      {/* Floating modal revealing all cards played & ordered public effects each phase */}
+      <NinjaPhaseModal
+        summary={gameState.lastPhaseSummary}
+        currentRound={gameState.round}
+        activePlayerName={
+          activeQueueItem ? gameState.players[activeQueueItem.playerId]?.name || null : null
+        }
+        activeCardId={activeQueueItem?.card.id ?? null}
+        isPhaseResolving={
+          gameState.phase === 'phase_resolve' || gameState.phase === 'react_window'
+        }
+        suppressed={needsTargetPick || Boolean(activePrompt) || isReacting}
+        forceOpen={phaseModalOpen}
+        onCloseForce={() => setPhaseModalOpen(false)}
+        variant="tabletop"
+      />
+
       {/* Prominent last-phase revealed cards strip so nobody misses what was played */}
       <NinjaPhaseSummaryBar
         summary={gameState.lastPhaseSummary}
@@ -856,7 +874,7 @@ export const NightOfTheNinjaTabletopView: React.FC<NightOfTheNinjaViewProps> = (
         variant="tabletop"
         onOpenHistory={() => {
           sfx.click();
-          setActiveSheet('history');
+          setPhaseModalOpen(true);
         }}
       />
 
@@ -1458,7 +1476,7 @@ export const NightOfTheNinjaTabletopView: React.FC<NightOfTheNinjaViewProps> = (
             <HoldToPeekButton
               revealed={revealSecret}
               onChange={(show) => setRevealSecret(show)}
-              hiddenLabel="按住掀角看身分"
+              hiddenLabel="點一下查看身分"
               revealedContent={
                 privateState ? (
                   <span className="inline-flex items-center gap-1.5">
@@ -1681,7 +1699,7 @@ export const NightOfTheNinjaTabletopView: React.FC<NightOfTheNinjaViewProps> = (
         title={
           <>
             <ScrollText className="h-4 w-4" />
-            <span>第 {gameState.round} 夜・出牌與行動紀錄</span>
+            <span>第 {gameState.round} 夜・行動紀錄</span>
           </>
         }
         accentClass="bg-slate-900 text-amber-200"
@@ -1699,70 +1717,7 @@ export const NightOfTheNinjaTabletopView: React.FC<NightOfTheNinjaViewProps> = (
           const roundLogs = allLogs.slice(startIdx);
 
           return (
-            <div className="space-y-4">
-              <div>
-                <h4 className="mb-2 text-[14px] font-black text-stone-900">本回合各玩家已出牌</h4>
-                <div className="space-y-2">
-                  {allOrderedPlayers.map((p) => {
-                    const played = Array.isArray(p.playedCards) ? p.playedCards : [];
-                    return (
-                      <div
-                        key={p.id}
-                        className={`rounded-xl border p-3 ${
-                          p.alive
-                            ? 'border-stone-200 bg-stone-50'
-                            : 'border-rose-200 bg-rose-50/60'
-                        }`}
-                      >
-                        <div className="mb-1.5 flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 text-[14px] font-black text-stone-900">
-                            <span>{p.name}</span>
-                            {p.id === currentUserId && (
-                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">
-                                你
-                              </span>
-                            )}
-                            {!p.alive && (
-                              <span className="rounded bg-rose-100 px-1.5 py-0.5 text-xs text-rose-800">
-                                已陣亡
-                              </span>
-                            )}
-                          </span>
-                          <span className="text-xs font-bold text-stone-500 tabular-nums">
-                            {played.length} 張
-                          </span>
-                        </div>
-                        {played.length === 0 ? (
-                          <div className="text-[13px] font-medium text-stone-400">
-                            本回合尚未打出任何卡牌
-                          </div>
-                        ) : (
-                          <div className="flex flex-wrap gap-1.5">
-                            {played.map((c) => {
-                              const def = NINJA_CARD_DEFS[c.type];
-                              return (
-                                <span
-                                  key={c.id}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[13px] font-black text-indigo-950"
-                                >
-                                  {renderNinjaCardIcon(c.type, 'h-3.5 w-3.5')}
-                                  <span>{def.name}</span>
-                                  {c.priority > 0 && (
-                                    <span className="font-mono text-xs text-amber-700">
-                                      ({c.priority})
-                                    </span>
-                                  )}
-                                </span>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
+            <div className="space-y-3">
               <div>
                 <h4 className="mb-2 text-[14px] font-black text-stone-900">本回合行動紀錄</h4>
                 {roundLogs.length === 0 ? (

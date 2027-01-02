@@ -16,6 +16,7 @@ import type {
   NinjaGameState,
   NinjaHostSecret,
   NinjaHouse,
+  NinjaPhaseActionItem,
   NinjaPlayerPublic,
   NinjaPrivateState,
   NinjaSettings,
@@ -24,6 +25,36 @@ import type {
 
 function makeId(prefix: string, now: number): string {
   return `${prefix}_${now}_${Math.floor(Math.random() * 10000)}`;
+}
+
+function pushPhaseAction(
+  state: NinjaGameState,
+  entry: {
+    actorId: string;
+    card: NinjaCardInstance;
+    targetIds: string[];
+    effectLabel: string;
+    tone: NinjaPhaseActionItem['tone'];
+  },
+  now: number
+): void {
+  const summary = state.lastPhaseSummary;
+  if (!summary || summary.round !== state.round) return;
+  const actorName = state.players[entry.actorId]?.name || '玩家';
+  const targetNames = entry.targetIds.map((id) => state.players[id]?.name || '玩家');
+  const next: NinjaPhaseActionItem = {
+    id: makeId('pa', now),
+    round: state.round,
+    phase: summary.phase,
+    actorId: entry.actorId,
+    actorName,
+    card: entry.card,
+    targetNames,
+    effectLabel: entry.effectLabel,
+    tone: entry.tone,
+    at: now,
+  };
+  summary.actions = [...(Array.isArray(summary.actions) ? summary.actions : []), next];
 }
 
 function pushFx(
@@ -84,6 +115,14 @@ export function normalizeNinjaState(state: NinjaGameState): NinjaGameState {
   state.playQueue = Array.isArray(state.playQueue) ? state.playQueue : [];
   state.winnerIds = Array.isArray(state.winnerIds) ? state.winnerIds : [];
   state.logs = Array.isArray(state.logs) ? state.logs : [];
+  if (state.lastPhaseSummary) {
+    state.lastPhaseSummary.plays = Array.isArray(state.lastPhaseSummary.plays)
+      ? state.lastPhaseSummary.plays
+      : [];
+    state.lastPhaseSummary.actions = Array.isArray(state.lastPhaseSummary.actions)
+      ? state.lastPhaseSummary.actions
+      : [];
+  }
   state.players = state.players || {};
   for (const p of Object.values(state.players)) {
     if (!p) continue;
@@ -405,6 +444,17 @@ function advanceQueue(
             'info',
             now
           );
+          pushPhaseAction(
+            state,
+            {
+              actorId: actor.id,
+              card: item.card,
+              targetIds: [],
+              effectLabel: '無存活目標，自動跳過',
+              tone: 'info',
+            },
+            now
+          );
           item.resolved = true;
           state.activeQueueIdx += 1;
           continue;
@@ -417,6 +467,17 @@ function advanceQueue(
         );
         if (validOthers.length < 2) {
           pushLog(state, `🎭 ${actor.name} 的「易容者」因存活對象不足 2 人，自動跳過`, 'trick', now);
+          pushPhaseAction(
+            state,
+            {
+              actorId: actor.id,
+              card: item.card,
+              targetIds: [],
+              effectLabel: '存活對象不足 2 人，自動跳過',
+              tone: 'info',
+            },
+            now
+          );
           item.resolved = true;
           state.activeQueueIdx += 1;
           continue;
@@ -427,6 +488,17 @@ function advanceQueue(
         const opts = shuffle(hostSecret.discards).slice(0, 2);
         if (opts.length === 0) {
           pushLog(state, `${actor.name} 的「盜墓者」無牌可挖`, 'trick', now);
+          pushPhaseAction(
+            state,
+            {
+              actorId: actor.id,
+              card: item.card,
+              targetIds: [],
+              effectLabel: '棄牌堆無牌可挖，自動跳過',
+              tone: 'info',
+            },
+            now
+          );
           item.resolved = true;
           state.activeQueueIdx += 1;
           continue;
@@ -482,13 +554,27 @@ function finalizeKill(
   targetId: string,
   sourceLabel: string,
   now: number,
-  options?: { isReflect?: boolean; actorId?: string }
+  options?: { isReflect?: boolean; actorId?: string; card?: NinjaCardInstance }
 ): void {
   const victim = state.players[targetId];
   if (!victim || !victim.alive) return;
   victim.alive = false;
   pushLog(state, `💀 ${victim.name} 被「${sourceLabel}」斬殺！`, 'kill', now);
   setToast(privateStates[targetId], `💀 你在黑夜中陣亡了（流派暫不公開）`, now);
+  const actionCard = options?.card || state.playQueue[state.activeQueueIdx]?.card;
+  if (actionCard && options?.actorId) {
+    pushPhaseAction(
+      state,
+      {
+        actorId: options.actorId,
+        card: actionCard,
+        targetIds: [targetId],
+        effectLabel: options.isReflect ? '打出「還施僧」反殺！' : '斬殺了目標',
+        tone: 'kill',
+      },
+      now
+    );
+  }
   if (options?.isReflect) {
     const actorName = options.actorId ? state.players[options.actorId]?.name || '還施僧' : '還施僧';
     pushFx(
@@ -613,6 +699,7 @@ function beginPhaseResolve(
         playerName: state.players[q.playerId]?.name || '玩家',
         card: q.card,
       })),
+      actions: [],
       at: now,
     };
   }
@@ -977,6 +1064,17 @@ export function applyNinjaAction(
     if (cardType === 'spy') {
       addIntel(priv, state.round, `密探：${target.name} 是【${targetHouse.label}】`, now);
       pushLog(state, `🕵️ ${actor.name} 偷看了 ${target.name} 的流派牌`, 'info', now);
+      pushPhaseAction(
+        state,
+        {
+          actorId: action.uid,
+          card: item.card,
+          targetIds: [targetId],
+          effectLabel: '偷看了流派牌',
+          tone: 'info',
+        },
+        now
+      );
       finishCurrentQueueItem(state, hostSecret, privateStates, now);
       return true;
     }
@@ -994,6 +1092,17 @@ export function applyNinjaAction(
         now
       );
       pushLog(state, `🔮 ${actor.name} 占卜了 ${target.name} 的身分與手牌`, 'info', now);
+      pushPhaseAction(
+        state,
+        {
+          actorId: action.uid,
+          card: item.card,
+          targetIds: [targetId],
+          effectLabel: '占卜了流派與手牌',
+          tone: 'info',
+        },
+        now
+      );
       finishCurrentQueueItem(state, hostSecret, privateStates, now);
       return true;
     }
@@ -1061,6 +1170,17 @@ export function applyNinjaAction(
         setToast(priv, `🦝 成功從 ${target.name} 偷走 1 枚標記（+${stolen} 分）！`, now);
         setToast(privateStates[targetId], `🦝 ${actor.name} 偷走了你 1 枚榮譽標記！`, now);
         pushLog(state, `🦝 ${actor.name} 偷走了 ${target.name} 的 1 枚榮譽標記！`, 'trick', now);
+        pushPhaseAction(
+          state,
+          {
+            actorId: action.uid,
+            card: item.card,
+            targetIds: [targetId],
+            effectLabel: '偷走了 1 枚榮譽標記',
+            tone: 'trick',
+          },
+          now
+        );
         pushFx(
           state,
           {
@@ -1075,6 +1195,17 @@ export function applyNinjaAction(
         );
       } else {
         pushLog(state, `🦝 ${actor.name} 沒找到分數更高的目標`, 'trick', now);
+        pushPhaseAction(
+          state,
+          {
+            actorId: action.uid,
+            card: item.card,
+            targetIds: [targetId],
+            effectLabel: '目標分數未較高，未偷取',
+            tone: 'info',
+          },
+          now
+        );
       }
       finishCurrentQueueItem(state, hostSecret, privateStates, now);
       return true;
@@ -1150,6 +1281,17 @@ export function applyNinjaAction(
           now
         );
         pushLog(state, `⚰️ ${actor.name} 從棄牌堆挖回了 1 張忍者牌`, 'trick', now);
+        pushPhaseAction(
+          state,
+          {
+            actorId: action.uid,
+            card: item.card,
+            targetIds: [],
+            effectLabel: '從棄牌堆取回 1 張忍者牌',
+            tone: 'trick',
+          },
+          now
+        );
       }
       finishCurrentQueueItem(state, hostSecret, privateStates, now);
       return true;
@@ -1176,6 +1318,17 @@ export function applyNinjaAction(
           'trick',
           now
         );
+        pushPhaseAction(
+          state,
+          {
+            actorId: action.uid,
+            card: item.card,
+            targetIds: [idA, idB],
+            effectLabel: '秘密對調了流派牌',
+            tone: 'trick',
+          },
+          now
+        );
         pushFx(
           state,
           {
@@ -1190,6 +1343,17 @@ export function applyNinjaAction(
         );
       } else {
         pushLog(state, `🎭 ${actor.name} 查探後沒有交換流派`, 'trick', now);
+        pushPhaseAction(
+          state,
+          {
+            actorId: action.uid,
+            card: item.card,
+            targetIds: [idA, idB].filter(Boolean),
+            effectLabel: '查探後未交換流派',
+            tone: 'info',
+          },
+          now
+        );
       }
       finishCurrentQueueItem(state, hostSecret, privateStates, now);
       return true;
@@ -1205,8 +1369,30 @@ export function applyNinjaAction(
           'reveal',
           now
         );
+        pushPhaseAction(
+          state,
+          {
+            actorId: action.uid,
+            card: item.card,
+            targetIds: [tid],
+            effectLabel: `強制公開流派【${hostSecret.houses[tid].label}】`,
+            tone: 'reveal',
+          },
+          now
+        );
       } else {
         pushLog(state, `📢 ${actor.name} 選擇保留秘密`, 'trick', now);
+        pushPhaseAction(
+          state,
+          {
+            actorId: action.uid,
+            card: item.card,
+            targetIds: tid ? [tid] : [],
+            effectLabel: '選擇保留秘密',
+            tone: 'info',
+          },
+          now
+        );
       }
       finishCurrentQueueItem(state, hostSecret, privateStates, now);
       return true;
@@ -1249,6 +1435,17 @@ export function applyNinjaAction(
           'trick',
           now
         );
+        pushPhaseAction(
+          state,
+          {
+            actorId: action.uid,
+            card: item.card,
+            targetIds: [tid],
+            effectLabel: '交換了 1 枚榮譽標記',
+            tone: 'trick',
+          },
+          now
+        );
         pushFx(
           state,
           {
@@ -1263,6 +1460,17 @@ export function applyNinjaAction(
         );
       } else {
         pushLog(state, `🏮 ${actor.name} 沒有交換榮譽標記`, 'trick', now);
+        pushPhaseAction(
+          state,
+          {
+            actorId: action.uid,
+            card: item.card,
+            targetIds: tid ? [tid] : [],
+            effectLabel: '未交換標記',
+            tone: 'info',
+          },
+          now
+        );
       }
       finishCurrentQueueItem(state, hostSecret, privateStates, now);
       return true;
@@ -1282,6 +1490,17 @@ export function applyNinjaAction(
         );
       } else {
         pushLog(state, `🥷 ${actor.name} 收刀放過了目標`, 'info', now);
+        pushPhaseAction(
+          state,
+          {
+            actorId: action.uid,
+            card: item.card,
+            targetIds: tid ? [tid] : [],
+            effectLabel: '收刀放過目標',
+            tone: 'info',
+          },
+          now
+        );
         finishCurrentQueueItem(state, hostSecret, privateStates, now);
       }
       return true;
@@ -1322,7 +1541,7 @@ export function applyNinjaAction(
           pk.attackerId,
           '還施僧反擊',
           now,
-          { isReflect: true, actorId: pk.targetId }
+          { isReflect: true, actorId: pk.targetId, card: chosen }
         );
       } else if (chosen.type === 'martyr') {
         finalizeKill(state, hostSecret, privateStates, pk.targetId, pk.sourceLabel, now, {
@@ -1342,9 +1561,22 @@ export function applyNinjaAction(
           'trick',
           now
         );
+        pushPhaseAction(
+          state,
+          {
+            actorId: pk.targetId,
+            card: chosen,
+            targetIds: [],
+            effectLabel: '發動「殉道者」獲得榮譽標記',
+            tone: 'trick',
+          },
+          now
+        );
       }
     } else {
-      finalizeKill(state, hostSecret, privateStates, pk.targetId, pk.sourceLabel, now);
+      finalizeKill(state, hostSecret, privateStates, pk.targetId, pk.sourceLabel, now, {
+        actorId: pk.attackerId,
+      });
     }
 
     finishCurrentQueueItem(state, hostSecret, privateStates, now);

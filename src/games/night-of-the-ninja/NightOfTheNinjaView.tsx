@@ -33,7 +33,7 @@ import {
   NINJA_QUICK_CHATS,
 } from './cards';
 import { HouseCardView, NinjaCardView } from './NinjaCard';
-import { NinjaFxOverlay, NinjaPhaseSummaryBar } from './NinjaFxOverlay';
+import { NinjaFxOverlay, NinjaPhaseModal, NinjaPhaseSummaryBar } from './NinjaFxOverlay';
 import {
   applyNinjaAction,
   chooseBotAction,
@@ -102,6 +102,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
   const [chatOpen, setChatOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [phaseModalOpen, setPhaseModalOpen] = useState(false);
   const [nowTick, setNowTick] = useState(() => adapter.getServerNow());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -692,10 +693,10 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
               setHistoryOpen(true);
             }}
             className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-black text-indigo-900 transition hover:bg-indigo-100"
-            title="查看本回合玩家出牌與行動紀錄"
+            title="查看本回合行動紀錄"
           >
             <ScrollText className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">出牌紀錄</span>
+            <span className="hidden sm:inline">行動紀錄</span>
           </button>
           <RuleGuideButton onClick={() => setRulesOpen(true)} title="規則與職業牌速查卡" />
         </div>
@@ -704,7 +705,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
       <RuleGuideModal
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
-        title={`📜 第 ${gameState.round} 夜・出牌與行動紀錄`}
+        title={`📜 第 ${gameState.round} 夜・行動紀錄`}
         accentClass="from-amber-700 to-indigo-950"
       >
         {(() => {
@@ -718,76 +719,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
             }
           }
           const roundLogs = allLogs.slice(startIdx);
-          const orderedPlayers = (gameState.playerOrder || [])
-            .map((id) => gameState.players[id])
-            .filter(Boolean);
 
           return (
-            <div className="space-y-4">
-              <div>
-                <h4 className="mb-2 font-black text-stone-900">🃏 本回合各玩家已出牌</h4>
-                <div className="space-y-2">
-                  {orderedPlayers.map((p) => {
-                    const played = Array.isArray(p.playedCards) ? p.playedCards : [];
-                    return (
-                      <div
-                        key={p.id}
-                        className={`rounded-xl border p-2.5 ${
-                          p.alive
-                            ? 'border-stone-200 bg-stone-50'
-                            : 'border-rose-200 bg-rose-50/60'
-                        }`}
-                      >
-                        <div className="mb-1.5 flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-black text-stone-900">
-                            <span>{p.name}</span>
-                            {p.id === currentUserId && (
-                              <span className="rounded bg-amber-100 px-1 text-[9px] text-amber-800">
-                                你
-                              </span>
-                            )}
-                            {!p.alive && (
-                              <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] text-rose-700">
-                                已陣亡
-                              </span>
-                            )}
-                          </span>
-                          <span className="text-[10px] font-bold text-stone-500">
-                            已出 {played.length} 張
-                          </span>
-                        </div>
-                        {played.length === 0 ? (
-                          <div className="text-[11px] font-medium text-stone-400">
-                            本回合尚未打出任何卡牌
-                          </div>
-                        ) : (
-                          <div className="flex flex-wrap gap-1.5">
-                            {played.map((c) => {
-                              const def = NINJA_CARD_DEFS[c.type];
-                              return (
-                                <span
-                                  key={c.id}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[10.5px] font-black text-indigo-950 shadow-2xs"
-                                  title={def.shortDesc}
-                                >
-                                  <span>{def.emoji}</span>
-                                  <span>{def.name}</span>
-                                  {c.priority > 0 && (
-                                    <span className="font-mono text-[9.5px] text-amber-700">
-                                      ({c.priority})
-                                    </span>
-                                  )}
-                                </span>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
+            <div className="space-y-3">
               <div>
                 <h4 className="mb-1.5 font-black text-stone-900">🕒 本回合行動紀錄</h4>
                 {roundLogs.length === 0 ? (
@@ -989,6 +923,23 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
         {/* Full-screen kill slash / card swap / reflect FX overlay */}
         <NinjaFxOverlay fx={gameState.lastFx} />
 
+        {/* Floating modal revealing all cards played & ordered public effects each phase */}
+        <NinjaPhaseModal
+          summary={gameState.lastPhaseSummary}
+          currentRound={gameState.round}
+          activePlayerName={
+            activeQueueItem ? gameState.players[activeQueueItem.playerId]?.name || null : null
+          }
+          activeCardId={activeQueueItem?.card.id ?? null}
+          isPhaseResolving={
+            gameState.phase === 'phase_resolve' || gameState.phase === 'react_window'
+          }
+          suppressed={needsTargetPick || Boolean(activePrompt) || isReacting}
+          forceOpen={phaseModalOpen}
+          onCloseForce={() => setPhaseModalOpen(false)}
+          variant="classic"
+        />
+
         {/* Last-phase revealed cards banner */}
         <div className="relative z-20 mx-auto mt-2 max-w-xl">
           <NinjaPhaseSummaryBar
@@ -997,7 +948,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
             variant="classic"
             onOpenHistory={() => {
               sfx.click();
-              setHistoryOpen(true);
+              setPhaseModalOpen(true);
             }}
           />
         </div>

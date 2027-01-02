@@ -1,7 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeftRight, History, Shield, Swords } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  Check,
+  History,
+  ScrollText,
+  Shield,
+  Swords,
+  X,
+} from 'lucide-react';
 import { sfx } from '../../platform/utils';
 import { renderNinjaCardIcon } from '../card-core/TabletopIcons';
 import { NINJA_CARD_DEFS } from './cards';
@@ -362,5 +371,313 @@ export const NinjaPhaseSummaryBar: React.FC<NinjaPhaseSummaryBarProps> = ({
         )}
       </div>
     </motion.button>
+  );
+};
+
+export interface NinjaPhaseModalProps {
+  summary: NinjaPhaseSummary | null | undefined;
+  currentRound: number;
+  activePlayerName?: string | null;
+  activeCardId?: string | null;
+  isPhaseResolving: boolean;
+  suppressed?: boolean;
+  forceOpen?: boolean;
+  onCloseForce?: () => void;
+  variant?: 'tabletop' | 'classic';
+}
+
+const AUTO_CLOSE_MS = 5200;
+
+/**
+ * Floating modal that pops up whenever a night phase enters resolution,
+ * showing every card revealed in that phase and stepping through the
+ * ordered public effects ("who → target → effect").
+ * Never leaks secret peeked info and auto-yields while the local player must act.
+ */
+export const NinjaPhaseModal: React.FC<NinjaPhaseModalProps> = ({
+  summary,
+  currentRound,
+  activePlayerName,
+  activeCardId,
+  isPhaseResolving,
+  suppressed = false,
+  forceOpen = false,
+  onCloseForce,
+  variant = 'tabletop',
+}) => {
+  const seenIdRef = useRef<string | null>(summary?.id ?? null);
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [closingAt, setClosingAt] = useState<number | null>(null);
+  const autoCloseRef = useRef<number | null>(null);
+
+  const clearAutoClose = () => {
+    if (autoCloseRef.current !== null) {
+      window.clearTimeout(autoCloseRef.current);
+      autoCloseRef.current = null;
+    }
+    setClosingAt(null);
+  };
+
+  // Auto-open when a brand new phase summary arrives for the current round
+  useEffect(() => {
+    if (!summary?.id || summary.round !== currentRound) {
+      if (!summary) {
+        setAutoOpen(false);
+        clearAutoClose();
+      }
+      return;
+    }
+    if (summary.id === seenIdRef.current) return;
+    seenIdRef.current = summary.id;
+    clearAutoClose();
+    if (Array.isArray(summary.plays) && summary.plays.length > 0) {
+      setAutoOpen(true);
+    }
+  }, [summary, currentRound]);
+
+  // Start a gentle auto-close countdown once the phase finishes resolving
+  useEffect(() => {
+    if (!autoOpen || forceOpen || isPhaseResolving || suppressed) {
+      clearAutoClose();
+      return;
+    }
+    setClosingAt(Date.now() + AUTO_CLOSE_MS);
+    autoCloseRef.current = window.setTimeout(() => {
+      setAutoOpen(false);
+      setClosingAt(null);
+      autoCloseRef.current = null;
+    }, AUTO_CLOSE_MS);
+    return () => {
+      if (autoCloseRef.current !== null) {
+        window.clearTimeout(autoCloseRef.current);
+        autoCloseRef.current = null;
+      }
+    };
+  }, [autoOpen, forceOpen, isPhaseResolving, suppressed, summary?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (autoCloseRef.current !== null) {
+        window.clearTimeout(autoCloseRef.current);
+      }
+    };
+  }, []);
+
+  if (typeof document === 'undefined') return null;
+
+  const isValidSummary = Boolean(summary && summary.round === currentRound);
+  const isVisible = isValidSummary && (forceOpen || (autoOpen && !suppressed));
+  const plays = Array.isArray(summary?.plays) ? summary.plays : [];
+  const actions = Array.isArray(summary?.actions) ? summary.actions : [];
+  const resolvedCardIds = new Set(actions.map((a) => a.card.id));
+  const isTabletop = variant === 'tabletop';
+
+  const handleClose = () => {
+    clearAutoClose();
+    setAutoOpen(false);
+    if (forceOpen && onCloseForce) onCloseForce();
+  };
+
+  return createPortal(
+    <AnimatePresence>
+      {isVisible && summary && (
+        <motion.div
+          key={`phase-modal-${summary.id}`}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          onClick={handleClose}
+          className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-xs sm:p-4"
+        >
+          <motion.div
+            initial={{ scale: 0.94, y: 16, opacity: 0 }}
+            animate={{ scale: 1, y: 0, opacity: 1 }}
+            exit={{ scale: 0.95, y: 12, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[82dvh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-amber-300/45 bg-[#111827] text-white shadow-2xl shadow-black/60"
+          >
+            {/* Header */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-200/15 bg-gradient-to-r from-indigo-950 via-slate-900 to-indigo-950 px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-400/20 text-amber-300 ring-1 ring-amber-300/40">
+                  <ScrollText className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold tracking-wider text-amber-200/80">
+                    第 {summary.round} 夜・階段結算
+                  </div>
+                  <h3 className="truncate text-[16px] font-black text-amber-100">
+                    {summary.label}階段・出牌與效果
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="關閉階段視窗"
+                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/10 text-white/90 transition hover:bg-white/20"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+              {/* Section 1: Cards played this phase */}
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h4 className="text-[13px] font-black text-amber-200">
+                    本階段出牌總覽
+                  </h4>
+                  <span className="text-xs font-bold text-slate-400 tabular-nums">
+                    共 {plays.length} 張
+                  </span>
+                </div>
+                {plays.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-white/15 py-3 text-center text-[13px] font-bold text-slate-400">
+                    本階段無人出牌
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {plays.map((p, idx) => {
+                      const def = NINJA_CARD_DEFS[p.card.type];
+                      const isDone = resolvedCardIds.has(p.card.id);
+                      const isActive = isPhaseResolving && activeCardId === p.card.id;
+                      return (
+                        <div
+                          key={`${p.playerId}-${p.card.id}-${idx}`}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[13px] font-black transition ${
+                            isActive
+                              ? 'border-amber-300 bg-amber-400/25 text-amber-50 ring-2 ring-amber-300/60'
+                              : isDone
+                                ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-100'
+                                : 'border-white/15 bg-white/8 text-slate-100'
+                          }`}
+                        >
+                          <span className="max-w-[76px] truncate text-amber-200">
+                            {p.playerName}
+                          </span>
+                          {isTabletop ? (
+                            renderNinjaCardIcon(p.card.type, 'h-3.5 w-3.5 shrink-0')
+                          ) : (
+                            <span className="text-xs leading-none">{def.emoji}</span>
+                          )}
+                          <span>
+                            {def.name}
+                            {p.card.priority > 0 ? `(${p.card.priority})` : ''}
+                          </span>
+                          {isDone && (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Section 2: Ordered action sequence */}
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h4 className="text-[13px] font-black text-amber-200">
+                    依序行動與效果
+                  </h4>
+                  <span className="text-xs font-bold text-slate-400">
+                    依順位公開結算
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {actions.map((act, idx) => {
+                    const def = NINJA_CARD_DEFS[act.card.type];
+                    const toneClass =
+                      act.tone === 'kill'
+                        ? 'border-rose-400/45 bg-rose-950/55 text-rose-50'
+                        : act.tone === 'reveal'
+                          ? 'border-sky-400/45 bg-sky-950/55 text-sky-50'
+                          : act.tone === 'trick'
+                            ? 'border-amber-300/40 bg-amber-950/40 text-amber-50'
+                            : 'border-white/15 bg-white/7 text-slate-100';
+                    return (
+                      <motion.div
+                        key={act.id}
+                        initial={{ opacity: 0, x: -8 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className={`flex items-start gap-2.5 rounded-2xl border px-3 py-2.5 ${toneClass}`}
+                      >
+                        <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/15 text-[11px] font-black tabular-nums">
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-black">
+                            <span className="text-amber-200">{act.actorName}</span>
+                            <span className="inline-flex items-center gap-1 rounded-md bg-white/10 px-1.5 py-0.5 text-[11px]">
+                              {isTabletop ? (
+                                renderNinjaCardIcon(act.card.type, 'h-3 w-3')
+                              ) : (
+                                <span>{def.emoji}</span>
+                              )}
+                              {def.name}
+                            </span>
+                            {act.targetNames.length > 0 && (
+                              <>
+                                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                <span className="text-white">
+                                  {act.targetNames.join('、')}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <div className="text-[12.5px] font-semibold opacity-90">
+                            {act.effectLabel}
+                          </div>
+                        </div>
+                      </motion.div>
+                    );
+                  })}
+
+                  {isPhaseResolving && activePlayerName && (
+                    <div className="flex items-center gap-2 rounded-2xl border border-dashed border-amber-300/45 bg-amber-400/10 px-3 py-2.5 text-[13px] font-bold text-amber-100">
+                      <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-amber-300" />
+                      <span>等待 {activePlayerName} 選擇行動目標...</span>
+                    </div>
+                  )}
+
+                  {!isPhaseResolving && actions.length === 0 && plays.length > 0 && (
+                    <div className="rounded-xl border border-dashed border-white/15 py-3 text-center text-[13px] font-bold text-slate-400">
+                      尚無可顯示的行動結果
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="relative shrink-0 border-t border-white/10 bg-slate-950/60 px-4 py-3">
+              {closingAt !== null && !forceOpen && (
+                <motion.div
+                  key={`progress-${closingAt}`}
+                  initial={{ scaleX: 1 }}
+                  animate={{ scaleX: 0 }}
+                  transition={{ duration: AUTO_CLOSE_MS / 1000, ease: 'linear' }}
+                  style={{ transformOrigin: 'left center' }}
+                  className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-amber-400/90"
+                />
+              )}
+              <button
+                type="button"
+                onClick={handleClose}
+                className="w-full cursor-pointer rounded-2xl bg-amber-400 py-2.5 text-[14px] font-black text-slate-950 shadow-md transition hover:bg-amber-300 active:scale-[0.98]"
+              >
+                {isPhaseResolving ? '先收起（背景持續結算）' : '知道了，繼續'}
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body
   );
 };

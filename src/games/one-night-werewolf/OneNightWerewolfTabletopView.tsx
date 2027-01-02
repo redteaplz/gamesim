@@ -642,7 +642,7 @@ type WerewolfActionInput =
           : '結算揭曉';
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 pb-24 sm:pb-6">
       {/* Unified Slim Single-Line Top HUD */}
       <GameHudBar
         leftPill={
@@ -1048,7 +1048,7 @@ type WerewolfActionInput =
                     <HoldToPeekButton
                       revealed={revealSecret}
                       onChange={(show) => setRevealSecret(show)}
-                      hiddenLabel={readOnly ? '按住查看該玩家身分' : '按住掀角看身分'}
+                      hiddenLabel={readOnly ? '點一下查看該玩家身分' : '點一下查看身分'}
                       revealedContent={
                         <span className="inline-flex items-center gap-1.5">
                           {renderWerewolfRoleIcon(myRoleMeta.id, 'h-4 w-4')}

@@ -146,10 +146,10 @@ export const TabletopDockBar: React.FC<{
   const isDark = variant === 'dark';
   return (
     <div
-      className={`flex items-center gap-1.5 rounded-2xl border p-1.5 shadow-sm ${
+      className={`fixed inset-x-0 bottom-0 z-[90] flex items-center gap-1.5 border-t px-2.5 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] shadow-[0_-6px_24px_rgba(15,23,42,0.16)] backdrop-blur-md sm:static sm:inset-auto sm:z-auto sm:rounded-2xl sm:border sm:p-1.5 sm:shadow-sm ${
         isDark
-          ? 'border-white/15 bg-slate-950/80 text-white backdrop-blur-md'
-          : 'border-stone-200/90 bg-white/95 text-stone-900'
+          ? 'border-white/15 bg-slate-950/92 text-white sm:bg-slate-950/80'
+          : 'border-stone-200/95 bg-white/96 text-stone-900 sm:bg-white/95'
       }`}
     >
       {items.map((item) => (
@@ -261,23 +261,22 @@ interface HoldToPeekButtonProps {
 }
 
 /**
- * Tactile tabletop "press and hold to peek corner" button for secret identities.
- * Supports hold-to-peek on touch/mouse and safely hides again on pointer release or leave.
+ * Tap-to-toggle button for revealing/hiding secret identities on mobile tabletop views.
+ * Avoids press-and-hold where the user's finger obscures the card underneath.
  */
 export const HoldToPeekButton: React.FC<HoldToPeekButtonProps> = ({
   revealed,
   onChange,
-  hiddenLabel = '按住掀角看身分',
+  hiddenLabel = '點一下查看身分',
   revealedContent,
   revealedClassName = 'bg-teal-800 border-teal-950 text-white',
 }) => {
   return (
     <button
       type="button"
-      onPointerDown={() => onChange(true)}
-      onPointerUp={() => onChange(false)}
-      onPointerLeave={() => onChange(false)}
-      onPointerCancel={() => onChange(false)}
+      aria-pressed={revealed}
+      title={revealed ? '點一下隱藏身分' : hiddenLabel}
+      onClick={() => onChange(!revealed)}
       onContextMenu={(e) => e.preventDefault()}
       className={`hold-peek-surface inline-flex cursor-pointer items-center gap-2 rounded-xl border-2 px-3 py-1.5 text-[13.5px] font-black shadow-sm transition active:scale-[0.98] ${
         revealed

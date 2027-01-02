@@ -2988,8 +2988,8 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
     <div
       className={
         externalStage
-          ? 'space-y-3'
-          : 'mx-auto w-full max-w-5xl space-y-4 pb-10'
+          ? `space-y-3 ${isTabletop ? 'pb-24 sm:pb-0' : ''}`
+          : `mx-auto w-full max-w-5xl space-y-4 ${isTabletop ? 'pb-24 sm:pb-10' : 'pb-10'}`
       }
     >
       {/* Full-Width Interactive Waiting Room Stage (skipped when hosted by persistent RoomStageShell) */}

@@ -595,4 +595,69 @@ describe('ninjaLogic', () => {
     expect(state.lastFx?.kind).toBe('swap_house');
     expect(state.lastFx?.targetIds).toEqual([p1, p2]);
   });
+
+  it('records ordered public phase actions without leaking secret peeked house or card names', () => {
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialNinjaGame(
+      players,
+      { targetScore: 10, actionTimeSec: 25, autoNextRound: true },
+      1000
+    );
+    const [p1, p2, p3, p4] = players.map((p) => p.id);
+
+    // Give p1 a Spy and p2 a Spy with distinct priorities; give p3 a specific house & hand card
+    hostSecret.hands[p1] = [{ id: 'spy_1', type: 'spy', timing: 'spy', priority: 1 }];
+    hostSecret.hands[p2] = [{ id: 'spy_2', type: 'spy', timing: 'spy', priority: 2 }];
+    hostSecret.hands[p3] = [{ id: 'sec_card', type: 'mastermind', timing: 'reveal', priority: 0 }];
+    hostSecret.hands[p4] = [{ id: 'mys_1', type: 'mystic', timing: 'mystic', priority: 1 }];
+
+    state.phase = 'phase_call';
+    state.nightPhase = 'spy';
+    state.nightPhaseIndex = 0;
+
+    // Everyone submits in spy phase
+    applyNinjaAction(state, hostSecret, privateStates, { uid: p1, type: 'phase_call', cardIds: ['spy_1'] }, 1100);
+    applyNinjaAction(state, hostSecret, privateStates, { uid: p2, type: 'phase_call', cardIds: ['spy_2'] }, 1100);
+    applyNinjaAction(state, hostSecret, privateStates, { uid: p3, type: 'phase_call', cardIds: [] }, 1100);
+    applyNinjaAction(state, hostSecret, privateStates, { uid: p4, type: 'phase_call', cardIds: [] }, 1100);
+
+    expect(state.lastPhaseSummary?.plays).toHaveLength(2);
+    expect(state.lastPhaseSummary?.actions).toEqual([]);
+
+    // p1 spies on p3 -> first public action recorded without revealing p3's house
+    expect(
+      applyNinjaAction(state, hostSecret, privateStates, { uid: p1, type: 'resolve_target', targetId: p3 }, 1200)
+    ).toBe(true);
+    const action1 = state.lastPhaseSummary?.actions?.[0];
+    expect(action1?.actorId).toBe(p1);
+    expect(action1?.targetNames).toEqual([state.players[p3].name]);
+    expect(action1?.effectLabel).toBe('偷看了流派牌');
+    expect(action1?.effectLabel).not.toContain(hostSecret.houses[p3].label);
+
+    // p2 spies on p4 -> second public action recorded in order
+    expect(
+      applyNinjaAction(state, hostSecret, privateStates, { uid: p2, type: 'resolve_target', targetId: p4 }, 1300)
+    ).toBe(true);
+    expect(state.lastPhaseSummary?.actions).toHaveLength(2);
+    const action2 = state.lastPhaseSummary?.actions?.[1];
+    expect(action2?.actorId).toBe(p2);
+    expect(action2?.targetNames).toEqual([state.players[p4].name]);
+
+    // Transitioned to mystic phase; p4 mystic peeks p3 without leaking secret house or card name
+    expect(state.nightPhase).toBe('mystic');
+    applyNinjaAction(state, hostSecret, privateStates, { uid: p1, type: 'phase_call', cardIds: [] }, 1400);
+    applyNinjaAction(state, hostSecret, privateStates, { uid: p2, type: 'phase_call', cardIds: [] }, 1400);
+    applyNinjaAction(state, hostSecret, privateStates, { uid: p3, type: 'phase_call', cardIds: [] }, 1400);
+    applyNinjaAction(state, hostSecret, privateStates, { uid: p4, type: 'phase_call', cardIds: ['mys_1'] }, 1400);
+
+    expect(
+      applyNinjaAction(state, hostSecret, privateStates, { uid: p4, type: 'resolve_target', targetId: p3 }, 1500)
+    ).toBe(true);
+    const mysticAction = state.lastPhaseSummary?.actions?.[0];
+    expect(mysticAction?.actorId).toBe(p4);
+    expect(mysticAction?.targetNames).toEqual([state.players[p3].name]);
+    expect(mysticAction?.effectLabel).toBe('占卜了流派與手牌');
+    expect(mysticAction?.effectLabel).not.toContain(hostSecret.houses[p3].label);
+    expect(mysticAction?.effectLabel).not.toContain('首腦');
+  });
 });

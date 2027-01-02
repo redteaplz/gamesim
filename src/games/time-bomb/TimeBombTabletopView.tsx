@@ -660,7 +660,7 @@ export const TimeBombTabletopView: React.FC<TimeBombViewProps> = ({
           : { x: 0, y: 0 }
       }
       transition={{ duration: 0.55 }}
-      className="space-y-2"
+      className="space-y-2 pb-24 sm:pb-6"
     >
       {/* Unified Slim Top HUD */}
       <GameHudBar
@@ -859,7 +859,7 @@ export const TimeBombTabletopView: React.FC<TimeBombViewProps> = ({
             <HoldToPeekButton
               revealed={revealSecret}
               onChange={(show) => setRevealSecret(show)}
-              hiddenLabel="按住看身分與手牌"
+              hiddenLabel="點一下查看身分與手牌"
               revealedContent={
                 privateState ? (
                   <span className="inline-flex items-center gap-1.5">

@@ -701,7 +701,7 @@ export const TakeFiveTabletopView: React.FC<TakeFiveViewProps> = ({
     state.phase === 'select' || state.phase === 'choose_row' || state.phase === 'hand_end';
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-2.5 pb-20 sm:pb-6">
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-2.5 pb-24 sm:pb-6">
       <GameHudBar
         leftPill={
           <>
