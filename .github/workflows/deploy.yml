@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: ['main', 'master']
+    branches: ['main', 'master', 'staging']
   workflow_dispatch:
 
 permissions:
@@ -18,13 +18,31 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main-src
+
+      - name: Checkout staging branch
+        uses: actions/checkout@v4
+        with:
+          ref: staging
+          path: staging-src
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run build
+          cache-dependency-path: |
+            main-src/package-lock.json
+            staging-src/package-lock.json
+
+      - name: Build production (main -> /)
+        working-directory: main-src
+        run: |
+          npm ci
+          npm run build
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
@@ -33,9 +51,44 @@ jobs:
           VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+
+      - name: Build preview (staging -> /staging/)
+        working-directory: staging-src
+        run: |
+          npm ci
+          npm run build
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_DATABASE_URL: ${{ secrets.VITE_FIREBASE_DATABASE_URL }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+
+      - name: Assemble combined Pages site
+        run: |
+          rm -rf site
+          mkdir -p site/staging
+          cp -r main-src/dist/. site/
+          cp -r staging-src/dist/. site/staging/
+          # Isolate staging SW cache prefix so main & staging never evict each other's caches
+          if [ -f site/staging/sw.js ]; then
+            sed -i "s/'gamesim-shell-'/'gamesim-staging-shell-'/g" site/staging/sw.js
+          fi
+          # Mark staging HTML as noindex and add a subtle title marker
+          if [ -f site/staging/index.html ]; then
+            sed -i "s|<title>派對遊戲</title>|<title>派對遊戲 (Staging)</title>\n    <meta name=\"robots\" content=\"noindex,nofollow\" />|" site/staging/index.html
+          fi
+          # Distinguish staging PWA install name if installed separately
+          if [ -f site/staging/manifest.webmanifest ]; then
+            sed -i 's/"name": "派對遊戲"/"name": "派對遊戲 (Staging)"/' site/staging/manifest.webmanifest
+            sed -i 's/"short_name": "派對遊戲"/"short_name": "派對測試"/' site/staging/manifest.webmanifest
+          fi
+
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: site
 
   deploy:
     environment:
