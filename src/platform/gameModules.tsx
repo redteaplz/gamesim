@@ -11,6 +11,7 @@ import {
   LazyOneNightWerewolfView,
   LazyQuickQuizView,
   LazyTakeFiveSettingsPanel,
+  LazyTakeFiveTabletopView,
   LazyTakeFiveView,
   LazyTimeBombSettingsPanel,
   LazyTimeBombTabletopView,
@@ -413,17 +414,20 @@ export const GAME_MODULES: Record<string, GameModule> = {
         onChange={(patch) => ctx.onChange(patch as unknown as Record<string, unknown>)}
       />
     ),
-    renderGameView: (ctx) => (
-      <LazyTakeFiveView
-        room={ctx.room}
-        currentUserId={ctx.currentUserId}
-        adapter={ctx.adapter}
-        onBackToLobby={() => void ctx.onLeave()}
-        onReturnToWaiting={ctx.onReturnToWaiting}
-        onReturnToRoom={ctx.onReturnToRoom}
-        onReplay={ctx.onReplay}
-      />
-    ),
+    renderGameView: (ctx) => {
+      const View = ctx.theme === 'tabletop' ? LazyTakeFiveTabletopView : LazyTakeFiveView;
+      return (
+        <View
+          room={ctx.room}
+          currentUserId={ctx.currentUserId}
+          adapter={ctx.adapter}
+          onBackToLobby={() => void ctx.onLeave()}
+          onReturnToWaiting={ctx.onReturnToWaiting}
+          onReturnToRoom={ctx.onReturnToRoom}
+          onReplay={ctx.onReplay}
+        />
+      );
+    },
   }),
 };
 

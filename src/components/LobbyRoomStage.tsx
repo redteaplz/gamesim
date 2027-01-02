@@ -495,6 +495,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   const minimapViewportRef = useRef<HTMLDivElement | null>(null);
   const zoomLabelRef = useRef<HTMLSpanElement | null>(null);
   const cameraZoomRef = useRef(1);
+  const cameraViewHRef = useRef(0);
   const minimapExpandedRef = useRef(false);
 
   // Refs for latest interaction handlers called directly by PixiJS pointer events
@@ -530,6 +531,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       onInitError: (msg) => setStageError(msg),
       onCameraFrame: (cam: CameraFrameState) => {
         cameraZoomRef.current = cam.isExpanded ? cam.zoom : 1;
+        cameraViewHRef.current = cam.viewH;
         const overlayEl = worldOverlayRef.current;
         if (overlayEl) {
           if (cam.isExpanded) {
@@ -569,6 +571,8 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       },
       onOverlayFrame: (transforms: Map<string, PlayerOverlayTransform>) => {
         const z = cameraZoomRef.current;
+        const viewH = cameraViewHRef.current;
+        const headerBottomPx = viewH > 0 ? viewH * 0.165 + 4 : 0;
         const uiScale =
           Math.abs(z - 1) < 0.01
             ? 1
@@ -587,12 +591,14 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           }
           const bubbleEl = bubbleRefs.current.get(id);
           if (bubbleEl) {
+            const rawAnchorY = t.yPx - t.headOffsetPx;
+            const minAnchorY = headerBottomPx > 0 ? headerBottomPx + 28 * uiScale : rawAnchorY;
+            const hideBehindHeader = headerBottomPx > 0 && rawAnchorY < headerBottomPx + 4;
+            const clampedAnchorY = Math.max(minAnchorY, rawAnchorY);
             bubbleEl.style.transformOrigin = 'bottom center';
-            bubbleEl.style.transform = `translate3d(${t.xPx.toFixed(1)}px, ${(
-              t.yPx - t.headOffsetPx
-            ).toFixed(1)}px, 0) translate(-50%, -100%) scale(${uiScaleStr})`;
+            bubbleEl.style.transform = `translate3d(${t.xPx.toFixed(1)}px, ${clampedAnchorY.toFixed(1)}px, 0) translate(-50%, -100%) scale(${uiScaleStr})`;
             bubbleEl.style.zIndex = String(t.zIndex + 200);
-            bubbleEl.style.visibility = vis;
+            bubbleEl.style.visibility = hideBehindHeader ? 'hidden' : vis;
           }
           const carryEl = carryRefs.current.get(id);
           if (carryEl) {
@@ -3627,6 +3633,26 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               onDrinkSoup={handleDrinkSoup}
             />
           )}
+
+          {/* Kick Victim Crisp Label Overlay (world-space synced with camera pan/zoom) */}
+          {isWaiting && activeKick && kickElapsed < 3550 && (
+            <div
+              className="pointer-events-none absolute flex -translate-x-1/2 flex-col items-center gap-0.5 transition-opacity duration-300"
+              style={{
+                left: `${activeKick.event.targetX}%`,
+                top: `${activeKick.event.targetY}%`,
+                zIndex: 250,
+                opacity: kickElapsed > 2950 ? Math.max(0, 1 - (kickElapsed - 2950) / 600) : 1,
+              }}
+            >
+              <span className="-mt-14 whitespace-nowrap rounded-xl border border-rose-200 bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white shadow-sm">
+                {kickElapsed < 440 ? '😱 糟糕！' : '💥 被踢出房間！'}
+              </span>
+              <span className="mt-10 whitespace-nowrap rounded-full bg-white/95 px-1.5 py-0.5 text-[10px] font-black text-stone-800 shadow-sm ring-1 ring-rose-300">
+                {activeKick.event.targetName}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Shared Hotpot Toast Stack (special ingredient broadcasts also visible in garden!) */}
@@ -4310,26 +4336,6 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
             </motion.div>
           )}
         </AnimatePresence>
-
-        {/* Kick Victim Crisp Label Overlay */}
-        {isWaiting && activeKick && kickElapsed < 3550 && (
-          <div
-            className="pointer-events-none absolute flex -translate-x-1/2 flex-col items-center gap-0.5 transition-opacity duration-300"
-            style={{
-              left: `${activeKick.event.targetX}%`,
-              top: `${activeKick.event.targetY}%`,
-              zIndex: 250,
-              opacity: kickElapsed > 2950 ? Math.max(0, 1 - (kickElapsed - 2950) / 600) : 1,
-            }}
-          >
-            <span className="-mt-14 whitespace-nowrap rounded-xl border border-rose-200 bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white shadow-sm">
-              {kickElapsed < 440 ? '😱 糟糕！' : '💥 被踢出房間！'}
-            </span>
-            <span className="mt-10 whitespace-nowrap rounded-full bg-white/95 px-1.5 py-0.5 text-[10px] font-black text-stone-800 shadow-sm ring-1 ring-rose-300">
-              {activeKick.event.targetName}
-            </span>
-          </div>
-        )}
 
         {/* Compact Zoom Controls + Tap-to-Walk Corner Minimap (expanded open-plaza only) */}
         {isWaiting && openPlaza && localRoom === 'plaza' && isMapExpanded && (

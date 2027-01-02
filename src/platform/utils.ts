@@ -101,6 +101,19 @@ export function generateRoomCode(length = 4): string {
   return result;
 }
 
+/**
+ * Cryptographically-seeded uniform random number in [0, 1).
+ * Avoids short-window PRNG clustering on frequent gacha/fortune rolls.
+ */
+export function secureRandom(): number {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return buf[0] / 4294967296;
+  }
+  return Math.random();
+}
+
 export function generateId(prefix = 'p'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 }

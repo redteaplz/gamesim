@@ -11,6 +11,7 @@ import {
   LogOut,
   Megaphone,
   MessageCircle,
+  Moon,
   RotateCcw,
   ScrollText,
   Skull,
@@ -837,9 +838,10 @@ export const NightOfTheNinjaTabletopView: React.FC<NightOfTheNinjaViewProps> = (
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
-            className="mx-auto w-full rounded-xl border border-amber-300 bg-amber-400 px-3.5 py-2 text-center text-[13px] font-black text-slate-950 shadow-sm"
+            className="mx-auto flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-400 px-3.5 py-2 text-center text-[13px] font-black text-slate-950 shadow-sm"
           >
-            {toastMsg}
+            <Moon className="h-4 w-4 shrink-0 text-slate-950" />
+            <span>{toastMsg.replace(/^[\p{Extended_Pictographic}\s]+/u, '') || toastMsg}</span>
           </motion.div>
         )}
       </AnimatePresence>

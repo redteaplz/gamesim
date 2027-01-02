@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertTriangle, Check, Lock, Sparkles, X } from 'lucide-react';
-import { sfx } from '../platform/utils';
+import { secureRandom, sfx } from '../platform/utils';
 import {
   GACHAPON_COST_PTS,
   NY_PET_ITEMS,
@@ -140,6 +140,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
   const [capsulePalette, setCapsulePalette] = useState(CAPSULE_COLORS[0]);
   const [lastReward, setLastReward] = useState<GachaponReward | null>(null);
   const timersRef = useRef<number[]>([]);
+  const outfitStreakRef = useRef(0);
 
   const clearTimers = () => {
     for (const id of timersRef.current) {
@@ -177,7 +178,7 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
     clearTimers();
     sfx.click();
     const chosenPalette =
-      CAPSULE_COLORS[Math.floor(Math.random() * CAPSULE_COLORS.length)];
+      CAPSULE_COLORS[Math.floor(secureRandom() * CAPSULE_COLORS.length)];
     setCapsulePalette(chosenPalette);
     setLastReward(null);
     setPhase('spinning');
@@ -202,32 +203,41 @@ export const NewYearGachaponModal: React.FC<NewYearGachaponModalProps> = ({
     timersRef.current.push(
       window.setTimeout(() => {
         let reward: GachaponReward;
-        const roll = Math.random();
+        let roll = secureRandom();
+        // Prevent 3 consecutive outfit pulls clustering together inside a short burst
+        if (roll < 0.24 && outfitStreakRef.current >= 2) {
+          roll = 0.24 + secureRandom() * 0.76;
+        }
         // Equal odds for all anime outfits (24%), dream (15%), jackpot (5%), sea_bream/fresh_beef (20%), common (36%)
         const outfitHit = rollGachaOutfit(roll, ownedOutfits);
         if (outfitHit) {
+          outfitStreakRef.current += 1;
           reward = {
             kind: 'outfit',
             outfit: outfitHit.outfit,
             isNew: outfitHit.isNew,
           };
         } else if (roll < 0.39) {
+          outfitStreakRef.current = 0;
           const picked = pickGachaIngredient(collectedDreamIds, 'dream');
           reward = { kind: 'ingredient', ingredient: picked };
         } else if (roll < 0.44) {
+          outfitStreakRef.current = 0;
           reward = {
             kind: 'jackpot',
             bonusPts: GACHA_JACKPOT_WINNER_PTS,
             allPts: GACHA_JACKPOT_ALL_PTS,
           };
         } else if (roll < 0.64) {
+          outfitStreakRef.current = 0;
           // Independent 20% band: 10% sea_bream, 10% fresh_beef
           const picked =
-            Math.random() < 0.5
+            secureRandom() < 0.5
               ? getIngredientById('sea_bream')!
               : getIngredientById('fresh_beef')!;
           reward = { kind: 'ingredient', ingredient: picked };
         } else {
+          outfitStreakRef.current = 0;
           const picked = pickGachaIngredient(collectedDreamIds, 'common');
           reward = { kind: 'ingredient', ingredient: picked };
         }

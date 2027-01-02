@@ -49,6 +49,11 @@ export const LazyTakeFiveView = lazy(() =>
     default: m.TakeFiveView,
   }))
 );
+export const LazyTakeFiveTabletopView = lazy(() =>
+  import('../games/take-five/TakeFiveTabletopView').then((m) => ({
+    default: m.TakeFiveTabletopView,
+  }))
+);
 
 // Lazy-loaded settings panels for board/draw games
 export const LazyDrawGuessSettingsPanel = lazy(() =>

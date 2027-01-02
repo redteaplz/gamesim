@@ -9,6 +9,7 @@ import {
   LazyOneNightWerewolfTabletopView,
   LazyOneNightWerewolfView,
   LazyQuickQuizView,
+  LazyTakeFiveTabletopView,
   LazyTakeFiveView,
   LazyTimeBombTabletopView,
   LazyTimeBombView,
@@ -110,9 +111,11 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
 
     const viewNode = (() => {
       switch (gameId) {
-        case 'take-five':
+        case 'take-five': {
+          const View =
+            theme === 'tabletop' ? LazyTakeFiveTabletopView : LazyTakeFiveView;
           return (
-            <LazyTakeFiveView
+            <View
               key={viewKey}
               room={room}
               currentUserId={effectiveUid}
@@ -121,6 +124,7 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
               readOnly
             />
           );
+        }
         case 'one-night-werewolf': {
           const View =
             theme === 'tabletop'
