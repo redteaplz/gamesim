@@ -2,7 +2,7 @@ import { getApps, initializeApp } from 'firebase/app';
 import { getDatabase, onValue, ref } from 'firebase/database';
 import { getActiveFirebaseConfig } from './firebaseConfig';
 
-export type AppThemeId = 'default' | 'christmas' | 'newyear';
+export type AppThemeId = 'default' | 'christmas' | 'newyear' | 'tabletop';
 
 export interface ThemeMeta {
   id: AppThemeId;
@@ -52,11 +52,24 @@ export const APP_THEMES: ThemeMeta[] = [
     ],
     previewClass: 'from-[#161029] via-[#6d1f3a] to-[#d97706]',
   },
+  {
+    id: 'tabletop',
+    name: '典藏桌遊',
+    emoji: '🎲',
+    description: '手機一屏沉浸式桌遊介面＋開放式擴大地圖（跟隨鏡頭、雙指／滾輪縮放、全景切換與小地圖）。',
+    highlights: [
+      '統一手機一屏桌遊介面（忍者、驚爆倫敦、狼人、你畫我猜、快問快答）',
+      '開放式擴大地圖與平滑跟隨鏡頭（支援縮放與一鍵全景）',
+      '右下角小地圖即時顯示角色與道具位置，點擊即可移動',
+    ],
+    previewClass: 'from-[#143025] via-[#2b1e16] to-[#d97706]',
+  },
 ];
 
 export function normalizeThemeId(value: unknown): AppThemeId {
   if (value === 'christmas') return 'christmas';
   if (value === 'newyear') return 'newyear';
+  if (value === 'tabletop') return 'tabletop';
   return 'default';
 }
 
@@ -101,7 +114,12 @@ function getUrlThemeOverride(): AppThemeId | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = new URLSearchParams(window.location.search).get('theme');
-    if (raw === 'default' || raw === 'christmas' || raw === 'newyear') {
+    if (
+      raw === 'default' ||
+      raw === 'christmas' ||
+      raw === 'newyear' ||
+      raw === 'tabletop'
+    ) {
       return raw;
     }
   } catch {
@@ -112,7 +130,7 @@ function getUrlThemeOverride(): AppThemeId | null {
 
 /**
  * Subscribe to the globally active app theme.
- * - Honors an explicit `?theme=default|christmas|newyear` URL override for preview/testing.
+ * - Honors an explicit `?theme=default|christmas|newyear|tabletop` URL override for preview/testing.
  * - Uses cached localStorage value immediately to avoid visual flicker.
  * - Syncs live with Firebase RTDB `appConfig/theme` when configured.
  * - Also syncs across browser tabs via BroadcastChannel & storage events in local mode.

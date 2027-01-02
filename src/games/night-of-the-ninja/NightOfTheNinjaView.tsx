@@ -1,22 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  AlertTriangle,
   ArrowLeft,
-  BookOpen,
-  Check,
-  Clock,
-  Crown,
-  Lock,
+  Eye,
+  EyeOff,
   LogOut,
-  Megaphone,
-  MessageCircle,
+  MessageSquareQuote,
+  Moon,
   RotateCcw,
   ScrollText,
   Skull,
   Sparkles,
-  Swords,
-  Target,
+  Timer,
   Trophy,
 } from 'lucide-react';
 import { CrewmateBody } from '../../components/CrewmateAvatar';
@@ -25,19 +20,8 @@ import { buildReturnToWaitingPlayersPatch } from '../../platform/plazaRewards';
 import type { RoomAdapter, RoomData } from '../../platform/types';
 import { generateId, sfx } from '../../platform/utils';
 import { computeOpponentArcSeats } from '../card-core/tableLayout';
-import { InGameChatSheetBody, useInGameChat } from '../card-core/InGameChatPanel';
-import {
-  renderHouseIcon,
-  renderNinjaCardIcon,
-} from '../card-core/TabletopIcons';
-import {
-  DiscardPileButton,
-  GameHudBar,
-  HoldToPeekButton,
-  StackedTokenChips,
-  TabletopDockBar,
-  TabletopSheet,
-} from '../card-core/TabletopUI';
+import { RuleGuideButton, RuleGuideModal } from '../card-core/RuleGuideModal';
+import { InGameChatPanel } from '../card-core/InGameChatPanel';
 import {
   isPlayerOfflinePastGrace,
   pruneProcessedIds,
@@ -59,12 +43,8 @@ import {
 } from './ninjaLogic';
 import type {
   NinjaActionPayload,
-  NinjaCardInstance,
   NinjaGameState,
   NinjaHostSecret,
-  NinjaHouse,
-  NinjaIntelNote,
-  NinjaLogItem,
   NinjaPrivateState,
   NinjaSpeechBubble,
 } from './types';
@@ -80,66 +60,6 @@ interface NightOfTheNinjaViewProps {
   readOnly?: boolean;
 }
 
-type NinjaSheetKind =
-  | null
-  | 'chat'
-  | 'notes'
-  | 'say'
-  | 'history'
-  | 'rules'
-  | 'card';
-
-interface PrivateHouseHint {
-  house: NinjaHouse;
-  rank: string | null;
-  label: string;
-  maybeSwapped: boolean;
-}
-
-function extractPrivateHouseHints(
-  intelNotes: NinjaIntelNote[] | undefined,
-  currentRound: number,
-  players: Array<{ id: string; name: string }>,
-  logs: NinjaLogItem[] | undefined
-): Record<string, PrivateHouseHint> {
-  const result: Record<string, PrivateHouseHint> = {};
-  if (!Array.isArray(intelNotes) || intelNotes.length === 0) return result;
-  const roundSwapTimes = (logs || [])
-    .filter((l) => l?.text?.includes('對調') || l?.text?.includes('交換') && l?.text?.includes('流派'))
-    .map((l) => l.at || 0);
-  const newestSwapAt = roundSwapTimes.length > 0 ? Math.max(...roundSwapTimes) : 0;
-
-  // Iterate oldest -> newest so latest intel overwrites earlier info
-  const ordered = [...intelNotes]
-    .filter((n) => n.round === currentRound)
-    .sort((a, b) => (a.at || 0) - (b.at || 0));
-
-  for (const note of ordered) {
-    const bracketMatch = note.text.match(/【([^】]+)】/);
-    if (!bracketMatch) continue;
-    const label = bracketMatch[1];
-    let house: NinjaHouse | null = null;
-    if (label.includes('蓮花')) house = 'lotus';
-    else if (label.includes('仙鶴')) house = 'crane';
-    else if (label.includes('浪人')) house = 'ronin';
-    if (!house) continue;
-
-    const rankMatch = label.match(/(\d+)/);
-    const rank = house === 'ronin' ? '浪' : rankMatch ? rankMatch[1] : null;
-    for (const p of players) {
-      if (p.name && note.text.includes(p.name)) {
-        result[p.id] = {
-          house,
-          rank,
-          label,
-          maybeSwapped: newestSwapAt > (note.at || 0),
-        };
-      }
-    }
-  }
-  return result;
-}
-
 function speechToneClass(tone: NinjaSpeechBubble['tone']): string {
   switch (tone) {
     case 'lotus':
@@ -152,16 +72,6 @@ function speechToneClass(tone: NinjaSpeechBubble['tone']): string {
       return 'border-stone-200 bg-white text-stone-800';
   }
 }
-
-const TIMING_LABELS: Record<string, string> = {
-  spy: '密探階段',
-  mystic: '隱士階段',
-  trickster: '騙徒階段',
-  blind_assassin: '刺客階段',
-  shinobi: '上忍階段',
-  react: '反制牌',
-  reveal: '揭曉時',
-};
 
 export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
   room,
@@ -179,7 +89,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
   const gamePhase = gameState?.phase;
 
   const [privateState, setPrivateState] = useState<NinjaPrivateState | null>(null);
-  const [revealSecret, setRevealSecret] = useState(false);
+  const [revealSecret, setRevealSecret] = useState(true);
   const [callSelection, setCallSelection] = useState<{ key: string; ids: string[] }>({
     key: '',
     ids: [],
@@ -188,20 +98,11 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
     key: '',
     ids: [],
   });
-  const [activeSheet, setActiveSheet] = useState<NinjaSheetKind>(null);
-  const [inspectedCard, setInspectedCard] = useState<NinjaCardInstance | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [nowTick, setNowTick] = useState(() => adapter.getServerNow());
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const chat = useInGameChat({
-    roomCode,
-    bucket: `r${gameState?.round ?? 1}`,
-    currentUserId,
-    currentUserName: room.players[currentUserId]?.name || '玩家',
-    currentUserColor: room.players[currentUserId]?.color,
-    adapter,
-    readOnly,
-    isOpen: activeSheet === 'chat',
-  });
 
   // Host simulation refs
   const latestStateRef = useRef<NinjaGameState | null>(null);
@@ -612,60 +513,60 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
       .sort((a, b) => (b.finalScore ?? 0) - (a.finalScore ?? 0));
 
     return (
-      <div className="mx-auto max-w-3xl space-y-5 rounded-3xl border border-amber-200/80 bg-white p-5 shadow-xl sm:p-7">
+      <div className="mx-auto max-w-3xl space-y-4 rounded-3xl border border-indigo-200 bg-white p-5 shadow-xl sm:p-7">
         <div className="text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 shadow-lg">
-            <Trophy className="h-8 w-8" />
+          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 text-white shadow-lg">
+            <Trophy className="h-9 w-9" />
           </div>
-          <h2 className="text-2xl font-black text-stone-900">忍者之夜落幕</h2>
-          <p className="mt-1 text-[14px] font-bold text-stone-500">
+          <h2 className="text-2xl font-black text-stone-900 sm:text-3xl">
+            🏆 忍者之夜落幕！
+          </h2>
+          <p className="mt-1 text-xs font-bold text-stone-500 sm:text-sm">
             {safeWinnerIds
               .map((id) => gameState.players[id]?.name)
               .filter(Boolean)
               .join('、')}{' '}
-            榮登暗夜影王（目標 {gameState.targetScore} 分）
+            榮登暗夜影王！（目標 {gameState.targetScore} 分）
           </p>
         </div>
 
         <div className="grid gap-2.5 sm:grid-cols-2">
-          {ranked.map((p, idx) => {
+          {ranked.map((p) => {
             const isWin = safeWinnerIds.includes(p.id);
             return (
               <div
                 key={p.id}
-                className={`flex items-center gap-3 rounded-2xl border p-3.5 ${
+                className={`flex items-center gap-3 rounded-2xl border p-3 ${
                   isWin
-                    ? 'border-amber-400 bg-amber-50'
+                    ? 'border-amber-300 bg-amber-50'
                     : 'border-stone-200 bg-stone-50/70'
                 }`}
               >
-                <span className="inline-flex w-6 shrink-0 items-center justify-center font-mono text-[14px] font-black text-amber-600 tabular-nums">
-                  {isWin ? <Crown className="h-5 w-5 fill-amber-400 text-amber-600" /> : `#${idx + 1}`}
-                </span>
-                <div className="-my-2 scale-75">
+                <div className="scale-75">
                   <CrewmateBody color={p.color} hat={p.hat} seed={p.id} facing="right" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="truncate text-[15px] font-black text-stone-900">
+                    <span className="truncate text-sm font-black text-stone-900">
                       {p.name}
                       {p.id === currentUserId ? '（你）' : ''}
                     </span>
+                    {isWin && <span>👑</span>}
                   </div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs font-bold text-stone-500">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10.5px] font-bold text-stone-500">
                     <span>{p.revealedHouse?.label}</span>
                     <span>・標記：</span>
                     {(p.finalTokens || []).map((v, i) => (
                       <span
                         key={i}
-                        className="rounded bg-amber-200/85 px-1.5 py-0.5 font-mono text-xs font-black text-amber-950 tabular-nums"
+                        className="rounded bg-amber-200/80 px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-900"
                       >
                         {v}
                       </span>
                     ))}
                   </div>
                 </div>
-                <div className="font-mono text-2xl font-black text-indigo-900 tabular-nums">
+                <div className="font-mono text-xl font-black text-indigo-800">
                   {p.finalScore ?? 0}
                 </div>
               </div>
@@ -675,9 +576,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
 
         <div className="space-y-3 pt-2">
           {!isHost && !readOnly && (
-            <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-center text-[13.5px] font-bold text-amber-900 shadow-sm">
+            <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-center text-xs font-bold text-amber-900 shadow-sm sm:text-sm">
               <span className="inline-block h-2 w-2 shrink-0 animate-ping rounded-full bg-amber-500" />
-              <span>等待房主重開房間，重開後將自動進入新一局</span>
+              <span>等待房主重開房間，重開後將自動進入新一局...</span>
             </div>
           )}
 
@@ -688,7 +589,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void onReplay()}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-slate-900 px-6 py-3 text-[14.5px] font-black text-amber-200 shadow-lg transition hover:bg-slate-800 active:scale-95"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 px-6 py-2.5 text-sm font-black text-white shadow-lg shadow-rose-200 transition hover:brightness-105 active:scale-95"
                   >
                     <RotateCcw className="h-4 w-4" /> 再來一局
                   </button>
@@ -706,7 +607,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                       ...buildReturnToWaitingPlayersPatch(room, adapter.getServerNow()),
                     });
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-[14px] font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
                 >
                   回到等待室調整設定
                 </button>
@@ -716,7 +617,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
               <button
                 type="button"
                 onClick={onReturnToRoom}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-[14px] font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-700 shadow-sm transition hover:bg-stone-50"
               >
                 <ArrowLeft className="h-4 w-4" /> 回到房間
               </button>
@@ -725,7 +626,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
               <button
                 type="button"
                 onClick={onBackToLobby}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-[14px] font-bold text-stone-600 transition hover:bg-stone-50"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-2.5 text-sm font-bold text-stone-600 transition hover:bg-stone-50"
               >
                 <LogOut className="h-4 w-4" /> 離開房間
               </button>
@@ -736,186 +637,271 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
     );
   }
 
-  // ---------- Active Boutique Tabletop ----------
+  // ---------- Active Tabletop ----------
   const activePrompt = privateState?.activePrompt || null;
-  const allOrderedPlayers = (gameState.playerOrder || [])
-    .map((id) => gameState.players[id])
-    .filter(Boolean);
-  const privateHouseHints = extractPrivateHouseHints(
-    privateState?.intelNotes,
-    gameState.round,
-    allOrderedPlayers,
-    gameState.logs
-  );
-  const activePhaseDef = NIGHT_PHASES[gameState.nightPhaseIndex] || null;
-  const phaseCenterLabel =
-    gameState.phase === 'draft_1'
-      ? '輪抽 1/2'
-      : gameState.phase === 'draft_2'
-        ? '輪抽 2/2'
-        : gameState.phase === 'react_window'
-          ? '反制確認'
-          : gameState.phase === 'round_reveal'
-            ? '本夜揭曉'
-            : activePhaseDef
-              ? `${activePhaseDef.label}${
-                  activeQueueItem?.card.priority
-                    ? ` ${activeQueueItem.card.priority}`
-                    : ''
-                }`
-              : '暗夜行動';
-
-  const submittedCount = allOrderedPlayers.filter(
-    (p) => p.alive && p.hasSubmitted
-  ).length;
-  const aliveCount = allOrderedPlayers.filter((p) => p.alive).length;
 
   return (
     <div className="space-y-2">
-      {/* Unified Slim Single-Line Top HUD */}
-      <GameHudBar
-        leftPill={`第 ${gameState.round} 夜`}
-        leftTone="dark"
-        centerText={phaseCenterLabel}
-        timerSec={remainSec}
-        timerUrgent={remainSec !== null && remainSec <= 6}
-        actions={[
-          {
-            key: 'history',
-            label: '紀錄',
-            title: '查看本回合出牌與行動紀錄',
-            icon: <ScrollText className="h-4 w-4" />,
-            onClick: () => {
-              sfx.click();
-              setActiveSheet('history');
-            },
-          },
-          {
-            key: 'rules',
-            label: '規則',
-            title: '規則與全牌庫速查',
-            icon: <BookOpen className="h-4 w-4" />,
-            onClick: () => {
-              sfx.click();
-              setActiveSheet('rules');
-            },
-          },
-        ]}
-      />
+      {/* Top Status & 5-Phase Night Timeline */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200/80 bg-white/95 px-3 py-2 shadow-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-2.5 py-1 text-xs font-black text-amber-300">
+            <Moon className="h-3.5 w-3.5" /> 第 {gameState.round} 夜
+          </span>
+          {NIGHT_PHASES.map((ph, idx) => {
+            const active = gameState.nightPhase === ph.id;
+            const passed =
+              gameState.nightPhaseIndex > idx || gameState.phase === 'round_reveal';
+            return (
+              <span
+                key={ph.id}
+                className={`rounded-lg px-2 py-0.5 text-[10px] font-black transition ${
+                  active
+                    ? 'bg-amber-400 text-slate-950 ring-1 ring-amber-600'
+                    : passed
+                      ? 'bg-stone-200 text-stone-400 line-through'
+                      : 'bg-indigo-50 text-indigo-800'
+                }`}
+              >
+                {ph.emoji} {ph.label}
+              </span>
+            );
+          })}
+        </div>
 
-      {/* Compact Horizontal 5-Phase Night Step Strip */}
-      <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto px-0.5">
-        {NIGHT_PHASES.map((ph, idx) => {
-          const active = gameState.nightPhase === ph.id;
-          const passed =
-            gameState.nightPhaseIndex > idx || gameState.phase === 'round_reveal';
-          return (
+        <div className="flex items-center gap-2">
+          <span className="rounded-lg bg-stone-100 px-2 py-0.5 text-[10.5px] font-bold text-stone-600">
+            棄牌 {gameState.discardCount}・目標 {gameState.targetScore} 分
+          </span>
+          {remainSec !== null && (
             <span
-              key={ph.id}
-              className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-black whitespace-nowrap transition ${
-                active
-                  ? 'bg-amber-400 text-slate-950 ring-1 ring-amber-600/60'
-                  : passed
-                    ? 'bg-stone-200/80 text-stone-400 line-through'
-                    : 'bg-white/90 text-indigo-900 border border-indigo-200/70'
+              className={`inline-flex items-center gap-1 rounded-xl px-2 py-0.5 font-mono text-xs font-black ${
+                remainSec <= 6
+                  ? 'animate-pulse bg-rose-600 text-white'
+                  : 'bg-indigo-100 text-indigo-900'
               }`}
             >
-              {ph.label}
+              <Timer className="h-3 w-3" /> {remainSec}s
             </span>
-          );
-        })}
-        <span className="ml-auto shrink-0 text-xs font-bold text-stone-500 whitespace-nowrap">
-          目標 {gameState.targetScore} 分
-        </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              sfx.click();
+              setHistoryOpen(true);
+            }}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-black text-indigo-900 transition hover:bg-indigo-100"
+            title="查看本回合玩家出牌與行動紀錄"
+          >
+            <ScrollText className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">出牌紀錄</span>
+          </button>
+          <RuleGuideButton onClick={() => setRulesOpen(true)} title="規則與職業牌速查卡" />
+        </div>
       </div>
 
-      {/* Private Toast Banner (in-flow above tabletop so it never overlaps opponent seats) */}
-      <AnimatePresence>
-        {toastMsg && (
-          <motion.div
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            className="mx-auto w-full rounded-xl border border-amber-300 bg-amber-400 px-3.5 py-2 text-center text-[13px] font-black text-slate-950 shadow-sm"
-          >
-            {toastMsg}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <RuleGuideModal
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        title={`📜 第 ${gameState.round} 夜・出牌與行動紀錄`}
+        accentClass="from-amber-700 to-indigo-950"
+      >
+        {(() => {
+          const allLogs = Array.isArray(gameState.logs) ? gameState.logs : [];
+          const roundMarker = `第 ${gameState.round} 夜開始`;
+          let startIdx = 0;
+          for (let i = allLogs.length - 1; i >= 0; i--) {
+            if (allLogs[i]?.text?.includes(roundMarker)) {
+              startIdx = i;
+              break;
+            }
+          }
+          const roundLogs = allLogs.slice(startIdx);
+          const orderedPlayers = (gameState.playerOrder || [])
+            .map((id) => gameState.players[id])
+            .filter(Boolean);
 
-      {/* Moonlit Lacquer Tabletop */}
-      <div className="table-felt-ninja relative overflow-hidden rounded-[28px] border-2 border-amber-500/55 px-2.5 py-3 text-white shadow-xl sm:px-5 sm:py-4">
-        <div className="table-grain-overlay pointer-events-none absolute inset-0" />
-        <div className="table-vignette-overlay pointer-events-none absolute inset-0" />
-        <div className="pointer-events-none absolute left-1.5 top-1.5 h-4 w-4 rounded-tl-md border-l-2 border-t-2 border-amber-300/45" />
-        <div className="pointer-events-none absolute right-1.5 top-1.5 h-4 w-4 rounded-tr-md border-r-2 border-t-2 border-amber-300/45" />
-        {needsTargetPick && (
-          <div className="pointer-events-none absolute inset-0 z-0 bg-black/32" />
-        )}
+          return (
+            <div className="space-y-4">
+              <div>
+                <h4 className="mb-2 font-black text-stone-900">🃏 本回合各玩家已出牌</h4>
+                <div className="space-y-2">
+                  {orderedPlayers.map((p) => {
+                    const played = Array.isArray(p.playedCards) ? p.playedCards : [];
+                    return (
+                      <div
+                        key={p.id}
+                        className={`rounded-xl border p-2.5 ${
+                          p.alive
+                            ? 'border-stone-200 bg-stone-50'
+                            : 'border-rose-200 bg-rose-50/60'
+                        }`}
+                      >
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-black text-stone-900">
+                            <span>{p.name}</span>
+                            {p.id === currentUserId && (
+                              <span className="rounded bg-amber-100 px-1 text-[9px] text-amber-800">
+                                你
+                              </span>
+                            )}
+                            {!p.alive && (
+                              <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] text-rose-700">
+                                已陣亡
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-[10px] font-bold text-stone-500">
+                            已出 {played.length} 張
+                          </span>
+                        </div>
+                        {played.length === 0 ? (
+                          <div className="text-[11px] font-medium text-stone-400">
+                            本回合尚未打出任何卡牌
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {played.map((c) => {
+                              const def = NINJA_CARD_DEFS[c.type];
+                              return (
+                                <span
+                                  key={c.id}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[10.5px] font-black text-indigo-950 shadow-2xs"
+                                  title={def.shortDesc}
+                                >
+                                  <span>{def.emoji}</span>
+                                  <span>{def.name}</span>
+                                  {c.priority > 0 && (
+                                    <span className="font-mono text-[9.5px] text-amber-700">
+                                      ({c.priority})
+                                    </span>
+                                  )}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
 
-        {/* Opponents Grid (Mobile 2-col compact) / Arc (Desktop) */}
-        <div className="relative z-10 grid grid-cols-2 gap-2.5 pt-2 sm:block sm:min-h-[200px]">
+              <div>
+                <h4 className="mb-1.5 font-black text-stone-900">🕒 本回合行動紀錄</h4>
+                {roundLogs.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-stone-200 py-4 text-center text-[11px] font-bold text-stone-400">
+                    目前尚無紀錄
+                  </div>
+                ) : (
+                  <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                    {roundLogs.map((log) => (
+                      <div
+                        key={log.id}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold ${
+                          log.tone === 'kill'
+                            ? 'border-rose-200 bg-rose-50 text-rose-900'
+                            : log.tone === 'win'
+                              ? 'border-amber-200 bg-amber-50 text-amber-950'
+                              : log.tone === 'reveal'
+                                ? 'border-indigo-200 bg-indigo-50 text-indigo-950'
+                                : 'border-stone-200 bg-white text-stone-700'
+                        }`}
+                      >
+                        {log.text}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </RuleGuideModal>
+
+      <RuleGuideModal
+        open={rulesOpen}
+        onClose={() => setRulesOpen(false)}
+        title="忍者之夜・規則與全牌庫速查"
+        accentClass="from-indigo-900 to-slate-800"
+      >
+        <div className="space-y-3">
+          <div>
+            <h4 className="mb-1 font-black text-stone-900">🌙 遊戲流程</h4>
+            <ul className="list-disc space-y-0.5 pl-4">
+              <li>每夜發派秘密流派（<strong>蓮花派</strong> vs <strong>仙鶴派</strong>，奇數加入<strong>浪人</strong>）。</li>
+              <li>輪抽挑選 2 張忍者牌保留，其餘傳給旁人。</li>
+              <li>依夜晚階段結算：<strong>密探 → 隱士 → 騙徒（1→6）→ 盲眼刺客 → 上忍</strong>。</li>
+              <li>存活者中最高階級所屬流派獲得榮譽標記；先達 <strong>{gameState.targetScore} 分</strong> 奪冠！</li>
+            </ul>
+          </div>
+          <div>
+            <h4 className="mb-1.5 font-black text-stone-900">🃏 忍者牌效果一覽</h4>
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              {Object.values(NINJA_CARD_DEFS).map((card) => (
+                <div
+                  key={card.type}
+                  className="flex items-start gap-2 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2"
+                >
+                  <span className="mt-0.5 text-base leading-none">{card.emoji}</span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11px] font-black text-stone-900">
+                      <span>{card.name}</span>
+                      {card.priority > 0 && (
+                        <span className="rounded bg-amber-100 px-1 text-[9px] text-amber-800">
+                          順位 {card.priority}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10.5px] leading-snug text-stone-600">
+                      {card.shortDesc}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </RuleGuideModal>
+
+      {/* Moonlit Indigo Tabletop */}
+      <div className="relative min-h-[310px] overflow-hidden rounded-[32px] border-4 border-amber-600/70 bg-radial from-[#1e2654] via-[#121636] to-[#080a1c] px-3 py-3 text-white shadow-xl sm:min-h-[330px] sm:px-6">
+        {/* Subtle full moon emblem */}
+        <div className="pointer-events-none absolute left-1/2 top-1/2 h-44 w-44 -translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-200/8 blur-xl" />
+        <div className="pointer-events-none absolute inset-5 rounded-full border border-amber-300/15" />
+
+        {/* Private toast banner */}
+        <AnimatePresence>
+          {toastMsg && (
+            <motion.div
+              initial={{ opacity: 0, y: -12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              className="pointer-events-none absolute left-1/2 top-2.5 z-30 -translate-x-1/2 whitespace-nowrap rounded-full bg-amber-400 px-4 py-1 text-xs font-black text-slate-950 shadow-lg"
+            >
+              {toastMsg}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Opponents Arc */}
+        <div className="relative z-10 flex min-h-[160px] flex-wrap items-start justify-center gap-2.5 sm:block sm:min-h-[175px]">
           {orderedOpponents.map((opp, idx) => {
             const seat = opponentSeats[idx] || { x: 50, y: 20, side: 'top' };
             const isSelected = selectedTargetIds.includes(opp.id);
             const isActing = activeQueueItem?.playerId === opp.id;
             const clickable = needsTargetPick && opp.alive;
-            const hint = !opp.revealedHouse ? privateHouseHints[opp.id] || null : null;
-            const showReadyBadge =
-              opp.alive &&
-              (gameState.phase === 'draft_1' ||
-                gameState.phase === 'draft_2' ||
-                gameState.phase === 'phase_call');
-
-            const badgeTone = !opp.alive
-              ? 'bg-rose-700 text-white'
-              : clickable
-                ? isSelected
-                  ? 'bg-amber-300 text-slate-950'
-                  : 'bg-amber-400 text-slate-950'
-                : isActing
-                  ? 'bg-amber-400 text-slate-950'
-                  : showReadyBadge && opp.hasSubmitted
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-700 text-white/90';
-
-            const badgeLabel = !opp.alive
-              ? '陣亡'
-              : clickable
-                ? isSelected
-                  ? '已選'
-                  : '選擇'
-                : isActing
-                  ? '行動'
-                  : showReadyBadge
-                    ? opp.hasSubmitted
-                      ? '已定'
-                      : '思考'
-                    : null;
-
-            const badgeIcon = !opp.alive ? (
-              <Skull className="h-3 w-3" />
-            ) : clickable ? (
-              <Target className="h-3 w-3" />
-            ) : isActing ? (
-              <Swords className="h-3 w-3" />
-            ) : showReadyBadge ? (
-              opp.hasSubmitted ? (
-                <Check className="h-3 w-3" />
-              ) : (
-                <Clock className="h-3 w-3" />
-              )
-            ) : null;
 
             return (
               <div
                 key={opp.id}
                 style={{ left: `${seat.x}%`, top: `${seat.y}%` }}
-                className="flex flex-col items-stretch sm:absolute sm:w-[196px] sm:-translate-x-1/2 sm:-translate-y-1/2"
+                className="flex flex-col items-center sm:absolute sm:-translate-x-1/2 sm:-translate-y-1/2"
               >
+                {/* Speech bubble */}
                 {opp.speech && (
                   <div
-                    className={`mb-1 self-center max-w-[160px] truncate rounded-full border px-2.5 py-0.5 text-xs font-black shadow ${speechToneClass(
+                    className={`mb-1 max-w-[135px] truncate rounded-full border px-2 py-0.5 text-[9.5px] font-black shadow ${speechToneClass(
                       opp.speech.tone
                     )}`}
                   >
@@ -939,127 +925,78 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                       sendAction({ type: 'resolve_target', targetId: opp.id });
                     }
                   }}
-                  className={`card-physical relative flex w-full flex-col gap-1.5 rounded-2xl border p-2.5 text-left backdrop-blur-xs transition ${
+                  className={`relative flex items-center gap-1.5 rounded-2xl border px-2.5 py-1.5 backdrop-blur-xs transition ${
                     !opp.alive
-                      ? 'border-rose-400/45 bg-rose-950/60 opacity-65 grayscale-[0.4]'
+                      ? 'border-rose-500/40 bg-rose-950/55 opacity-60 grayscale'
                       : isSelected
-                        ? 'scale-[1.03] border-amber-300 bg-amber-500/30 ring-2 ring-amber-300'
-                        : clickable
-                          ? 'tabletop-target-pulse cursor-pointer border-amber-300 bg-amber-500/18 hover:scale-[1.03]'
-                          : isActing
-                            ? 'border-amber-300 bg-indigo-500/35 ring-2 ring-amber-300/80'
-                            : 'border-amber-200/20 bg-slate-950/65'
+                        ? 'scale-105 border-amber-300 bg-amber-500/30 ring-2 ring-amber-300'
+                        : isActing
+                          ? 'border-amber-300 bg-indigo-500/40 ring-2 ring-amber-300/80'
+                          : clickable
+                            ? 'cursor-pointer border-amber-300/70 bg-slate-900/75 hover:scale-105 hover:bg-amber-500/25'
+                            : 'border-white/15 bg-slate-950/55'
                   }`}
                 >
-                  {badgeLabel && (
-                    <span
-                      className={`absolute -top-2.5 right-2 inline-flex items-center gap-0.5 rounded-full border border-white/25 px-2 py-0.5 text-xs font-black leading-none shadow ${badgeTone}`}
-                    >
-                      {badgeIcon}
-                      <span>{badgeLabel}</span>
-                    </span>
-                  )}
-
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="-my-3 shrink-0 scale-[0.58]">
-                      <CrewmateBody
-                        color={opp.color}
-                        hat={opp.hat}
-                        seed={opp.id}
-                        facing={seat.side === 'right' ? 'left' : 'right'}
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[14px] font-black leading-tight text-white">
-                        {opp.name}
-                      </div>
-                      <div className="mt-1 flex items-center gap-2 text-xs font-bold text-amber-100/85">
-                        <span className="tabular-nums">{opp.handCount}張</span>
-                        <StackedTokenChips count={opp.tokenCount} />
-                      </div>
-                    </div>
-                    <HouseCardView
-                      card={opp.revealedHouse}
-                      size="sm"
-                      privateHint={hint ? { house: hint.house, rank: hint.rank } : null}
+                  <div className="-my-3 scale-[0.54]">
+                    <CrewmateBody
+                      color={opp.color}
+                      hat={opp.hat}
+                      seed={opp.id}
+                      facing={seat.side === 'right' ? 'left' : 'right'}
                     />
                   </div>
-
-                  {hint && (
-                    <div className="flex items-center justify-between gap-1 rounded-lg border border-dashed border-amber-300/55 bg-amber-400/15 px-2 py-0.5 text-xs font-bold text-amber-100">
-                      <span className="inline-flex items-center gap-1 truncate">
-                        <Lock className="h-3 w-3 shrink-0" />
-                        <span>{hint.label}</span>
-                      </span>
-                      {hint.maybeSwapped && (
-                        <span className="inline-flex shrink-0 items-center gap-0.5 text-amber-300">
-                          <AlertTriangle className="h-3 w-3" />
-                          換過
-                        </span>
-                      )}
+                  <div className="text-left">
+                    <div className="flex items-center gap-1 text-[11px] font-black">
+                      <span className="max-w-[70px] truncate">{opp.name}</span>
+                      {!opp.alive && <Skull className="h-3 w-3 text-rose-400" />}
                     </div>
-                  )}
-
-                  {(opp.playedCards || []).length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {(opp.playedCards || []).map((c) => (
-                        <span
-                          key={c.id}
-                          className="inline-flex items-center gap-1 rounded-md bg-black/50 px-1.5 py-0.5 text-xs font-bold text-amber-200"
-                        >
-                          {renderNinjaCardIcon(c.type, 'h-3 w-3')}
-                          <span>{NINJA_CARD_DEFS[c.type].name}</span>
-                          {c.priority ? `(${c.priority})` : ''}
-                        </span>
-                      ))}
+                    <div className="flex items-center gap-1 text-[9.5px] font-bold text-amber-200/90">
+                      <span>🃏{opp.handCount}</span>
+                      <span>🏅{opp.tokenCount}</span>
                     </div>
-                  )}
+                  </div>
+                  <HouseCardView card={opp.revealedHouse} size="sm" />
                 </button>
+
+                {/* Played cards badges */}
+                {(opp.playedCards || []).length > 0 && (
+                  <div className="mt-1 flex gap-1">
+                    {(opp.playedCards || []).map((c) => (
+                      <span
+                        key={c.id}
+                        className="rounded-md bg-black/55 px-1.5 py-0.5 text-[9px] font-black text-amber-200"
+                      >
+                        {NINJA_CARD_DEFS[c.type].emoji}
+                        {NINJA_CARD_DEFS[c.type].name}
+                        {c.priority ? `(${c.priority})` : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
 
-        {/* Center Staggered Discard Pile */}
-        <div className="relative z-10 mt-2.5 flex items-center justify-between gap-2">
-          <DiscardPileButton
-            count={gameState.discardCount}
-            label="中央棄牌疊"
-            sublabel="點牌堆看紀錄"
-            onClick={() => {
-              sfx.click();
-              setActiveSheet('history');
-            }}
-          />
-          {(gameState.phase === 'draft_1' ||
-            gameState.phase === 'draft_2' ||
-            gameState.phase === 'phase_call') && (
-            <span className="rounded-xl border border-white/15 bg-black/35 px-3 py-1.5 text-xs font-black text-amber-200 tabular-nums">
-              {submittedCount}/{aliveCount} 已決定
-            </span>
-          )}
-        </div>
-
         {/* Center Interactive Prompt Strip */}
-        <div className="wood-rim relative z-20 mx-auto mt-2.5 max-w-xl rounded-2xl border border-amber-300/40 bg-slate-950/82 p-3 text-center backdrop-blur-xs">
+        <div className="relative z-20 mx-auto mt-2 max-w-xl rounded-2xl border border-amber-300/35 bg-slate-950/80 p-3 text-center shadow-lg backdrop-blur-xs">
           {/* Phase: Draft 1 / Draft 2 */}
           {(gameState.phase === 'draft_1' || gameState.phase === 'draft_2') && (
-            <div className="space-y-2.5">
-              <div className="text-[14px] font-black text-amber-200">
+            <div className="space-y-2">
+              <div className="text-xs font-black text-amber-200">
                 {me?.hasSubmitted
-                  ? '已選擇完成，等待其他忍者...'
+                  ? '✅ 已選擇！等待其他忍者...'
                   : gameState.phase === 'draft_1'
-                    ? '輪抽 1：選 1 張保留，其餘左傳'
-                    : '輪抽 2：再選 1 張保留，最後 1 張棄置'}
+                    ? '🎴 輪抽 1：選 1 張保留，其餘 2 張左傳給下一位！'
+                    : '🎴 輪抽 2：再選 1 張保留，最後 1 張面朝下棄置！'}
               </div>
               {!me?.hasSubmitted && (
-                <div className="grid grid-cols-3 gap-2">
+                <div className="flex flex-wrap justify-center gap-2">
                   {(privateState?.draftPack || []).map((c) => (
                     <NinjaCardView
                       key={c.id}
                       card={c}
                       interactive
-                      fluid
                       onClick={() => {
                         sfx.click();
                         sendAction({ type: 'draft_pick', cardId: c.id });
@@ -1073,28 +1010,28 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
 
           {/* Phase: Simultaneous Call */}
           {gameState.phase === 'phase_call' && gameState.nightPhase && (
-            <div className="space-y-2.5">
-              <div className="text-[14px] font-black text-amber-200">
+            <div className="space-y-2">
+              <div className="text-xs font-black text-amber-200">
+                {NIGHT_PHASES[gameState.nightPhaseIndex]?.emoji}{' '}
                 {NIGHT_PHASES[gameState.nightPhaseIndex]?.label}階段 —{' '}
                 {NIGHT_PHASES[gameState.nightPhaseIndex]?.desc}
               </div>
               {!me?.alive ? (
-                <div className="text-[13.5px] font-bold text-rose-300">
+                <div className="text-xs font-bold text-rose-300">
                   你已陣亡，等待其他忍者完成行動...
                 </div>
               ) : me.hasSubmitted ? (
-                <div className="text-[13.5px] font-bold text-emerald-300">
-                  已鎖定選擇，等待其他玩家...
+                <div className="text-xs font-bold text-emerald-300">
+                  ✅ 已鎖定選擇，等待其他玩家...
                 </div>
               ) : matchingCallCards.length > 0 ? (
-                <div className="flex flex-col items-center gap-2.5">
-                  <div className="flex flex-wrap justify-center gap-2.5">
+                <div className="flex flex-col items-center gap-2">
+                  <div className="flex justify-center gap-2">
                     {matchingCallCards.map((c) => (
                       <NinjaCardView
                         key={c.id}
                         card={c}
                         interactive
-                        highlighted
                         selected={selectedCallIds.includes(c.id)}
                         onClick={() => {
                           sfx.click();
@@ -1118,7 +1055,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                           cardIds: selectedCallIds,
                         });
                       }}
-                      className="foil-edge relative cursor-pointer overflow-hidden rounded-xl bg-amber-400 px-5 py-2 text-[14px] font-black text-slate-950 hover:bg-amber-300 disabled:opacity-45"
+                      className="cursor-pointer rounded-xl bg-amber-400 px-4 py-1.5 text-xs font-black text-slate-950 hover:bg-amber-300 disabled:opacity-45"
                     >
                       打出所選（{selectedCallIds.length}）
                     </button>
@@ -1128,9 +1065,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                         sfx.click();
                         sendAction({ type: 'phase_call', cardIds: [] });
                       }}
-                      className="cursor-pointer rounded-xl border border-white/25 bg-white/10 px-4 py-2 text-[14px] font-bold text-white hover:bg-white/20"
+                      className="cursor-pointer rounded-xl border border-white/25 bg-white/10 px-4 py-1.5 text-xs font-black text-white hover:bg-white/20"
                     >
-                      跳過
+                      跳過不出（裝死）
                     </button>
                   </div>
                 </div>
@@ -1141,9 +1078,9 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                     sfx.click();
                     sendAction({ type: 'phase_call', cardIds: [] });
                   }}
-                  className="cursor-pointer rounded-xl border border-white/25 bg-white/15 px-5 py-2 text-[14px] font-black text-white hover:bg-white/25"
+                  className="cursor-pointer rounded-xl border border-white/25 bg-white/15 px-5 py-1.5 text-xs font-black text-white hover:bg-white/25"
                 >
-                  無對應牌，確認跳過
+                  無對應牌，按此確認跳過
                 </button>
               )}
             </div>
@@ -1154,44 +1091,42 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
             <div className="space-y-2">
               {isMyResolveTurn ? (
                 activePrompt ? (
-                  <div className="space-y-2.5">
+                  <div className="space-y-2">
                     {activePrompt.kind === 'gravedigger_pick' && (
                       <>
-                        <div className="text-[14px] font-black text-amber-300">
-                          盜墓者：選 1 張棄牌收入手牌
+                        <div className="text-xs font-black text-amber-300">
+                          ⚰️ 盜墓者：選 1 張棄牌收入手牌！
                         </div>
-                        <div className="flex flex-wrap justify-center gap-2">
+                        <div className="flex justify-center gap-2">
                           {(activePrompt.discardOptions || []).map((c) => (
-                            <div key={c.id} className="w-[116px]">
-                              <NinjaCardView
-                                card={c}
-                                interactive
-                                compact
-                                highlighted
-                                onClick={() =>
-                                  sendAction({ type: 'resolve_decision', cardId: c.id })
-                                }
-                              />
-                            </div>
+                            <NinjaCardView
+                              key={c.id}
+                              card={c}
+                              interactive
+                              compact
+                              onClick={() =>
+                                sendAction({ type: 'resolve_decision', cardId: c.id })
+                              }
+                            />
                           ))}
                         </div>
                       </>
                     )}
                     {activePrompt.kind === 'shapeshifter_decide' && (
                       <>
-                        <div className="text-[14px] font-black text-amber-300">
-                          你看到了：
+                        <div className="text-xs font-black text-amber-300">
+                          🎭 你看到了：
                           {(activePrompt.peekedHouses || [])
                             .map((h) => `${h.playerName}＝【${h.house.label}】`)
                             .join(' ／ ')}
                         </div>
-                        <div className="flex flex-wrap justify-center gap-2">
+                        <div className="flex justify-center gap-2">
                           <button
                             type="button"
                             onClick={() =>
                               sendAction({ type: 'resolve_decision', confirm: true })
                             }
-                            className="cursor-pointer rounded-xl bg-amber-400 px-4 py-2 text-[14px] font-black text-slate-950"
+                            className="cursor-pointer rounded-xl bg-amber-400 px-4 py-1.5 text-xs font-black text-slate-950"
                           >
                             秘密對調兩張流派牌
                           </button>
@@ -1200,7 +1135,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                             onClick={() =>
                               sendAction({ type: 'resolve_decision', confirm: false })
                             }
-                            className="cursor-pointer rounded-xl bg-white/15 px-4 py-2 text-[14px] font-bold text-white"
+                            className="cursor-pointer rounded-xl bg-white/15 px-4 py-1.5 text-xs font-black text-white"
                           >
                             不交換
                           </button>
@@ -1209,26 +1144,26 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                     )}
                     {activePrompt.kind === 'troublemaker_decide' && (
                       <>
-                        <div className="text-[14px] font-black text-amber-300">
-                          {activePrompt.peekedHouses[0]?.playerName} 是【
+                        <div className="text-xs font-black text-amber-300">
+                          📢 {activePrompt.peekedHouses[0]?.playerName} 是【
                           {activePrompt.peekedHouses[0]?.house.label}】
                         </div>
-                        <div className="flex flex-wrap justify-center gap-2">
+                        <div className="flex justify-center gap-2">
                           <button
                             type="button"
                             onClick={() =>
                               sendAction({ type: 'resolve_decision', confirm: true })
                             }
-                            className="cursor-pointer rounded-xl bg-rose-600 px-4 py-2 text-[14px] font-black text-white"
+                            className="cursor-pointer rounded-xl bg-rose-500 px-4 py-1.5 text-xs font-black text-white"
                           >
-                            強制翻開公開
+                            強制翻開公開！
                           </button>
                           <button
                             type="button"
                             onClick={() =>
                               sendAction({ type: 'resolve_decision', confirm: false })
                             }
-                            className="cursor-pointer rounded-xl bg-white/15 px-4 py-2 text-[14px] font-bold text-white"
+                            className="cursor-pointer rounded-xl bg-white/15 px-4 py-1.5 text-xs font-black text-white"
                           >
                             保密不翻
                           </button>
@@ -1237,14 +1172,14 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                     )}
                     {activePrompt.kind === 'spirit_merchant_decide' && (
                       <>
-                        <div className="text-[14px] font-black text-amber-300">
-                          {activePrompt.peekedHouses[0]?.playerName} 是【
+                        <div className="text-xs font-black text-amber-300">
+                          🏮 {activePrompt.peekedHouses[0]?.playerName} 是【
                           {activePrompt.peekedHouses[0]?.house.label}】
                           {activePrompt.peekedTokenValue
                             ? `（抽看到 ${activePrompt.peekedTokenValue} 分標記）`
                             : '（對方暫無標記）'}
                         </div>
-                        <div className="flex flex-wrap justify-center gap-2">
+                        <div className="flex justify-center gap-2">
                           <button
                             type="button"
                             disabled={
@@ -1254,16 +1189,16 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                             onClick={() =>
                               sendAction({ type: 'resolve_decision', confirm: true })
                             }
-                            className="cursor-pointer rounded-xl bg-teal-400 px-4 py-2 text-[14px] font-black text-slate-950 disabled:opacity-45"
+                            className="cursor-pointer rounded-xl bg-teal-400 px-4 py-1.5 text-xs font-black text-slate-950 disabled:opacity-45"
                           >
-                            交換 1 枚標記
+                            與他交換 1 枚標記
                           </button>
                           <button
                             type="button"
                             onClick={() =>
                               sendAction({ type: 'resolve_decision', confirm: false })
                             }
-                            className="cursor-pointer rounded-xl bg-white/15 px-4 py-2 text-[14px] font-bold text-white"
+                            className="cursor-pointer rounded-xl bg-white/15 px-4 py-1.5 text-xs font-black text-white"
                           >
                             不交換
                           </button>
@@ -1272,20 +1207,20 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                     )}
                     {activePrompt.kind === 'shinobi_decide' && (
                       <>
-                        <div className="text-[14px] font-black text-amber-300">
-                          上忍查探：{activePrompt.peekedHouses?.[0]?.playerName ?? '目標'} 是【
-                          {activePrompt.peekedHouses?.[0]?.house?.label ?? '未知'}】
+                        <div className="text-xs font-black text-amber-300">
+                          🥷 上忍查探：{activePrompt.peekedHouses?.[0]?.playerName ?? '目標'} 是【
+                          {activePrompt.peekedHouses?.[0]?.house?.label ?? '未知'}】！
                         </div>
-                        <div className="flex flex-wrap justify-center gap-2">
+                        <div className="flex justify-center gap-2">
                           <button
                             type="button"
                             onClick={() => {
                               sfx.click();
                               sendAction({ type: 'resolve_decision', confirm: true });
                             }}
-                            className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-[14px] font-black text-white"
+                            className="cursor-pointer rounded-xl bg-rose-600 px-4 py-1.5 text-xs font-black text-white"
                           >
-                            <Swords className="h-4 w-4" /> 斬殺目標
+                            🗡️ 斬殺他！
                           </button>
                           <button
                             type="button"
@@ -1293,7 +1228,7 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                               sfx.click();
                               sendAction({ type: 'resolve_decision', confirm: false });
                             }}
-                            className="cursor-pointer rounded-xl bg-white/15 px-4 py-2 text-[14px] font-bold text-white"
+                            className="cursor-pointer rounded-xl bg-white/15 px-4 py-1.5 text-xs font-black text-white"
                           >
                             收刀放過
                           </button>
@@ -1302,8 +1237,8 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                     )}
                   </div>
                 ) : activeQueueItem.step === 'decide' ? (
-                  <div className="space-y-2">
-                    <div className="text-[14px] font-black text-amber-300">
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-black text-amber-300">
                       正在同步「{NINJA_CARD_DEFS[activeQueueItem.card.type].name}」查探結果...
                     </div>
                     <button
@@ -1312,18 +1247,18 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                         sfx.click();
                         sendAction({ type: 'resolve_decision', confirm: false });
                       }}
-                      className="cursor-pointer rounded-xl bg-white/15 px-4 py-2 text-[13.5px] font-black text-white hover:bg-white/25"
+                      className="cursor-pointer rounded-xl bg-white/15 px-4 py-1.5 text-xs font-black text-white hover:bg-white/25"
                     >
                       略過決定並繼續
                     </button>
                   </div>
                 ) : (
-                  <div className="space-y-2">
-                    <div className="text-[14px] font-black text-amber-300">
-                      輪到「{NINJA_CARD_DEFS[activeQueueItem.card.type].name}」：
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-black text-amber-300">
+                      輪到你的「{NINJA_CARD_DEFS[activeQueueItem.card.type].name}」發動！
                       {isShapeshifterPick
-                        ? `請點選 2 位發光對手（${selectedTargetIds.length}/2）`
-                        : '請點選上方 1 位發光對手'}
+                        ? `請點選 2 位玩家（已選 ${selectedTargetIds.length}/2）`
+                        : '請點選上方 1 位玩家作為目標'}
                     </div>
                     {isShapeshifterPick && selectedTargetIds.length === 2 && (
                       <button
@@ -1334,21 +1269,19 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                             targetIds: selectedTargetIds,
                           })
                         }
-                        className="cursor-pointer rounded-xl bg-amber-400 px-5 py-2 text-[14px] font-black text-slate-950"
+                        className="cursor-pointer rounded-xl bg-amber-400 px-4 py-1.5 text-xs font-black text-slate-950"
                       >
-                        偷看這兩位對手
+                        偷看這兩位玩家
                       </button>
                     )}
                   </div>
                 )
               ) : (
-                <div className="inline-flex items-center justify-center gap-1.5 text-[13.5px] font-bold text-indigo-100">
-                  {renderNinjaCardIcon(activeQueueItem.card.type, 'h-4 w-4 text-amber-300')}
-                  <span>
-                    等待「{gameState.players[activeQueueItem.playerId]?.name}」結算
-                    {NINJA_CARD_DEFS[activeQueueItem.card.type].name}（順位{' '}
-                    {activeQueueItem.card.priority}）
-                  </span>
+                <div className="text-xs font-bold text-indigo-100">
+                  {NINJA_CARD_DEFS[activeQueueItem.card.type].emoji} 等待「
+                  {gameState.players[activeQueueItem.playerId]?.name}」結算
+                  {NINJA_CARD_DEFS[activeQueueItem.card.type].name}（順位{' '}
+                  {activeQueueItem.card.priority}）...
                 </div>
               )}
             </div>
@@ -1356,12 +1289,11 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
 
           {/* Phase: React Window */}
           {gameState.phase === 'react_window' && gameState.pendingKill && (
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {isReacting ? (
                 <>
-                  <div className="inline-flex items-center gap-1.5 text-[14px] font-black text-rose-300">
-                    <AlertTriangle className="h-4 w-4" />
-                    <span>你即將被「{gameState.pendingKill.sourceLabel}」斬殺！</span>
+                  <div className="text-xs font-black text-rose-300">
+                    ⚡ 警告！你即將被「{gameState.pendingKill.sourceLabel}」斬殺！
                   </div>
                   <div className="flex flex-wrap justify-center gap-2">
                     {(gameState.pendingKill.availableReacts || []).map((rc) => (
@@ -1371,24 +1303,24 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
                         onClick={() =>
                           sendAction({ type: 'react_choice', cardId: rc.id })
                         }
-                        className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-cyan-400 px-4 py-2 text-[14px] font-black text-slate-950"
+                        className="cursor-pointer rounded-xl bg-cyan-400 px-4 py-1.5 text-xs font-black text-slate-950"
                       >
-                        {renderNinjaCardIcon(rc.type, 'h-4 w-4')}
-                        <span>發動{NINJA_CARD_DEFS[rc.type].name}</span>
+                        發動 {NINJA_CARD_DEFS[rc.type].emoji}{' '}
+                        {NINJA_CARD_DEFS[rc.type].name}！
                       </button>
                     ))}
                     <button
                       type="button"
                       onClick={() => sendAction({ type: 'react_choice' })}
-                      className="cursor-pointer rounded-xl bg-white/15 px-4 py-2 text-[14px] font-bold text-white"
+                      className="cursor-pointer rounded-xl bg-white/15 px-4 py-1.5 text-xs font-black text-white"
                     >
                       不發動（接受陣亡）
                     </button>
                   </div>
                 </>
               ) : (
-                <div className="text-[13.5px] font-bold text-amber-200">
-                  等待受襲玩家決定是否打出反制牌...
+                <div className="text-xs font-bold text-amber-200">
+                  ⚡ 等待受襲玩家決定是否打出反制牌...
                 </div>
               )}
             </div>
@@ -1396,432 +1328,182 @@ export const NightOfTheNinjaView: React.FC<NightOfTheNinjaViewProps> = ({
 
           {/* Phase: Round Reveal */}
           {gameState.phase === 'round_reveal' && (
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-center gap-1.5 text-[15px] font-black text-amber-300">
+            <div className="space-y-2">
+              <div className="flex items-center justify-center gap-1.5 text-sm font-black text-amber-300">
                 <Sparkles className="h-4 w-4" />
                 <span>{gameState.lastWinReason}</span>
               </div>
               {gameState.autoNextRound && remainSec !== null ? (
-                <div className="text-[13px] font-bold text-indigo-200 tabular-nums">
+                <div className="text-xs font-bold text-indigo-200">
                   {remainSec}s 後自動進入第 {gameState.round + 1} 夜...
                 </div>
               ) : isHost ? (
                 <button
                   type="button"
                   onClick={() => sendAction({ type: 'next_round' })}
-                  className="cursor-pointer rounded-xl bg-amber-400 px-5 py-2 text-[14px] font-black text-slate-950"
+                  className="cursor-pointer rounded-xl bg-amber-400 px-4 py-1.5 text-xs font-black text-slate-950"
                 >
                   進入第 {gameState.round + 1} 夜
                 </button>
               ) : (
-                <div className="text-[13px] font-bold text-indigo-200">
+                <div className="text-xs font-bold text-indigo-200">
                   等待房主開始下一夜...
                 </div>
               )}
             </div>
           )}
 
+          {/* Recent log line */}
           {latestLog && (
-            <div className="mt-2 border-t border-white/10 pt-1.5 text-xs font-semibold text-indigo-200/90">
+            <div className="mt-2 border-t border-white/10 pt-1.5 text-[10.5px] font-bold text-indigo-200/90">
               {latestLog.text}
-            </div>
-          )}
-        </div>
-
-        {/* Parchment Hold-to-Peek Identity + Tappable Hand Tray */}
-        <div className="wood-rim relative z-10 mt-2.5 rounded-2xl border border-amber-200/35 bg-[#f5efe2] p-2.5 text-stone-900">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <HoldToPeekButton
-              revealed={revealSecret}
-              onChange={(show) => setRevealSecret(show)}
-              hiddenLabel="按住掀角看身分"
-              revealedContent={
-                privateState ? (
-                  <span className="inline-flex items-center gap-1.5">
-                    {renderHouseIcon(privateState.house.house, 'h-4 w-4')}
-                    <span>{privateState.house.label}</span>
-                  </span>
-                ) : (
-                  '載入中'
-                )
-              }
-              revealedClassName={
-                privateState?.house.house === 'lotus'
-                  ? 'bg-teal-700 border-teal-900 text-white'
-                  : privateState?.house.house === 'crane'
-                    ? 'bg-rose-700 border-rose-900 text-white'
-                    : 'bg-amber-600 border-amber-800 text-white'
-              }
-            />
-
-            <div className="inline-flex items-center gap-2 text-[13px] font-black text-amber-900">
-              <StackedTokenChips count={privateState?.honorTokens?.length ?? 0} />
-              <span className="font-mono tabular-nums">
-                {privateState?.totalScore ?? 0}/{gameState.targetScore}
-              </span>
-            </div>
-          </div>
-
-          {(privateState?.hand || []).length > 0 ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {(privateState?.hand || []).map((c) => {
-                const isPlayableNow =
-                  gameState.phase === 'phase_call' &&
-                  Boolean(gameState.nightPhase) &&
-                  c.timing === gameState.nightPhase;
-                const isReactCard = c.timing === 'react';
-                const statusLabel = isPlayableNow
-                  ? '本階段可出'
-                  : isReactCard
-                    ? '反制牌'
-                    : TIMING_LABELS[c.timing] || '待階段';
-                return (
-                  <NinjaCardView
-                    key={c.id}
-                    card={c}
-                    compact
-                    interactive
-                    highlighted={isPlayableNow}
-                    statusLabel={statusLabel}
-                    onClick={() => {
-                      sfx.click();
-                      setInspectedCard(c);
-                      setActiveSheet('card');
-                    }}
-                  />
-                );
-              })}
-            </div>
-          ) : (
-            <div className="py-3 text-center text-[13px] font-bold text-stone-500">
-              {gameState.phase === 'draft_1' || gameState.phase === 'draft_2'
-                ? '輪抽完成後手牌會顯示於此'
-                : '手牌已全數打出'}
             </div>
           )}
         </div>
       </div>
 
-      {/* Unified Bottom Drawer Dock (Chat / Notes / Quick Say collapsed by default!) */}
-      <TabletopDockBar
-        items={[
-          {
-            key: 'chat',
-            label: '聊天',
-            icon: <MessageCircle className="h-4 w-4" />,
-            badge: chat.unreadCount,
-            active: activeSheet === 'chat',
-            onClick: () => {
-              sfx.click();
-              setActiveSheet('chat');
-            },
-          },
-          {
-            key: 'notes',
-            label: '筆記',
-            icon: <ScrollText className="h-4 w-4" />,
-            badge: (privateState?.intelNotes || []).length > 0 ? undefined : 0,
-            active: activeSheet === 'notes',
-            onClick: () => {
-              sfx.click();
-              setActiveSheet('notes');
-            },
-          },
-          {
-            key: 'say',
-            label: '宣告',
-            icon: <Megaphone className="h-4 w-4" />,
-            active: activeSheet === 'say',
-            onClick: () => {
-              sfx.click();
-              setActiveSheet('say');
-            },
-          },
-        ]}
-      />
-
-      {/* Shared Bottom Sheets */}
-      <TabletopSheet
-        open={activeSheet === 'chat'}
-        onClose={() => setActiveSheet(null)}
-        title={
-          <>
-            <MessageCircle className="h-4 w-4" />
-            <span>即時聊天室（第 {gameState.round} 夜）</span>
-          </>
-        }
-        accentClass="bg-slate-900 text-amber-200"
-      >
-        <InGameChatSheetBody
-          chat={chat}
-          currentUserId={currentUserId}
-          readOnly={readOnly}
-        />
-      </TabletopSheet>
-
-      <TabletopSheet
-        open={activeSheet === 'notes'}
-        onClose={() => setActiveSheet(null)}
-        title={
-          <>
-            <Lock className="h-4 w-4" />
-            <span>私密情報筆記</span>
-          </>
-        }
-        accentClass="bg-slate-900 text-amber-200"
-      >
-        {(privateState?.intelNotes || []).length === 0 ? (
-          <div className="py-8 text-center text-[13.5px] font-bold text-stone-400">
-            尚無偷看情報（打出密探／隱士後會記錄於此並標記於對手卡片上）
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {(privateState?.intelNotes || []).map((n) => (
-              <div
-                key={n.id}
-                className="rounded-xl border border-dashed border-amber-400/70 bg-amber-50/70 px-3.5 py-2.5 text-[14px] font-bold text-stone-800"
-              >
-                {n.text}
-              </div>
-            ))}
-          </div>
-        )}
-      </TabletopSheet>
-
-      <TabletopSheet
-        open={activeSheet === 'say'}
-        onClose={() => setActiveSheet(null)}
-        title={
-          <>
-            <Megaphone className="h-4 w-4" />
-            <span>快速宣告</span>
-          </>
-        }
-        accentClass="bg-slate-900 text-amber-200"
-      >
-        <div className="grid grid-cols-2 gap-2.5">
-          {NINJA_QUICK_CHATS.map((q) => (
+      {/* Bottom 3-Column Dock */}
+      <div className="grid gap-2 lg:grid-cols-[240px_1fr_240px]">
+        {/* My Secret House & Honor Tokens */}
+        <div className="rounded-2xl border border-indigo-200 bg-white/95 p-3 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-black text-stone-700">
+              我的秘密身分
+            </span>
             <button
-              key={q.id}
               type="button"
-              onClick={() => {
-                sfx.click();
-                sendAction({ type: 'say', text: q.text, tone: q.tone });
-                setActiveSheet(null);
-              }}
-              className={`cursor-pointer rounded-xl border px-3 py-3 text-[14px] font-black transition hover:brightness-95 active:scale-95 ${speechToneClass(
-                q.tone
-              )}`}
+              onClick={() => setRevealSecret((prev) => !prev)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-bold text-stone-600 hover:bg-stone-200"
             >
-              {q.text}
-            </button>
-          ))}
-        </div>
-      </TabletopSheet>
-
-      <TabletopSheet
-        open={activeSheet === 'card' && Boolean(inspectedCard)}
-        onClose={() => setActiveSheet(null)}
-        title={
-          inspectedCard ? (
-            <>
-              {renderNinjaCardIcon(inspectedCard.type, 'h-5 w-5')}
-              <span>{NINJA_CARD_DEFS[inspectedCard.type].name}</span>
-            </>
-          ) : null
-        }
-        accentClass="bg-indigo-950 text-amber-200"
-      >
-        {inspectedCard && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2 text-[13px]">
-              <span className="rounded-lg bg-indigo-100 px-2.5 py-1 font-bold text-indigo-900">
-                {TIMING_LABELS[inspectedCard.timing] || inspectedCard.timing}
-              </span>
-              {inspectedCard.priority > 0 && (
-                <span className="rounded-lg bg-amber-100 px-2.5 py-1 font-mono font-black text-amber-900">
-                  順位 {inspectedCard.priority}
-                </span>
+              {revealSecret ? (
+                <>
+                  <EyeOff className="h-3 w-3" /> 隱藏
+                </>
+              ) : (
+                <>
+                  <Eye className="h-3 w-3" /> 偷看
+                </>
               )}
-            </div>
-            <p className="text-[15px] font-semibold leading-relaxed text-stone-800">
-              {NINJA_CARD_DEFS[inspectedCard.type].shortDesc}
-            </p>
+            </button>
           </div>
-        )}
-      </TabletopSheet>
-
-      <TabletopSheet
-        open={activeSheet === 'history'}
-        onClose={() => setActiveSheet(null)}
-        title={
-          <>
-            <ScrollText className="h-4 w-4" />
-            <span>第 {gameState.round} 夜・出牌與行動紀錄</span>
-          </>
-        }
-        accentClass="bg-slate-900 text-amber-200"
-      >
-        {(() => {
-          const allLogs = Array.isArray(gameState.logs) ? gameState.logs : [];
-          const roundMarker = `第 ${gameState.round} 夜開始`;
-          let startIdx = 0;
-          for (let i = allLogs.length - 1; i >= 0; i--) {
-            if (allLogs[i]?.text?.includes(roundMarker)) {
-              startIdx = i;
-              break;
-            }
-          }
-          const roundLogs = allLogs.slice(startIdx);
-
-          return (
-            <div className="space-y-4">
-              <div>
-                <h4 className="mb-2 text-[14px] font-black text-stone-900">本回合各玩家已出牌</h4>
-                <div className="space-y-2">
-                  {allOrderedPlayers.map((p) => {
-                    const played = Array.isArray(p.playedCards) ? p.playedCards : [];
-                    return (
-                      <div
-                        key={p.id}
-                        className={`rounded-xl border p-3 ${
-                          p.alive
-                            ? 'border-stone-200 bg-stone-50'
-                            : 'border-rose-200 bg-rose-50/60'
-                        }`}
-                      >
-                        <div className="mb-1.5 flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 text-[14px] font-black text-stone-900">
-                            <span>{p.name}</span>
-                            {p.id === currentUserId && (
-                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">
-                                你
-                              </span>
-                            )}
-                            {!p.alive && (
-                              <span className="rounded bg-rose-100 px-1.5 py-0.5 text-xs text-rose-800">
-                                已陣亡
-                              </span>
-                            )}
-                          </span>
-                          <span className="text-xs font-bold text-stone-500 tabular-nums">
-                            {played.length} 張
-                          </span>
-                        </div>
-                        {played.length === 0 ? (
-                          <div className="text-[13px] font-medium text-stone-400">
-                            本回合尚未打出任何卡牌
-                          </div>
-                        ) : (
-                          <div className="flex flex-wrap gap-1.5">
-                            {played.map((c) => {
-                              const def = NINJA_CARD_DEFS[c.type];
-                              return (
-                                <span
-                                  key={c.id}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[13px] font-black text-indigo-950"
-                                >
-                                  {renderNinjaCardIcon(c.type, 'h-3.5 w-3.5')}
-                                  <span>{def.name}</span>
-                                  {c.priority > 0 && (
-                                    <span className="font-mono text-xs text-amber-700">
-                                      ({c.priority})
-                                    </span>
-                                  )}
-                                </span>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+          {revealSecret && privateState ? (
+            <div className="mt-2 flex items-center gap-2.5">
+              <HouseCardView card={privateState.house} size="md" />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-black text-stone-900">
+                  {privateState.house.label}
+                </div>
+                <div className="mt-1 text-[10.5px] font-bold text-amber-700">
+                  榮譽總分：{privateState.totalScore} / {gameState.targetScore}
+                </div>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {(privateState.honorTokens || []).map((v, i) => (
+                    <span
+                      key={i}
+                      className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-900"
+                    >
+                      {v}
+                    </span>
+                  ))}
+                  {(privateState.honorTokens || []).length === 0 && (
+                    <span className="text-[10px] text-stone-400">尚無標記</span>
+                  )}
                 </div>
               </div>
-
-              <div>
-                <h4 className="mb-2 text-[14px] font-black text-stone-900">本回合行動紀錄</h4>
-                {roundLogs.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-stone-200 py-4 text-center text-[13px] font-bold text-stone-400">
-                    目前尚無紀錄
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    {roundLogs.map((log) => (
-                      <div
-                        key={log.id}
-                        className={`rounded-lg border px-3 py-2 text-[13px] font-bold ${
-                          log.tone === 'kill'
-                            ? 'border-rose-200 bg-rose-50 text-rose-900'
-                            : log.tone === 'win'
-                              ? 'border-amber-200 bg-amber-50 text-amber-950'
-                              : log.tone === 'reveal'
-                                ? 'border-indigo-200 bg-indigo-50 text-indigo-950'
-                                : 'border-stone-200 bg-white text-stone-700'
-                        }`}
-                      >
-                        {log.text}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
             </div>
-          );
-        })()}
-      </TabletopSheet>
+          ) : (
+            <div className="mt-2 flex h-14 items-center justify-center rounded-xl border border-dashed border-stone-200 bg-stone-50 text-xs font-bold text-stone-400">
+              秘密情報已遮蔽
+            </div>
+          )}
+        </div>
 
-      <TabletopSheet
-        open={activeSheet === 'rules'}
-        onClose={() => setActiveSheet(null)}
-        title={
-          <>
-            <BookOpen className="h-4 w-4" />
-            <span>忍者之夜・規則與全牌庫速查</span>
-          </>
-        }
-        accentClass="bg-indigo-950 text-white"
-      >
-        <div className="space-y-4">
-          <div>
-            <h4 className="mb-1.5 text-[14px] font-black text-stone-900">遊戲流程</h4>
-            <ul className="list-disc space-y-1 pl-4 text-[13.5px] text-stone-700">
-              <li>每夜發派秘密流派（<strong>蓮花派</strong> vs <strong>仙鶴派</strong>，奇數加入<strong>浪人</strong>）。</li>
-              <li>輪抽挑選 2 張忍者牌保留，其餘傳給旁人。</li>
-              <li>依夜晚階段結算：<strong>密探 → 隱士 → 騙徒（1→6）→ 盲眼刺客 → 上忍</strong>。</li>
-              <li>存活者中最高階級所屬流派獲得榮譽標記；先達 <strong>{gameState.targetScore} 分</strong> 奪冠。</li>
-            </ul>
+        {/* My Kept Ninja Hand */}
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-indigo-200 bg-white/95 px-3 py-2.5 shadow-xs">
+          <div className="mb-1.5 text-[11px] font-black text-stone-700">
+            我的忍者手牌（{privateState?.hand?.length ?? 0} 張）
           </div>
-          <div>
-            <h4 className="mb-2 text-[14px] font-black text-stone-900">忍者牌效果一覽</h4>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {Object.values(NINJA_CARD_DEFS).map((card) => (
-                <div
-                  key={card.type}
-                  className="flex items-start gap-2.5 rounded-xl border border-stone-200 bg-stone-50 p-2.5"
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {(privateState?.hand || []).map((c) => (
+              <NinjaCardView key={c.id} card={c} compact />
+            ))}
+            {(privateState?.hand || []).length === 0 && (
+              <span className="py-4 text-xs font-bold text-stone-400">
+                {gameState.phase === 'draft_1' || gameState.phase === 'draft_2'
+                  ? '輪抽完成後手牌會顯示於此'
+                  : '手牌已全數打出'}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Private Intel Notebook + Quick Table Talk */}
+        <div className="rounded-2xl border border-indigo-200 bg-white/95 p-2.5 shadow-xs">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="inline-flex items-center gap-1 text-[11px] font-black text-indigo-900">
+              <ScrollText className="h-3.5 w-3.5" /> 情報筆記
+            </span>
+            <button
+              type="button"
+              onClick={() => setChatOpen((prev) => !prev)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-black text-indigo-900"
+            >
+              <MessageSquareQuote className="h-3 w-3" />
+              {chatOpen ? '看筆記' : '宣告'}
+            </button>
+          </div>
+          {chatOpen ? (
+            <div className="grid grid-cols-2 gap-1">
+              {NINJA_QUICK_CHATS.map((q) => (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    sendAction({ type: 'say', text: q.text, tone: q.tone });
+                    setChatOpen(false);
+                  }}
+                  className={`cursor-pointer truncate rounded-lg border px-2 py-1 text-[9.5px] font-black transition hover:brightness-95 ${speechToneClass(
+                    q.tone
+                  )}`}
                 >
-                  <span className="mt-0.5 text-indigo-900">
-                    {renderNinjaCardIcon(card.type, 'h-4.5 w-4.5')}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-[13.5px] font-black text-stone-900">
-                      <span>{card.name}</span>
-                      {card.priority > 0 && (
-                        <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs text-amber-900">
-                          順位 {card.priority}
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-[13px] leading-snug text-stone-600">
-                      {card.shortDesc}
-                    </p>
-                  </div>
-                </div>
+                  {q.text}
+                </button>
               ))}
             </div>
-          </div>
+          ) : (
+            <div className="max-h-20 space-y-1 overflow-y-auto text-[10px] font-semibold text-stone-600">
+              {(privateState?.intelNotes || []).length === 0 ? (
+                <div className="py-3 text-center text-stone-400">
+                  尚無偷看情報（出密探／隱士獲得）
+                </div>
+              ) : (
+                (privateState?.intelNotes || []).map((n) => (
+                  <div
+                    key={n.id}
+                    className="rounded-lg bg-indigo-50/70 px-2 py-1 text-indigo-950"
+                  >
+                    {n.text}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
         </div>
-      </TabletopSheet>
+      </div>
+
+      <InGameChatPanel
+        roomCode={roomCode}
+        bucket={`r${gameState.round}`}
+        currentUserId={currentUserId}
+        currentUserName={room.players[currentUserId]?.name || '玩家'}
+        currentUserColor={room.players[currentUserId]?.color}
+        adapter={adapter}
+        readOnly={readOnly}
+        title={`即時聊天室（第 ${gameState.round} 夜）`}
+        tone="slate"
+        defaultOpen
+      />
     </div>
   );
 };

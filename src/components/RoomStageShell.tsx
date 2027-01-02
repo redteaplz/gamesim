@@ -871,6 +871,7 @@ export const RoomStageShell: React.FC<RoomStageShellProps> = ({
               secretBankEnabled,
               hostQuestionOrder,
               onHostQuestionOrderChange: setHostQuestionOrder,
+              theme,
             });
             return isCardGame ? (
               <React.Fragment key={`${gameId}:${room.meta.historyId ?? 'active'}`}>

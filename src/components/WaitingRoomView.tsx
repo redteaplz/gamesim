@@ -194,7 +194,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   isSpectating = false,
   onOpenSpectator,
 }) => {
-  const isNewYear = theme === 'newyear';
+  const isNewYear = theme === 'newyear' || theme === 'tabletop';
   const isHost = room.meta.hostId === currentUserId;
   const gameId = room.meta.gameId;
   const isMusicQuiz = gameId === 'music-quiz';

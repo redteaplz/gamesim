@@ -1521,9 +1521,11 @@ export class RoomStageEngine {
 
     const snap = this.snapshot;
     const isXmas = snap.theme === 'christmas';
-    const isNewYear = snap.theme === 'newyear';
+    const isNewYear = snap.theme === 'newyear' || snap.theme === 'tabletop';
     const isGarden = Boolean(snap.openPlaza && snap.mapId === 'garden');
-    const isExpandedPlaza = Boolean(snap.openPlaza && !snap.isPlayingStage && !isGarden);
+    const isExpandedPlaza = Boolean(
+      snap.theme === 'tabletop' && snap.openPlaza && !snap.isPlayingStage && !isGarden
+    );
     const w = isExpandedPlaza ? Math.max(viewW, 960) : viewW;
     const h = isExpandedPlaza ? Math.max(viewH, 680) : viewH;
     this.width = w;
@@ -2123,7 +2125,10 @@ export class RoomStageEngine {
           const walkAngle = Math.atan2(res.stepDirY ?? 0, res.stepDirX);
           const autoCatTrail = Boolean(p.isCatForm || p.soupEffects?.includes('cat_form'));
           const autoHappyTrail = Boolean(p.isAcHappy || p.soupEffects?.includes('ac_happy'));
-          const isWinter = snap.theme === 'newyear' || snap.theme === 'christmas';
+          const isWinter =
+            snap.theme === 'newyear' ||
+            snap.theme === 'tabletop' ||
+            snap.theme === 'christmas';
 
           if (autoCatTrail) {
             this.particles.emitPawPrint(fx, fy, walkAngle);

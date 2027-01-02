@@ -1,3 +1,5 @@
+import type { AppThemeId } from './theme';
+
 export type TransportMode = 'firebase' | 'local';
 
 export type RoomStatus = 'waiting' | 'playing' | 'finished';
@@ -170,6 +172,8 @@ export interface RoomMeta {
   preserveHost?: boolean;
   /** When true, host may spawn automated test bots inside this room (including online Firebase mode) */
   testRoom?: boolean;
+  /** Optional per-room theme override (used when opening themed test rooms) */
+  theme?: AppThemeId;
   wardrobeLock?: WardrobeLock | null;
   gardenPlots?: Record<string, GardenPlotRecord | null> | null;
   kickEvent?: KickEvent | null;
@@ -251,7 +255,12 @@ export interface RoomAdapter {
     profile: PlayerProfile,
     settings: Record<string, unknown>,
     maxPlayers?: number,
-    options?: { strictHost?: boolean; fixedCode?: string; testRoom?: boolean }
+    options?: {
+      strictHost?: boolean;
+      fixedCode?: string;
+      testRoom?: boolean;
+      theme?: AppThemeId;
+    }
   ): Promise<RoomData>;
   joinRoom(code: string, profile: PlayerProfile): Promise<RoomData>;
   leaveRoom(code: string, playerId: string): Promise<void>;

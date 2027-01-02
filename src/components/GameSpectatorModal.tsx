@@ -1,12 +1,16 @@
 import React, { Suspense, useMemo, useState } from 'react';
 import { Crown, Eye, Users, X } from 'lucide-react';
 import {
+  LazyDrawGuessTabletopView,
   LazyDrawGuessView,
   LazyMusicQuizView,
+  LazyNightOfTheNinjaTabletopView,
   LazyNightOfTheNinjaView,
+  LazyOneNightWerewolfTabletopView,
   LazyOneNightWerewolfView,
   LazyQuickQuizView,
   LazyTakeFiveView,
+  LazyTimeBombTabletopView,
   LazyTimeBombView,
 } from '../platform/gameLazyViews';
 import { getGameMeta } from '../platform/gameRegistry';
@@ -117,9 +121,13 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
               readOnly
             />
           );
-        case 'one-night-werewolf':
+        case 'one-night-werewolf': {
+          const View =
+            theme === 'tabletop'
+              ? LazyOneNightWerewolfTabletopView
+              : LazyOneNightWerewolfView;
           return (
-            <LazyOneNightWerewolfView
+            <View
               key={viewKey}
               room={room}
               currentUserId={effectiveUid}
@@ -128,9 +136,12 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
               readOnly
             />
           );
-        case 'time-bomb':
+        }
+        case 'time-bomb': {
+          const View =
+            theme === 'tabletop' ? LazyTimeBombTabletopView : LazyTimeBombView;
           return (
-            <LazyTimeBombView
+            <View
               key={viewKey}
               room={room}
               currentUserId={effectiveUid}
@@ -139,9 +150,14 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
               readOnly
             />
           );
-        case 'night-of-the-ninja':
+        }
+        case 'night-of-the-ninja': {
+          const View =
+            theme === 'tabletop'
+              ? LazyNightOfTheNinjaTabletopView
+              : LazyNightOfTheNinjaView;
           return (
-            <LazyNightOfTheNinjaView
+            <View
               key={viewKey}
               room={room}
               currentUserId={effectiveUid}
@@ -150,9 +166,12 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
               readOnly
             />
           );
-        case 'draw-and-guess':
+        }
+        case 'draw-and-guess': {
+          const View =
+            theme === 'tabletop' ? LazyDrawGuessTabletopView : LazyDrawGuessView;
           return (
-            <LazyDrawGuessView
+            <View
               key={viewKey}
               room={room}
               currentUserId={effectiveUid}
@@ -162,6 +181,7 @@ export const GameSpectatorModal: React.FC<GameSpectatorModalProps> = ({
               readOnly
             />
           );
+        }
         case 'music-quiz':
           return (
             <LazyMusicQuizView

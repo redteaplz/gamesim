@@ -11,17 +11,37 @@ export const LazyMusicQuizView = lazy(() =>
 export const LazyTimeBombView = lazy(() =>
   import('../games/time-bomb/TimeBombView').then((m) => ({ default: m.TimeBombView }))
 );
+export const LazyTimeBombTabletopView = lazy(() =>
+  import('../games/time-bomb/TimeBombTabletopView').then((m) => ({
+    default: m.TimeBombTabletopView,
+  }))
+);
 export const LazyNightOfTheNinjaView = lazy(() =>
   import('../games/night-of-the-ninja/NightOfTheNinjaView').then((m) => ({
     default: m.NightOfTheNinjaView,
   }))
 );
+export const LazyNightOfTheNinjaTabletopView = lazy(() =>
+  import('../games/night-of-the-ninja/NightOfTheNinjaTabletopView').then((m) => ({
+    default: m.NightOfTheNinjaTabletopView,
+  }))
+);
 export const LazyDrawGuessView = lazy(() =>
   import('../games/draw-and-guess/DrawGuessView').then((m) => ({ default: m.DrawGuessView }))
+);
+export const LazyDrawGuessTabletopView = lazy(() =>
+  import('../games/draw-and-guess/DrawGuessTabletopView').then((m) => ({
+    default: m.DrawGuessTabletopView,
+  }))
 );
 export const LazyOneNightWerewolfView = lazy(() =>
   import('../games/one-night-werewolf/OneNightWerewolfView').then((m) => ({
     default: m.OneNightWerewolfView,
+  }))
+);
+export const LazyOneNightWerewolfTabletopView = lazy(() =>
+  import('../games/one-night-werewolf/OneNightWerewolfTabletopView').then((m) => ({
+    default: m.OneNightWerewolfTabletopView,
   }))
 );
 export const LazyTakeFiveView = lazy(() =>

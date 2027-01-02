@@ -302,7 +302,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   onLogCatAction,
 }) => {
   const isXmas = theme === 'christmas';
-  const isNewYear = theme === 'newyear';
+  const isNewYear = theme === 'newyear' || theme === 'tabletop';
   const isWaiting = stageMode === 'waiting';
   const isPlayingStage = !isWaiting;
   const openPlaza = isNewYear && isWaiting;
