@@ -125,6 +125,7 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
   theme = 'default',
 }) => {
   const isHost = !readOnly && room.meta.hostId === currentUserId;
+  const isTabletop = theme === 'tabletop';
   const gameState = room.state as unknown as MusicGameState | null;
   const settings = room.meta.settings as unknown as MusicQuizSettings;
   const players = useMemo(
@@ -2088,7 +2089,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
           transition={{ duration: 0.2 }}
-          className="rounded-2xl border border-stone-200/80 bg-white/95 p-3 shadow-lg shadow-violet-100/40 sm:rounded-3xl sm:p-4"
+          className={
+            isTabletop
+              ? 'rounded-3xl border-2 border-amber-400/35 bg-gradient-to-b from-[#1f1630] via-[#191228] to-[#120d1d] p-3 text-white shadow-xl sm:p-5'
+              : 'rounded-2xl border border-stone-200/80 bg-white/95 p-3 shadow-lg shadow-violet-100/40 sm:rounded-3xl sm:p-4'
+          }
         >
           {(autoplayBlocked || audioError) && !isReveal && !hasAudioEnded && (
             <button
@@ -2106,21 +2111,37 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
           {!isReveal ? (
             <div className="space-y-2.5">
               {/* Now Playing + Progressive Masked Hint */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-100 bg-gradient-to-r from-violet-50/90 to-fuchsia-50/70 px-3 py-2">
+              <div
+                className={
+                  isTabletop
+                    ? 'flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300/25 bg-white/8 px-3.5 py-2.5'
+                    : 'flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-100 bg-gradient-to-r from-violet-50/90 to-fuchsia-50/70 px-3 py-2'
+                }
+              >
                 <div className="flex items-center gap-2.5">
                   <div
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-stone-900 text-violet-300 shadow-sm ${
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-stone-950 text-amber-300 ring-2 ring-amber-300/35 shadow-sm ${
                       isAudioPlaying ? 'animate-spin' : ''
                     }`}
                     style={{ animationDuration: '4s' }}
                   >
-                    <Disc3 className="h-5 w-5" />
+                    <Disc3 className="h-5.5 w-5.5" />
                   </div>
                   <div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-violet-600">
-                      <Music className="h-3 w-3" />
+                    <div
+                      className={`flex flex-wrap items-center gap-1.5 font-bold ${
+                        isTabletop ? 'text-xs text-amber-200' : 'text-[10px] text-violet-600'
+                      }`}
+                    >
+                      <Music className="h-3.5 w-3.5" />
                       {isVersus && pickerPlayer && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-violet-200/80 px-1.5 py-0.5 text-violet-900">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 ${
+                            isTabletop
+                              ? 'bg-amber-400/20 text-amber-100'
+                              : 'bg-violet-200/80 text-violet-900'
+                          }`}
+                        >
                           <span>出題者：</span>
                           <CrewmateBadge
                             color={pickerPlayer.color}
@@ -2137,12 +2158,24 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                           : `聽前奏猜歌名（${charCount} 字）`}
                       </span>
                       {showArtistHint && !isPicker && (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-800">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-black ${
+                            isTabletop
+                              ? 'bg-amber-400 text-stone-950'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
                           歌手提示：{track.artistName}
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 font-mono text-sm font-black tracking-widest text-stone-900 sm:text-base">
+                    <div
+                      className={`mt-0.5 font-mono font-black tracking-widest ${
+                        isTabletop
+                          ? 'text-[17px] text-white sm:text-xl'
+                          : 'text-sm text-stone-900 sm:text-base'
+                      }`}
+                    >
                       {isPicker
                         ? `${track.trackName} — ${track.artistName}`
                         : masked}
@@ -2151,22 +2184,83 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                 </div>
 
                 {hasAudioEnded && (
-                  <span className="inline-flex items-center gap-1 rounded-xl bg-stone-100 px-2.5 py-1 text-[11px] font-bold text-stone-500">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-[11px] font-bold ${
+                      isTabletop
+                        ? 'bg-white/10 text-amber-100/80'
+                        : 'bg-stone-100 text-stone-500'
+                    }`}
+                  >
                     已播放完畢
                   </span>
                 )}
               </div>
 
+              {/* Tabletop puts guess input directly below song card for zero-scroll mobile play */}
+              {isTabletop && (
+                <>
+                  {localNudge && !mySolve && !isPicker && (
+                    <div className="rounded-xl border border-amber-300/60 bg-amber-400/20 px-3 py-1.5 text-xs font-extrabold text-amber-100">
+                      {localNudge}
+                    </div>
+                  )}
+                  {isPicker ? (
+                    <div className="flex items-center justify-center gap-2 rounded-xl border border-amber-300/35 bg-white/10 px-3 py-2 text-xs font-extrabold text-amber-100">
+                      <Mic className="h-4 w-4 text-amber-300" />
+                      你是本輪出題者（{solvedCount}/{totalGuessers} 人已猜中）—{' '}
+                      {solvedCount > 0
+                        ? '已確定得分'
+                        : `若無人猜中將扣 ${Math.abs(DJ_ZERO_SOLVER_PENALTY)} 分`}
+                    </div>
+                  ) : mySolve ? (
+                    <div className="flex items-center justify-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3 py-2.5 text-xs font-extrabold text-emerald-100">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-300" />
+                      你已猜中「{stripTrackSubtitles(track.trackName)}」，等待其他玩家...
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={(e) => void handleSubmitGuess(e)}
+                      className="flex gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={guessInput}
+                        onChange={(e) => setGuessInput(e.target.value)}
+                        placeholder="輸入歌名搶答（支援簡繁容錯）"
+                        disabled={remainingMs <= 0}
+                        autoComplete="off"
+                        className="min-h-[44px] min-w-0 flex-1 rounded-xl border-2 border-amber-300/40 bg-white/95 px-3.5 py-2 text-sm font-bold text-stone-900 outline-none transition focus:border-amber-400"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!guessInput.trim() || remainingMs <= 0}
+                        className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 px-4 py-2 text-sm font-black text-stone-950 shadow-sm transition hover:brightness-105 active:scale-95 disabled:opacity-40"
+                      >
+                        <Send className="h-4 w-4" /> 搶答
+                      </button>
+                    </form>
+                  )}
+                </>
+              )}
+
               {/* Live Gartic Guess Chat Feed */}
               <div
                 ref={feedListRef}
-                className="max-h-24 space-y-1 overflow-y-auto rounded-xl border border-stone-100 bg-stone-50/80 px-2.5 py-2 sm:max-h-28"
+                className={
+                  isTabletop
+                    ? 'max-h-24 space-y-1 overflow-y-auto rounded-xl border border-white/10 bg-black/30 px-2.5 py-2 sm:max-h-28'
+                    : 'max-h-24 space-y-1 overflow-y-auto rounded-xl border border-stone-100 bg-stone-50/80 px-2.5 py-2 sm:max-h-28'
+                }
               >
                 {guessFeed.length === 0 ? (
-                  <p className="py-1 text-center text-[11px] font-medium text-stone-400">
+                  <p
+                    className={`py-1 text-center text-xs font-medium ${
+                      isTabletop ? 'text-amber-100/65' : 'text-stone-400'
+                    }`}
+                  >
                     {isPicker
-                      ? '大家正在猜你的歌！有人猜中你也能拿分，沒人猜中會扣分喔 👀'
-                      : '在下方輸入歌名搶答！猜錯會顯示在這裡，猜中會自動保密並加分 🎯'}
+                      ? '大家正在猜你的歌！有人猜中你也能拿分'
+                      : '輸入歌名搶答，猜中自動保密並計分'}
                   </p>
                 ) : (
                   guessFeed.map((item) => {
@@ -2176,8 +2270,12 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                         key={item.id}
                         className={`flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-xs ${
                           item.kind === 'solved'
-                            ? 'bg-emerald-100/90 font-extrabold text-emerald-900'
-                            : 'text-stone-700'
+                            ? isTabletop
+                              ? 'bg-emerald-500/25 font-extrabold text-emerald-100'
+                              : 'bg-emerald-100/90 font-extrabold text-emerald-900'
+                            : isTabletop
+                              ? 'text-white/90'
+                              : 'text-stone-700'
                         }`}
                       >
                         <CrewmateBadge
@@ -2186,13 +2284,23 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                           seed={item.uid}
                           size="xs"
                         />
-                        <span className="font-bold text-stone-900">
+                        <span
+                          className={`font-bold ${
+                            isTabletop ? 'text-amber-200' : 'text-stone-900'
+                          }`}
+                        >
                           {item.name}
                         </span>
                         {item.kind === 'solved' ? (
-                          <span className="text-emerald-700">{item.text}</span>
+                          <span className={isTabletop ? 'text-emerald-200' : 'text-emerald-700'}>
+                            {item.text}
+                          </span>
                         ) : (
-                          <span className="truncate text-stone-600">
+                          <span
+                            className={`truncate ${
+                              isTabletop ? 'text-white/80' : 'text-stone-600'
+                            }`}
+                          >
                             ：{item.text}
                           </span>
                         )}
@@ -2202,61 +2310,64 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                 )}
               </div>
 
-              {/* Private Close / Artist Nudge */}
-              {localNudge && !mySolve && !isPicker && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-800">
-                  {localNudge}
-                </div>
-              )}
-
-              {/* Guess Input Bar or DJ Banner */}
-              {isPicker ? (
-                <div className="flex items-center justify-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-extrabold text-violet-900">
-                  <Mic className="h-4 w-4 text-violet-600" />
-                  你是本輪出題者（{solvedCount}/{totalGuessers} 人已猜中）—{' '}
-                  {solvedCount > 0
-                    ? '已確定得分！'
-                    : `目前無人答對，若無人猜中將扣 ${Math.abs(DJ_ZERO_SOLVER_PENALTY)} 分`}
-                </div>
-              ) : mySolve ? (
-                <div className="flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-extrabold text-emerald-800">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  你已猜中「{stripTrackSubtitles(track.trackName)}」（
-                  {formatSeconds(
-                    Math.min(
-                      timeLimitMs,
-                      Math.max(
-                        0,
-                        typeof mySolve.answeredAt === 'number'
-                          ? mySolve.answeredAt - gameState.roundStartedAt
-                          : (mySolve.elapsedMs ?? 0)
-                      )
-                    )
+              {/* Classic layout keeps input below feed for non-tabletop themes */}
+              {!isTabletop && (
+                <>
+                  {localNudge && !mySolve && !isPicker && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-800">
+                      {localNudge}
+                    </div>
                   )}
-                  ），等待其他玩家作答...
-                </div>
-              ) : (
-                <form
-                  onSubmit={(e) => void handleSubmitGuess(e)}
-                  className="flex gap-2"
-                >
-                  <input
-                    type="text"
-                    value={guessInput}
-                    onChange={(e) => setGuessInput(e.target.value)}
-                    placeholder="輸入歌名猜猜看（支援簡繁容錯，按 Enter 送出）"
-                    disabled={remainingMs <= 0}
-                    autoComplete="off"
-                    className="min-w-0 flex-1 rounded-xl border-2 border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-bold text-stone-900 outline-none transition focus:border-violet-500 focus:bg-white sm:text-sm"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!guessInput.trim() || remainingMs <= 0}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-4 py-2 text-xs font-black text-white shadow-sm transition hover:brightness-105 active:scale-95 disabled:opacity-40 sm:text-sm"
-                  >
-                    <Send className="h-3.5 w-3.5" /> 搶答
-                  </button>
-                </form>
+
+                  {isPicker ? (
+                    <div className="flex items-center justify-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-extrabold text-violet-900">
+                      <Mic className="h-4 w-4 text-violet-600" />
+                      你是本輪出題者（{solvedCount}/{totalGuessers} 人已猜中）—{' '}
+                      {solvedCount > 0
+                        ? '已確定得分！'
+                        : `目前無人答對，若無人猜中將扣 ${Math.abs(DJ_ZERO_SOLVER_PENALTY)} 分`}
+                    </div>
+                  ) : mySolve ? (
+                    <div className="flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-extrabold text-emerald-800">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      你已猜中「{stripTrackSubtitles(track.trackName)}」（
+                      {formatSeconds(
+                        Math.min(
+                          timeLimitMs,
+                          Math.max(
+                            0,
+                            typeof mySolve.answeredAt === 'number'
+                              ? mySolve.answeredAt - gameState.roundStartedAt
+                              : (mySolve.elapsedMs ?? 0)
+                          )
+                        )
+                      )}
+                      ），等待其他玩家作答...
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={(e) => void handleSubmitGuess(e)}
+                      className="flex gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={guessInput}
+                        onChange={(e) => setGuessInput(e.target.value)}
+                        placeholder="輸入歌名猜猜看（支援簡繁容錯，按 Enter 送出）"
+                        disabled={remainingMs <= 0}
+                        autoComplete="off"
+                        className="min-w-0 flex-1 rounded-xl border-2 border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-bold text-stone-900 outline-none transition focus:border-violet-500 focus:bg-white sm:text-sm"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!guessInput.trim() || remainingMs <= 0}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-4 py-2 text-xs font-black text-white shadow-sm transition hover:brightness-105 active:scale-95 disabled:opacity-40 sm:text-sm"
+                      >
+                        <Send className="h-3.5 w-3.5" /> 搶答
+                      </button>
+                    </form>
+                  )}
+                </>
               )}
 
               {isHost && (
@@ -2264,7 +2375,11 @@ export const MusicQuizView: React.FC<MusicQuizViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleReveal()}
-                    className="rounded-xl border border-stone-200 bg-white px-3 py-1 text-[11px] font-bold text-stone-600 transition hover:bg-stone-50"
+                    className={
+                      isTabletop
+                        ? 'rounded-xl border border-amber-300/35 bg-white/10 px-3 py-1.5 text-xs font-bold text-amber-100 transition hover:bg-white/20'
+                        : 'rounded-xl border border-stone-200 bg-white px-3 py-1 text-[11px] font-bold text-stone-600 transition hover:bg-stone-50'
+                    }
                   >
                     提前揭曉歌名
                   </button>

@@ -1,27 +1,33 @@
 import React, { useState } from 'react';
-import { Bot, FlaskConical, Loader2, Play } from 'lucide-react';
+import { Bot, FlaskConical, Loader2, Palette, Play } from 'lucide-react';
 import { GAME_REGISTRY, getGameMeta } from '../platform/gameRegistry';
+import { APP_THEMES, type AppThemeId } from '../platform/theme';
 
 interface AdminTestRoomCardProps {
   opening: boolean;
   defaultHostName: string;
+  defaultTheme: AppThemeId;
   onOpenTestRoom: (options: {
     gameId: string;
     hostName: string;
     maxPlayers: number;
     botCount: number;
+    theme: AppThemeId;
   }) => Promise<void>;
 }
 
 export const AdminTestRoomCard: React.FC<AdminTestRoomCardProps> = ({
   opening,
   defaultHostName,
+  defaultTheme,
   onOpenTestRoom,
 }) => {
   const [gameId, setGameId] = useState<string>('take-five');
   const [hostName, setHostName] = useState<string>(defaultHostName || '測試房主');
   const [botCount, setBotCount] = useState<number>(3);
   const [maxPlayers, setMaxPlayers] = useState<number>(8);
+  const [themeOverride, setThemeOverride] = useState<AppThemeId | null>(null);
+  const selectedTheme = themeOverride ?? defaultTheme;
 
   const meta = getGameMeta(gameId);
   const minForGame = Math.max(2, meta.minPlayers);
@@ -48,7 +54,7 @@ export const AdminTestRoomCard: React.FC<AdminTestRoomCardProps> = ({
           </div>
           <h2 className="mt-2 text-lg font-black">開啟測試房間（可加入測試機器人）</h2>
           <p className="mt-1 text-xs text-indigo-100/80">
-            支援全部 7 款遊戲！加入的測試機器人會自動就座準備，進入遊戲後也會自動進行簡易操作，方便快速驗證多人流程。進房後仍可繼續點「投放模擬玩家」追加機器人。
+            支援全部 7 款遊戲與獨立佈景主題選擇！加入的測試機器人會自動就座準備，進入遊戲後也會自動進行簡易操作。進房後仍可繼續點「投放模擬玩家」追加機器人。
           </p>
         </div>
         <div className="rounded-2xl bg-white/10 px-3 py-2 text-right">
@@ -84,6 +90,34 @@ export const AdminTestRoomCard: React.FC<AdminTestRoomCardProps> = ({
             </button>
           );
         })}
+      </div>
+
+      {/* Room Theme Picker */}
+      <div className="mt-3 rounded-2xl border border-white/10 bg-white/5 p-2.5">
+        <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-indigo-100">
+          <Palette className="h-3.5 w-3.5 text-amber-300" />
+          <span>測試房間佈景主題（不影響全站目前主題）</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {APP_THEMES.map((t) => {
+            const active = t.id === selectedTheme;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setThemeOverride(t.id)}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                  active
+                    ? 'bg-amber-400 text-stone-950 shadow-sm'
+                    : 'bg-white/10 text-indigo-100 hover:bg-white/20'
+                }`}
+              >
+                <span>{t.emoji}</span>
+                <span>{t.name}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-4">
@@ -147,6 +181,7 @@ export const AdminTestRoomCard: React.FC<AdminTestRoomCardProps> = ({
                 hostName: hostName.trim() || defaultHostName || '測試房主',
                 maxPlayers: clampedMax,
                 botCount: clampedBots,
+                theme: selectedTheme,
               })
             }
             className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-400 to-sky-400 px-4 py-2.5 text-sm font-black text-stone-950 shadow-md transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60"

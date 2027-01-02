@@ -125,6 +125,30 @@ export interface NinjaLogItem {
   at: number;
 }
 
+export interface NinjaPhaseSummary {
+  id: string;
+  round: number;
+  phase: NinjaPhaseKind;
+  label: string;
+  plays: Array<{
+    playerId: string;
+    playerName: string;
+    card: NinjaCardInstance;
+  }>;
+  at: number;
+}
+
+export interface NinjaFxEvent {
+  id: string;
+  kind: 'kill' | 'swap_house' | 'swap_token' | 'steal_token' | 'reflect';
+  title: string;
+  subtitle: string;
+  actorId?: string;
+  targetIds: string[];
+  swapNames?: [string, string];
+  at: number;
+}
+
 /**
  * Public game state synced to rooms/$code/state.
  * ZERO unrevealed House identities, hand cards, or token values!
@@ -146,6 +170,10 @@ export interface NinjaGameState {
   activeQueueIdx: number;
   /** Set while waiting for Mirror Monk / Martyr decision */
   pendingKill: PendingKill | null;
+  /** Most recent night phase card reveal summary so everyone sees who played what */
+  lastPhaseSummary?: NinjaPhaseSummary | null;
+  /** Most recent public visual FX cue (kill slash, card swap, token swap/steal, reflect) */
+  lastFx?: NinjaFxEvent | null;
   /** Public discard pile count */
   discardCount: number;
   /** Last round winner summary */

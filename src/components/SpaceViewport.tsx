@@ -49,7 +49,7 @@ export const SpaceViewport: React.FC<SpaceViewportProps> = ({
   const isLeft = side === 'left';
   const stars = isLeft ? LEFT_STARS : RIGHT_STARS;
 
-  if (theme === 'newyear') {
+  if (theme === 'newyear' || theme === 'tabletop') {
     return (
       <div
         className="relative h-8 w-20 overflow-hidden rounded-lg border-2 border-[#d49a3a] bg-gradient-to-b from-[#0b071e] via-[#26123b] to-[#5e1f3a] shadow-[inset_0_2px_8px_rgba(0,0,0,0.65),0_1px_0_rgba(253,224,71,0.28)] sm:h-11 sm:w-28 sm:rounded-xl md:w-36"

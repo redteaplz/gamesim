@@ -490,5 +490,109 @@ describe('ninjaLogic', () => {
     ).toBe(true);
     expect(hostSecret.tokensByPlayer[actorId][0]).toBe(peekedVal);
     expect(hostSecret.tokensByPlayer[targetId][prompt!.peekedTokenIndex!]).toBe(1);
+    expect(state.lastFx?.kind).toBe('swap_token');
+    expect(state.lastFx?.swapNames).toEqual([
+      state.players[actorId].name,
+      state.players[targetId].name,
+    ]);
+  });
+
+  it('records lastPhaseSummary on phase reveal and emits kill / swap_house / reflect FX events', () => {
+    const players = makePlayers(4);
+    const { state, hostSecret, privateStates } = createInitialNinjaGame(
+      players,
+      { targetScore: 10, actionTimeSec: 25, autoNextRound: true },
+      1000
+    );
+    const [p1, p2, p3, p4] = players.map((p) => p.id);
+
+    // 1. Phase call -> beginPhaseResolve records lastPhaseSummary & reveal log
+    state.phase = 'phase_call';
+    state.nightPhase = 'spy';
+    state.nightPhaseIndex = 0;
+    hostSecret.callChoices = {};
+    hostSecret.hands[p1] = [{ id: 'spy_1', type: 'spy', timing: 'spy', priority: 6 }];
+    hostSecret.hands[p2] = [{ id: 'spy_2', type: 'spy', timing: 'spy', priority: 6 }];
+    hostSecret.hands[p3] = [];
+    hostSecret.hands[p4] = [];
+
+    expect(
+      applyNinjaAction(state, hostSecret, privateStates, { uid: p1, type: 'phase_call', cardIds: ['spy_1'] }, 1500)
+    ).toBe(true);
+    expect(
+      applyNinjaAction(state, hostSecret, privateStates, { uid: p2, type: 'phase_call', cardIds: ['spy_2'] }, 1600)
+    ).toBe(true);
+    expect(
+      applyNinjaAction(state, hostSecret, privateStates, { uid: p3, type: 'phase_call', cardIds: [] }, 1700)
+    ).toBe(true);
+    expect(
+      applyNinjaAction(state, hostSecret, privateStates, { uid: p4, type: 'phase_call', cardIds: [] }, 1800)
+    ).toBe(true);
+
+    expect(state.lastPhaseSummary?.phase).toBe('spy');
+    expect(state.lastPhaseSummary?.plays).toHaveLength(2);
+    expect(state.logs.some((l) => l.tone === 'reveal' && l.text.includes('密探(6)'))).toBe(true);
+
+    // 2. Kill FX
+    state.phase = 'phase_resolve';
+    state.nightPhase = 'blind_assassin';
+    state.activeQueueIdx = 0;
+    state.playQueue = [
+      {
+        playerId: p1,
+        card: { id: 'ba_1', type: 'blind_assassin', timing: 'blind_assassin', priority: 1 },
+        resolved: false,
+        step: 'pick_target',
+      },
+    ];
+    hostSecret.hands[p2] = [];
+    expect(
+      applyNinjaAction(state, hostSecret, privateStates, { uid: p1, type: 'resolve_target', targetId: p2 }, 2000)
+    ).toBe(true);
+    expect(state.lastFx?.kind).toBe('kill');
+    expect(state.lastFx?.targetIds).toEqual([p2]);
+
+    // 3. Mirror Monk Reflect FX
+    state.phase = 'react_window';
+    state.pendingKill = {
+      attackerId: p1,
+      targetId: p3,
+      sourceLabel: '測試刺客',
+      availableReacts: [{ id: 'mm_1', type: 'mirror_monk', timing: 'react', priority: 0 }],
+      expiresAt: 15000,
+    };
+    hostSecret.hands[p3] = [{ id: 'mm_1', type: 'mirror_monk', timing: 'react', priority: 0 }];
+    expect(
+      applyNinjaAction(state, hostSecret, privateStates, { uid: p3, type: 'react_choice', cardId: 'mm_1' }, 2500)
+    ).toBe(true);
+    expect(state.lastFx?.kind).toBe('reflect');
+    expect(state.lastFx?.targetIds).toEqual([p1]);
+
+    // 4. Shapeshifter house swap FX
+    state.players[p1].alive = true;
+    state.players[p2].alive = true;
+    state.phase = 'phase_resolve';
+    state.nightPhase = 'trickster';
+    state.activeQueueIdx = 0;
+    state.playQueue = [
+      {
+        playerId: p4,
+        card: { id: 'ss_fx', type: 'shapeshifter', timing: 'trickster', priority: 1 },
+        resolved: false,
+        step: 'decide',
+        peekTargetIds: [p1, p2],
+      },
+    ];
+    privateStates[p4].activePrompt = {
+      kind: 'shapeshifter_decide',
+      cardId: 'ss_fx',
+      targetIds: [p1, p2],
+      peekedHouses: [],
+    };
+    expect(
+      applyNinjaAction(state, hostSecret, privateStates, { uid: p4, type: 'resolve_decision', confirm: true }, 3000)
+    ).toBe(true);
+    expect(state.lastFx?.kind).toBe('swap_house');
+    expect(state.lastFx?.targetIds).toEqual([p1, p2]);
   });
 });

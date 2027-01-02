@@ -1,15 +1,20 @@
 import React from 'react';
 import {
   LazyDrawGuessSettingsPanel,
+  LazyDrawGuessTabletopView,
   LazyDrawGuessView,
   LazyMusicQuizView,
   LazyNinjaSettingsPanel,
+  LazyNightOfTheNinjaTabletopView,
   LazyNightOfTheNinjaView,
+  LazyOneNightWerewolfTabletopView,
   LazyOneNightWerewolfView,
   LazyQuickQuizView,
   LazyTakeFiveSettingsPanel,
+  LazyTakeFiveTabletopView,
   LazyTakeFiveView,
   LazyTimeBombSettingsPanel,
+  LazyTimeBombTabletopView,
   LazyTimeBombView,
   LazyWerewolfSettingsPanel,
 } from './gameLazyViews';
@@ -18,6 +23,7 @@ import {
   buildGameFeedClearPatch,
   buildReturnToWaitingPlayersPatch,
 } from './plazaRewards';
+import type { AppThemeId } from './theme';
 import type { GameModuleMeta, PlayerState, RoomAdapter, RoomData } from './types';
 import type { MusicTrack } from '../games/music-quiz/types';
 import type { QuizQuestion } from '../games/quick-quiz/types';
@@ -41,6 +47,7 @@ export interface GameModuleRenderContext {
   secretBankEnabled?: boolean;
   hostQuestionOrder: string[];
   onHostQuestionOrderChange: (order: string[]) => void;
+  theme?: AppThemeId;
 }
 
 export interface GameSettingsPanelContext {
@@ -154,6 +161,7 @@ export const GAME_MODULES: Record<string, GameModule> = {
         secretBankEnabled={ctx.secretBankEnabled}
         hostQuestionOrder={ctx.hostQuestionOrder}
         onHostQuestionOrderChange={ctx.onHostQuestionOrderChange}
+        theme={ctx.theme}
       />
     ),
   }),
@@ -174,6 +182,7 @@ export const GAME_MODULES: Record<string, GameModule> = {
         onTurntableSpinningChange={ctx.onTurntableSpinningChange}
         onRemainingSecChange={ctx.onRemainingSecChange}
         onRegisterNextAction={ctx.onRegisterNextAction}
+        theme={ctx.theme}
       />
     ),
   }),
@@ -209,17 +218,20 @@ export const GAME_MODULES: Record<string, GameModule> = {
         onChange={(patch) => ctx.onChange(patch as unknown as Record<string, unknown>)}
       />
     ),
-    renderGameView: (ctx) => (
-      <LazyTimeBombView
-        room={ctx.room}
-        currentUserId={ctx.currentUserId}
-        adapter={ctx.adapter}
-        onBackToLobby={() => void ctx.onLeave()}
-        onReturnToWaiting={ctx.onReturnToWaiting}
-        onReturnToRoom={ctx.onReturnToRoom}
-        onReplay={ctx.onReplay}
-      />
-    ),
+    renderGameView: (ctx) => {
+      const View = ctx.theme === 'tabletop' ? LazyTimeBombTabletopView : LazyTimeBombView;
+      return (
+        <View
+          room={ctx.room}
+          currentUserId={ctx.currentUserId}
+          adapter={ctx.adapter}
+          onBackToLobby={() => void ctx.onLeave()}
+          onReturnToWaiting={ctx.onReturnToWaiting}
+          onReturnToRoom={ctx.onReturnToRoom}
+          onReplay={ctx.onReplay}
+        />
+      );
+    },
   }),
   'night-of-the-ninja': makeModule('night-of-the-ninja', {
     usesStage: false,
@@ -254,17 +266,21 @@ export const GAME_MODULES: Record<string, GameModule> = {
         onChange={(patch) => ctx.onChange(patch as unknown as Record<string, unknown>)}
       />
     ),
-    renderGameView: (ctx) => (
-      <LazyNightOfTheNinjaView
-        room={ctx.room}
-        currentUserId={ctx.currentUserId}
-        adapter={ctx.adapter}
-        onBackToLobby={() => void ctx.onLeave()}
-        onReturnToWaiting={ctx.onReturnToWaiting}
-        onReturnToRoom={ctx.onReturnToRoom}
-        onReplay={ctx.onReplay}
-      />
-    ),
+    renderGameView: (ctx) => {
+      const View =
+        ctx.theme === 'tabletop' ? LazyNightOfTheNinjaTabletopView : LazyNightOfTheNinjaView;
+      return (
+        <View
+          room={ctx.room}
+          currentUserId={ctx.currentUserId}
+          adapter={ctx.adapter}
+          onBackToLobby={() => void ctx.onLeave()}
+          onReturnToWaiting={ctx.onReturnToWaiting}
+          onReturnToRoom={ctx.onReturnToRoom}
+          onReplay={ctx.onReplay}
+        />
+      );
+    },
   }),
   'draw-and-guess': makeModule('draw-and-guess', {
     usesStage: false,
@@ -301,17 +317,20 @@ export const GAME_MODULES: Record<string, GameModule> = {
         onChange={(patch) => ctx.onChange(patch as unknown as Record<string, unknown>)}
       />
     ),
-    renderGameView: (ctx) => (
-      <LazyDrawGuessView
-        room={ctx.room}
-        currentUserId={ctx.currentUserId}
-        adapter={ctx.adapter}
-        onBackToLobby={ctx.onReturnToWaiting}
-        onLeave={ctx.onLeave}
-        onReturnToRoom={ctx.onReturnToRoom}
-        onReplay={ctx.onReplay}
-      />
-    ),
+    renderGameView: (ctx) => {
+      const View = ctx.theme === 'tabletop' ? LazyDrawGuessTabletopView : LazyDrawGuessView;
+      return (
+        <View
+          room={ctx.room}
+          currentUserId={ctx.currentUserId}
+          adapter={ctx.adapter}
+          onBackToLobby={ctx.onReturnToWaiting}
+          onLeave={ctx.onLeave}
+          onReturnToRoom={ctx.onReturnToRoom}
+          onReplay={ctx.onReplay}
+        />
+      );
+    },
   }),
   'one-night-werewolf': makeModule('one-night-werewolf', {
     usesStage: false,
@@ -345,17 +364,23 @@ export const GAME_MODULES: Record<string, GameModule> = {
         onChange={(patch) => ctx.onChange(patch as unknown as Record<string, unknown>)}
       />
     ),
-    renderGameView: (ctx) => (
-      <LazyOneNightWerewolfView
-        room={ctx.room}
-        currentUserId={ctx.currentUserId}
-        adapter={ctx.adapter}
-        onBackToLobby={() => void ctx.onLeave()}
-        onReturnToWaiting={ctx.onReturnToWaiting}
-        onReturnToRoom={ctx.onReturnToRoom}
-        onReplay={ctx.onReplay}
-      />
-    ),
+    renderGameView: (ctx) => {
+      const View =
+        ctx.theme === 'tabletop'
+          ? LazyOneNightWerewolfTabletopView
+          : LazyOneNightWerewolfView;
+      return (
+        <View
+          room={ctx.room}
+          currentUserId={ctx.currentUserId}
+          adapter={ctx.adapter}
+          onBackToLobby={() => void ctx.onLeave()}
+          onReturnToWaiting={ctx.onReturnToWaiting}
+          onReturnToRoom={ctx.onReturnToRoom}
+          onReplay={ctx.onReplay}
+        />
+      );
+    },
   }),
   'take-five': makeModule('take-five', {
     usesStage: false,
@@ -389,17 +414,20 @@ export const GAME_MODULES: Record<string, GameModule> = {
         onChange={(patch) => ctx.onChange(patch as unknown as Record<string, unknown>)}
       />
     ),
-    renderGameView: (ctx) => (
-      <LazyTakeFiveView
-        room={ctx.room}
-        currentUserId={ctx.currentUserId}
-        adapter={ctx.adapter}
-        onBackToLobby={() => void ctx.onLeave()}
-        onReturnToWaiting={ctx.onReturnToWaiting}
-        onReturnToRoom={ctx.onReturnToRoom}
-        onReplay={ctx.onReplay}
-      />
-    ),
+    renderGameView: (ctx) => {
+      const View = ctx.theme === 'tabletop' ? LazyTakeFiveTabletopView : LazyTakeFiveView;
+      return (
+        <View
+          room={ctx.room}
+          currentUserId={ctx.currentUserId}
+          adapter={ctx.adapter}
+          onBackToLobby={() => void ctx.onLeave()}
+          onReturnToWaiting={ctx.onReturnToWaiting}
+          onReturnToRoom={ctx.onReturnToRoom}
+          onReplay={ctx.onReplay}
+        />
+      );
+    },
   }),
 };
 

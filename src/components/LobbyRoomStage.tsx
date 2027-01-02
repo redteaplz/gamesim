@@ -43,6 +43,7 @@ import type {
 import { formatScore, sfx } from '../platform/utils';
 import { RoomStageEngine } from '../stage/pixi/RoomStageEngine';
 import type {
+  CameraFrameState,
   GardenVisualState,
   PixiPlayerSnapshot,
   PixiStageSnapshot,
@@ -301,7 +302,7 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   onLogCatAction,
 }) => {
   const isXmas = theme === 'christmas';
-  const isNewYear = theme === 'newyear';
+  const isNewYear = theme === 'newyear' || theme === 'tabletop';
   const isWaiting = stageMode === 'waiting';
   const isPlayingStage = !isWaiting;
   const openPlaza = isNewYear && isWaiting;
@@ -489,6 +490,13 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
   } | null>(null);
   const [kickElapsed, setKickElapsed] = useState(0);
   const [stageError, setStageError] = useState<string | null>(null);
+  const [isMapExpanded, setIsMapExpanded] = useState(false);
+  const worldOverlayRef = useRef<HTMLDivElement | null>(null);
+  const minimapViewportRef = useRef<HTMLDivElement | null>(null);
+  const zoomLabelRef = useRef<HTMLSpanElement | null>(null);
+  const cameraZoomRef = useRef(1);
+  const cameraViewHRef = useRef(0);
+  const minimapExpandedRef = useRef(false);
 
   // Refs for latest interaction handlers called directly by PixiJS pointer events
   const handlersRef = useRef<{
@@ -521,30 +529,86 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
       onDogClick: (dogXPct, dogYPct) => handlersRef.current.onDogClick(dogXPct, dogYPct),
       onPlayerClick: (playerId) => handlersRef.current.onPlayerClick(playerId),
       onInitError: (msg) => setStageError(msg),
+      onCameraFrame: (cam: CameraFrameState) => {
+        cameraZoomRef.current = cam.isExpanded ? cam.zoom : 1;
+        cameraViewHRef.current = cam.viewH;
+        const overlayEl = worldOverlayRef.current;
+        if (overlayEl) {
+          if (cam.isExpanded) {
+            overlayEl.style.width = `${cam.worldW}px`;
+            overlayEl.style.height = `${cam.worldH}px`;
+            overlayEl.style.transformOrigin = '0 0';
+            overlayEl.style.transform = `translate3d(${-cam.camX}px, ${-cam.camY}px, 0) scale(${cam.zoom})`;
+          } else {
+            overlayEl.style.width = '100%';
+            overlayEl.style.height = '100%';
+            overlayEl.style.transformOrigin = '';
+            overlayEl.style.transform = 'none';
+          }
+        }
+        const vpEl = minimapViewportRef.current;
+        if (vpEl && cam.isExpanded) {
+          const z = Math.max(0.1, cam.zoom);
+          const visLeft = Math.max(0, cam.camX / z);
+          const visTop = Math.max(0, cam.camY / z);
+          const visRight = Math.min(cam.worldW, (cam.camX + cam.viewW) / z);
+          const visBottom = Math.min(cam.worldH, (cam.camY + cam.viewH) / z);
+          vpEl.style.left = `${(visLeft / Math.max(1, cam.worldW)) * 100}%`;
+          vpEl.style.top = `${(visTop / Math.max(1, cam.worldH)) * 100}%`;
+          vpEl.style.width = `${Math.max(0, ((visRight - visLeft) / Math.max(1, cam.worldW)) * 100)}%`;
+          vpEl.style.height = `${Math.max(0, ((visBottom - visTop) / Math.max(1, cam.worldH)) * 100)}%`;
+        }
+        const zEl = zoomLabelRef.current;
+        if (zEl && cam.isExpanded) {
+          const nextLabel =
+            cam.zoom <= cam.fitZoom + 0.04 ? '全景' : `${Math.round(cam.zoom * 100)}%`;
+          if (zEl.textContent !== nextLabel) zEl.textContent = nextLabel;
+        }
+        if (cam.isExpanded !== minimapExpandedRef.current) {
+          minimapExpandedRef.current = cam.isExpanded;
+          setIsMapExpanded(cam.isExpanded);
+        }
+      },
       onOverlayFrame: (transforms: Map<string, PlayerOverlayTransform>) => {
+        const z = cameraZoomRef.current;
+        const viewH = cameraViewHRef.current;
+        const headerBottomPx = viewH > 0 ? viewH * 0.165 + 4 : 0;
+        const uiScale =
+          Math.abs(z - 1) < 0.01
+            ? 1
+            : Math.max(0.58, Math.min(1.05, Math.pow(Math.max(0.2, z), 0.55)));
+        const uiScaleStr = uiScale.toFixed(3);
         for (const [id, t] of transforms) {
+          const vis = t.visible ? 'visible' : 'hidden';
           const nameEl = nameplateRefs.current.get(id);
           if (nameEl) {
+            nameEl.style.transformOrigin = 'top center';
             nameEl.style.transform = `translate3d(${t.xPx.toFixed(1)}px, ${(
               t.yPx + t.footOffsetPx
-            ).toFixed(1)}px, 0) translateX(-50%)`;
+            ).toFixed(1)}px, 0) translateX(-50%) scale(${uiScaleStr})`;
             nameEl.style.zIndex = String(t.zIndex + 100);
+            nameEl.style.visibility = vis;
           }
           const bubbleEl = bubbleRefs.current.get(id);
           if (bubbleEl) {
-            bubbleEl.style.transform = `translate3d(${t.xPx.toFixed(1)}px, ${(
-              t.yPx - t.headOffsetPx
-            ).toFixed(1)}px, 0) translate(-50%, -100%)`;
+            const rawAnchorY = t.yPx - t.headOffsetPx;
+            const minAnchorY = headerBottomPx > 0 ? headerBottomPx + 28 * uiScale : rawAnchorY;
+            const hideBehindHeader = headerBottomPx > 0 && rawAnchorY < headerBottomPx + 4;
+            const clampedAnchorY = Math.max(minAnchorY, rawAnchorY);
+            bubbleEl.style.transformOrigin = 'bottom center';
+            bubbleEl.style.transform = `translate3d(${t.xPx.toFixed(1)}px, ${clampedAnchorY.toFixed(1)}px, 0) translate(-50%, -100%) scale(${uiScaleStr})`;
             bubbleEl.style.zIndex = String(t.zIndex + 200);
+            bubbleEl.style.visibility = hideBehindHeader ? 'hidden' : vis;
           }
           const carryEl = carryRefs.current.get(id);
           if (carryEl) {
             const s = Math.max(0.85, Math.min(1.25, t.scale));
             const yPx = t.yPx - t.headOffsetPx - 10 * s + (t.walkBobPx ?? 0);
             const tilt = t.walkTiltDeg ?? 0;
-            const runScale = t.isMoving ? 1.08 : 1;
-            carryEl.style.transform = `translate3d(${t.xPx.toFixed(1)}px, ${yPx.toFixed(1)}px, 0) translate(-50%, -50%) rotate(${tilt.toFixed(1)}deg) scale(${runScale})`;
+            const runScale = (t.isMoving ? 1.08 : 1) * uiScale;
+            carryEl.style.transform = `translate3d(${t.xPx.toFixed(1)}px, ${yPx.toFixed(1)}px, 0) translate(-50%, -50%) rotate(${tilt.toFixed(1)}deg) scale(${runScale.toFixed(3)})`;
             carryEl.style.zIndex = String(t.zIndex + 120);
+            carryEl.style.visibility = vis;
           }
         }
       },
@@ -3490,79 +3554,106 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           onSwitchRoom={handleSwitchRoom}
         />
 
-        {/* Crisp Single-line Prop Labels (smoothly fade/scale away when game starts or in garden) */}
-        <AnimatePresence>
-          {isWaiting &&
-            !(openPlaza && localRoom === 'garden') &&
-            ROOM_PROPS.map((prop) => {
-              const isWardrobeBusy = false;
-              const label =
-                prop.id === 'wardrobe'
-                  ? isWardrobeBusy
-                    ? '衣櫥使用中'
-                    : '衣櫥換裝'
-                  : prop.id === 'arcade'
-                    ? '遊戲設定'
-                    : prop.id === 'coffee'
-                      ? isNewYear
-                        ? '轉蛋機'
-                        : '咖啡吧'
-                      : isNewYear
-                        ? '祈福籤筒'
-                        : isXmas
-                          ? '聖誕樹'
-                          : '點唱機';
-              return (
-                <motion.div
-                  key={`label-${prop.id}`}
-                  initial={{ opacity: 0, scale: 0.85, y: 6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.8, y: 6 }}
-                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                  className="pointer-events-none absolute -translate-x-1/2 flex flex-col items-center gap-0.5"
-                  style={{ left: `${prop.x}%`, top: `${prop.y + 4.8}%`, zIndex: 25 }}
-                >
-                  {isWardrobeBusy && (
-                    <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-amber-500 px-1.5 py-0.5 text-[8px] font-black text-white shadow-sm ring-1 ring-white sm:text-[9px]">
-                      <Lock className="h-2.5 w-2.5" />
-                      {wardrobeLockOwner?.name}
-                    </span>
-                  )}
-                  <span
-                    className={`whitespace-nowrap rounded px-1.5 text-[8px] font-extrabold shadow-2xs sm:text-[9px] ${
-                      isNewYear
-                        ? 'bg-stone-950/85 text-amber-200 ring-1 ring-amber-400/50'
-                        : isXmas && prop.id === 'jukebox'
-                          ? 'bg-white/95 text-emerald-900 ring-1 ring-emerald-200/70'
-                          : 'bg-white/92 text-stone-700'
-                    }`}
+        {/* Camera-synced world-space DOM overlay (labels + central hotpot move in lockstep with Pixi worldContainer) */}
+        <div
+          ref={worldOverlayRef}
+          className="pointer-events-none absolute left-0 top-0 h-full w-full will-change-transform"
+          style={{ zIndex: 25 }}
+        >
+          {/* Crisp Single-line Prop Labels (smoothly fade/scale away when game starts or in garden) */}
+          <AnimatePresence>
+            {isWaiting &&
+              !(openPlaza && localRoom === 'garden') &&
+              ROOM_PROPS.map((prop) => {
+                const isWardrobeBusy = false;
+                const label =
+                  prop.id === 'wardrobe'
+                    ? isWardrobeBusy
+                      ? '衣櫥使用中'
+                      : '衣櫥換裝'
+                    : prop.id === 'arcade'
+                      ? '遊戲設定'
+                      : prop.id === 'coffee'
+                        ? isNewYear
+                          ? '轉蛋機'
+                          : '咖啡吧'
+                        : isNewYear
+                          ? '祈福籤筒'
+                          : isXmas
+                            ? '聖誕樹'
+                            : '點唱機';
+                return (
+                  <motion.div
+                    key={`label-${prop.id}`}
+                    initial={{ opacity: 0, scale: 0.85, y: 6 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.8, y: 6 }}
+                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                    className="pointer-events-none absolute -translate-x-1/2 flex flex-col items-center gap-0.5"
+                    style={{ left: `${prop.x}%`, top: `${prop.y + 4.8}%`, zIndex: 25 }}
                   >
-                    {label}
-                  </span>
-                </motion.div>
-              );
-            })}
-        </AnimatePresence>
+                    {isWardrobeBusy && (
+                      <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-amber-500 px-1.5 py-0.5 text-[8px] font-black text-white shadow-sm ring-1 ring-white sm:text-[9px]">
+                        <Lock className="h-2.5 w-2.5" />
+                        {wardrobeLockOwner?.name}
+                      </span>
+                    )}
+                    <span
+                      className={`whitespace-nowrap rounded px-1.5 text-[8px] font-extrabold shadow-2xs sm:text-[9px] ${
+                        isNewYear
+                          ? 'bg-stone-950/85 text-amber-200 ring-1 ring-amber-400/50'
+                          : isXmas && prop.id === 'jukebox'
+                            ? 'bg-white/95 text-emerald-900 ring-1 ring-emerald-200/70'
+                            : 'bg-white/92 text-stone-700'
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  </motion.div>
+                );
+              })}
+          </AnimatePresence>
 
-        {/* New Year Open Plaza: Shared Hotpot Center */}
-        {openPlaza && localRoom === 'plaza' && (
-          <NewYearHotpotCenter
-            carriedIngredient={myCarriedIngredient}
-            collectedDreamIds={collectedDreamIds}
-            dreamCounts={dreamCounts}
-            commonCount={commonCount}
-            commonCounts={commonCounts}
-            specialLogs={specialLogs}
-            allDrops={hotpotAllDrops}
-            clockNow={clockNow}
-            splashTick={hotpotSplashTick}
-            interactionLocked={isReadyLocked}
-            onLockedInteract={guardReadyLock}
-            onDrop={handleDropIngredient}
-            onRequestDropWalk={handleRequestDropWalk}
-            onDrinkSoup={handleDrinkSoup}
-          />
-        )}
+          {/* New Year Open Plaza: Shared Hotpot Center */}
+          {openPlaza && localRoom === 'plaza' && (
+            <NewYearHotpotCenter
+              carriedIngredient={myCarriedIngredient}
+              collectedDreamIds={collectedDreamIds}
+              dreamCounts={dreamCounts}
+              commonCount={commonCount}
+              commonCounts={commonCounts}
+              specialLogs={specialLogs}
+              allDrops={hotpotAllDrops}
+              clockNow={clockNow}
+              splashTick={hotpotSplashTick}
+              interactionLocked={isReadyLocked}
+              onLockedInteract={guardReadyLock}
+              onDrop={handleDropIngredient}
+              onRequestDropWalk={handleRequestDropWalk}
+              onDrinkSoup={handleDrinkSoup}
+            />
+          )}
+
+          {/* Kick Victim Crisp Label Overlay (world-space synced with camera pan/zoom) */}
+          {isWaiting && activeKick && kickElapsed < 3550 && (
+            <div
+              className="pointer-events-none absolute flex -translate-x-1/2 flex-col items-center gap-0.5 transition-opacity duration-300"
+              style={{
+                left: `${activeKick.event.targetX}%`,
+                top: `${activeKick.event.targetY}%`,
+                zIndex: 250,
+                opacity: kickElapsed > 2950 ? Math.max(0, 1 - (kickElapsed - 2950) / 600) : 1,
+              }}
+            >
+              <span className="-mt-14 whitespace-nowrap rounded-xl border border-rose-200 bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white shadow-sm">
+                {kickElapsed < 440 ? '😱 糟糕！' : '💥 被踢出房間！'}
+              </span>
+              <span className="mt-10 whitespace-nowrap rounded-full bg-white/95 px-1.5 py-0.5 text-[10px] font-black text-stone-800 shadow-sm ring-1 ring-rose-300">
+                {activeKick.event.targetName}
+              </span>
+            </div>
+          )}
+        </div>
 
         {/* Shared Hotpot Toast Stack (special ingredient broadcasts also visible in garden!) */}
         {openPlaza && (
@@ -4149,16 +4240,20 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
               transition={{ type: 'spring', stiffness: 420, damping: 28 }}
               onClick={(e) => e.stopPropagation()}
               className="pointer-events-none absolute inset-x-2 flex -translate-y-full"
-              style={{
-                top: `${Math.max(28, Math.min(82, petMenu.yPct - 5))}%`,
-                justifyContent:
-                  petMenu.xPct < 34
-                    ? 'flex-start'
-                    : petMenu.xPct > 66
-                      ? 'flex-end'
-                      : 'center',
-                zIndex: 340,
-              }}
+              style={
+                isMapExpanded
+                  ? { bottom: '116px', justifyContent: 'center', zIndex: 370 }
+                  : {
+                      top: `${Math.max(28, Math.min(82, petMenu.yPct - 5))}%`,
+                      justifyContent:
+                        petMenu.xPct < 34
+                          ? 'flex-start'
+                          : petMenu.xPct > 66
+                            ? 'flex-end'
+                            : 'center',
+                      zIndex: 370,
+                    }
+              }
             >
               <div className="pointer-events-auto flex max-w-full flex-col items-center gap-1.5 rounded-2xl border border-amber-300/80 bg-stone-950/92 px-2 py-1.5 text-white shadow-xl backdrop-blur-sm sm:px-2.5 sm:py-2">
                 <div className="flex w-full items-center justify-between gap-2 px-0.5">
@@ -4242,23 +4337,117 @@ export const LobbyRoomStage: React.FC<LobbyRoomStageProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Kick Victim Crisp Label Overlay */}
-        {isWaiting && activeKick && kickElapsed < 3550 && (
+        {/* Compact Zoom Controls + Tap-to-Walk Corner Minimap (expanded open-plaza only) */}
+        {isWaiting && openPlaza && localRoom === 'plaza' && isMapExpanded && (
           <div
-            className="pointer-events-none absolute flex -translate-x-1/2 flex-col items-center gap-0.5 transition-opacity duration-300"
-            style={{
-              left: `${activeKick.event.targetX}%`,
-              top: `${activeKick.event.targetY}%`,
-              zIndex: 250,
-              opacity: kickElapsed > 2950 ? Math.max(0, 1 - (kickElapsed - 2950) / 600) : 1,
-            }}
+            className="absolute bottom-2.5 right-2.5 flex flex-col items-end gap-1.5"
+            style={{ zIndex: 360 }}
           >
-            <span className="-mt-14 whitespace-nowrap rounded-xl border border-rose-200 bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white shadow-sm">
-              {kickElapsed < 440 ? '😱 糟糕！' : '💥 被踢出房間！'}
-            </span>
-            <span className="mt-10 whitespace-nowrap rounded-full bg-white/95 px-1.5 py-0.5 text-[10px] font-black text-stone-800 shadow-sm ring-1 ring-rose-300">
-              {activeKick.event.targetName}
-            </span>
+            <div
+              className="flex items-center overflow-hidden rounded-full border border-amber-300/55 bg-stone-950/80 text-[11px] font-black text-amber-100 shadow-lg backdrop-blur-xs"
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                aria-label="縮小鏡頭"
+                title="縮小"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  engineRef.current?.zoomBy(1 / 1.25);
+                }}
+                className="flex h-6 w-6 cursor-pointer items-center justify-center transition hover:bg-amber-400/20 active:scale-95"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                aria-label="切換全景或跟隨視角"
+                title="切換全景 / 100%"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  engineRef.current?.toggleOverviewZoom();
+                }}
+                className="flex h-6 min-w-[44px] cursor-pointer items-center justify-center border-x border-amber-300/25 px-1.5 text-[10.5px] tracking-wide transition hover:bg-amber-400/20 active:scale-95"
+              >
+                <span ref={zoomLabelRef}>100%</span>
+              </button>
+              <button
+                type="button"
+                aria-label="放大鏡頭"
+                title="放大"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  engineRef.current?.zoomBy(1.25);
+                }}
+                className="flex h-6 w-6 cursor-pointer items-center justify-center transition hover:bg-amber-400/20 active:scale-95"
+              >
+                +
+              </button>
+            </div>
+            <div
+              role="button"
+              tabIndex={0}
+              title="點擊小地圖移動"
+              onClick={(e) => {
+                e.stopPropagation();
+                const rect = e.currentTarget.getBoundingClientRect();
+                const rx = Math.max(0.08, Math.min(0.92, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                const ry = Math.max(0.2, Math.min(0.9, (e.clientY - rect.top) / Math.max(1, rect.height)));
+                handlersRef.current.onFloorClick(rx * 100, ry * 100);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handlersRef.current.onFloorClick(50, 72);
+                }
+              }}
+              className="relative h-[68px] w-[96px] cursor-pointer overflow-hidden rounded-xl border border-amber-300/55 bg-stone-950/75 shadow-lg backdrop-blur-xs"
+            >
+              {/* 4 Corner prop dots */}
+              {ROOM_PROPS.map((rp) => (
+                <span
+                  key={`mm-${rp.id}`}
+                  className="pointer-events-none absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-amber-300/80"
+                  style={{ left: `${rp.x}%`, top: `${rp.y}%` }}
+                />
+              ))}
+              {/* Central hotpot dot */}
+              <span
+                className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-orange-400/90 ring-1 ring-amber-200/70"
+                style={{ left: '50%', top: '56%' }}
+              />
+              {/* Online plaza player dots */}
+              {sortedPlayers
+                .filter((p) => (p.pos?.r ?? 'plaza') === 'plaza')
+                .map((p) => {
+                  const px = p.pos?.x ?? 50;
+                  const py = p.pos?.y ?? 70;
+                  const isMe = p.id === currentUserId;
+                  return (
+                    <span
+                      key={`mmp-${p.id}`}
+                      className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
+                        isMe
+                          ? 'h-2.5 w-2.5 bg-white ring-2 ring-amber-300'
+                          : 'h-1.5 w-1.5 bg-sky-300/90'
+                      }`}
+                      style={{
+                        left: `${px}%`,
+                        top: `${py}%`,
+                        backgroundColor: isMe ? '#ffffff' : p.color || '#7dd3fc',
+                        zIndex: isMe ? 5 : 2,
+                      }}
+                    />
+                  );
+                })}
+              {/* Live camera viewport box (updated directly via ref, zero React re-renders) */}
+              <div
+                ref={minimapViewportRef}
+                className="pointer-events-none absolute rounded-md border border-amber-200/90 bg-white/10"
+                style={{ left: '0%', top: '0%', width: '40%', height: '65%' }}
+              />
+            </div>
           </div>
         )}
       </div>

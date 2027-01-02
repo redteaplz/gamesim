@@ -89,8 +89,11 @@ import {
 import { getRoomAdapter } from '../platform/roomService';
 import { pickSeatForPlayer, randomFloorSpot } from '../platform/roomGeometry';
 import {
+  applyDocumentTheme,
   DEFAULT_THEME_ID,
+  getThemeMeta,
   NEWYEAR_ROOM_CODE,
+  normalizeThemeId,
   subscribeGlobalTheme,
   type AppThemeId,
 } from '../platform/theme';
@@ -510,6 +513,13 @@ export const AdminView: React.FC = () => {
     return () => unsub();
   }, [hostedAdapter, hostedRoomCode]);
 
+  const hostedThemeOverride = hostedRoom?.meta.theme
+    ? normalizeThemeId(hostedRoom.meta.theme)
+    : null;
+  useEffect(() => {
+    applyDocumentTheme(hostedThemeOverride ?? appTheme);
+  }, [hostedThemeOverride, appTheme]);
+
   const handleSaveSecretBank = async (name: string, questions: QuizQuestion[]) => {
     setSecretSaving(true);
     setSecretError('');
@@ -582,6 +592,7 @@ export const AdminView: React.FC = () => {
     hostName: string;
     maxPlayers: number;
     botCount: number;
+    theme: AppThemeId;
   }) => {
     const targetAdapter = firebaseConfigured ? createAdminRoomAdapter() : getRoomAdapter();
     if (!targetAdapter) {
@@ -654,6 +665,7 @@ export const AdminView: React.FC = () => {
         {
           strictHost: true,
           testRoom: true,
+          theme: opts.theme,
         }
       );
 
@@ -662,6 +674,7 @@ export const AdminView: React.FC = () => {
         const existingPlayers: PlayerState[] = Object.values(created.players || {});
         const usedColors = existingPlayers.map((p) => p.color || '');
         const usedNames = new Set(existingPlayers.map((p) => p.name));
+        const isPlazaTheme = opts.theme === 'newyear' || opts.theme === 'tabletop';
         for (let i = 0; i < opts.botCount; i++) {
           const botId = generateId('bot');
           const pickName =
@@ -669,7 +682,7 @@ export const AdminView: React.FC = () => {
           usedNames.add(pickName);
           const color = pickRandomUnusedColor(usedColors);
           usedColors.push(color);
-          const spawn = randomFloorSpot(appTheme === 'newyear');
+          const spawn = randomFloorSpot(isPlazaTheme);
           const now = targetAdapter.getServerNow();
           const botDraft: PlayerState = {
             id: botId,
@@ -989,6 +1002,36 @@ export const AdminView: React.FC = () => {
                 </button>
               </div>
             )}
+            {typeof window !== 'undefined' &&
+            window.location.pathname.includes('/staging') ? (
+              <a
+                href="../"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-black text-amber-900 transition hover:bg-amber-100"
+              >
+                <FlaskConical className="h-3.5 w-3.5" />
+                <span>Staging 測試中・回正式版</span>
+              </a>
+            ) : (
+              <a
+                href={
+                  typeof window !== 'undefined' &&
+                  window.location.hostname.endsWith('github.io')
+                    ? './staging/'
+                    : 'https://redteaplz.github.io/gamesim/staging/'
+                }
+                target={
+                  typeof window !== 'undefined' &&
+                  window.location.hostname.endsWith('github.io')
+                    ? undefined
+                    : '_blank'
+                }
+                rel="noopener noreferrer"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-black text-indigo-800 transition hover:bg-indigo-100"
+              >
+                <FlaskConical className="h-3.5 w-3.5" />
+                <span>進入 Staging 測試</span>
+              </a>
+            )}
             <button
               type="button"
               onClick={goBackToLobby}
@@ -1093,7 +1136,14 @@ export const AdminView: React.FC = () => {
                 {hostedRoom.meta.testRoom ? (
                   <>
                     <FlaskConical className="h-3.5 w-3.5 text-indigo-600" />
-                    測試房間主持中（房號 {hostedRoom.meta.code}）・可點「投放模擬玩家」追加機器人，機器人會自動準備與遊玩
+                    {(() => {
+                      const roomThemeMeta = getThemeMeta(
+                        hostedRoom.meta.theme
+                          ? normalizeThemeId(hostedRoom.meta.theme)
+                          : appTheme
+                      );
+                      return `測試房間主持中（房號 ${hostedRoom.meta.code}・${roomThemeMeta.emoji} ${roomThemeMeta.name}）・可點「投放模擬玩家」追加機器人，機器人會自動準備與遊玩`;
+                    })()}
                   </>
                 ) : (
                   <>
@@ -1123,7 +1173,11 @@ export const AdminView: React.FC = () => {
               secretBankQuestions={secretBank.questions}
               secretBankEnabled={secretBankEnabled}
               onSecretBankEnabledChange={setSecretBankEnabled}
-              theme={appTheme}
+              theme={
+                hostedRoom.meta.theme
+                  ? normalizeThemeId(hostedRoom.meta.theme)
+                  : appTheme
+              }
             />
           </div>
         ) : (
@@ -1165,7 +1219,7 @@ export const AdminView: React.FC = () => {
                   }`}
                 >
                   <Palette className="h-3.5 w-3.5" />
-                  佈景主題與維修{maintenance.enabled ? '（⚠️ 維修中）' : ''}（{appTheme === 'christmas' ? '🎄 聖誕' : appTheme === 'newyear' ? '🎆 跨年' : '🎉 預設'}）
+                  佈景主題與維修{maintenance.enabled ? '（⚠️ 維修中）' : ''}（{getThemeMeta(appTheme).emoji} {getThemeMeta(appTheme).name}）
                 </button>
               </div>
 
@@ -1202,6 +1256,7 @@ export const AdminView: React.FC = () => {
                   <AdminTestRoomCard
                     opening={openingTestRoom}
                     defaultHostName={user?.displayName || '測試房主'}
+                    defaultTheme={appTheme}
                     onOpenTestRoom={handleOpenTestRoom}
                   />
                   {firebaseConfigured ? (

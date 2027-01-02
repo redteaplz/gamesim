@@ -8,15 +8,19 @@ import {
   Eye,
   Loader2,
   Lock,
+  MessageCircle,
   Mic2,
   Music,
   Pencil,
   Search,
+  Share2,
+  Shirt,
   SlidersHorizontal,
   Target,
   X,
 } from 'lucide-react';
 import { getGameVisual } from './gameVisuals';
+import { TabletopDockBar, TabletopSheet } from '../games/card-core/TabletopUI';
 import { QuickChatPanel } from './waiting/QuickChatPanel';
 import { KickConfirmModal, LeaveConfirmModal } from './waiting/WaitingRoomModals';
 import {
@@ -100,6 +104,7 @@ import {
   randomFloorSpot,
   type ChairDef,
   type RoomPropDef,
+  ROOM_PROPS,
 } from '../platform/roomGeometry';
 import type {
   KickEvent,
@@ -194,7 +199,7 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   isSpectating = false,
   onOpenSpectator,
 }) => {
-  const isNewYear = theme === 'newyear';
+  const isNewYear = theme === 'newyear' || theme === 'tabletop';
   const isHost = room.meta.hostId === currentUserId;
   const gameId = room.meta.gameId;
   const isMusicQuiz = gameId === 'music-quiz';
@@ -258,8 +263,10 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
+  const isTabletop = theme === 'tabletop';
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [arcadeOpen, setArcadeOpen] = useState(false);
+  const [chatSheetOpen, setChatSheetOpen] = useState(false);
   const [draftGameId, setDraftGameId] = useState<string | null>(null);
   const [sharedPcshQuestions, setSharedPcshQuestions] = useState<QuizQuestion[]>([]);
   const [sharedBankStatus, setSharedBankStatus] = useState<
@@ -3055,14 +3062,73 @@ export const WaitingRoomView: React.FC<WaitingRoomViewProps> = ({
           )}
         </AnimatePresence>
 
-        <QuickChatPanel
-          chatCategoryId={chatCategoryId}
-          chatCooldown={chatCooldown}
-          lastSentChat={lastSentChat}
-          hostStarting={hostStarting}
-          onCategoryChange={setChatCategoryId}
-          onSend={handleSendQuickChat}
-        />
+        {isTabletop ? (
+          <>
+            <TabletopDockBar
+              items={[
+                {
+                  key: 'chat',
+                  label: chatCooldown ? '冷卻中' : '對話',
+                  icon: <MessageCircle className="h-4 w-4" />,
+                  active: chatSheetOpen,
+                  onClick: () => setChatSheetOpen(true),
+                },
+                {
+                  key: 'wardrobe',
+                  label: '衣櫥',
+                  icon: <Shirt className="h-4 w-4" />,
+                  onClick: () => {
+                    const prop = ROOM_PROPS.find((p) => p.id === 'wardrobe');
+                    if (prop) void handleWardrobeClick(prop);
+                    else setWardrobeOpen(true);
+                  },
+                },
+                {
+                  key: 'settings',
+                  label: '遊戲設定',
+                  icon: <SlidersHorizontal className="h-4 w-4" />,
+                  onClick: () => {
+                    const prop = ROOM_PROPS.find((p) => p.id === 'arcade');
+                    if (prop) handleArcadeClick(prop);
+                    else setArcadeOpen(true);
+                  },
+                },
+                {
+                  key: 'invite',
+                  label: copiedLink ? '已複製' : '邀請',
+                  icon: copiedLink ? <Check className="h-4 w-4 text-emerald-600" /> : <Share2 className="h-4 w-4" />,
+                  onClick: () => void handleCopyInviteUrl(),
+                },
+              ]}
+            />
+            <TabletopSheet
+              open={chatSheetOpen}
+              onClose={() => setChatSheetOpen(false)}
+              title="快速對話"
+            >
+              <QuickChatPanel
+                chatCategoryId={chatCategoryId}
+                chatCooldown={chatCooldown}
+                lastSentChat={lastSentChat}
+                hostStarting={hostStarting}
+                onCategoryChange={setChatCategoryId}
+                onSend={(text) => {
+                  handleSendQuickChat(text);
+                  setChatSheetOpen(false);
+                }}
+              />
+            </TabletopSheet>
+          </>
+        ) : (
+          <QuickChatPanel
+            chatCategoryId={chatCategoryId}
+            chatCooldown={chatCooldown}
+            lastSentChat={lastSentChat}
+            hostStarting={hostStarting}
+            onCategoryChange={setChatCategoryId}
+            onSend={handleSendQuickChat}
+          />
+        )}
       </div>
 
       {/* Arcade Machine Game Settings Modal */}

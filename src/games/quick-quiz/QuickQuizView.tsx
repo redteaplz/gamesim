@@ -1116,17 +1116,43 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -8 }}
           transition={{ duration: 0.2 }}
-          className="rounded-2xl border border-stone-200/80 bg-white/95 p-2.5 shadow-lg shadow-rose-100/40 sm:rounded-3xl sm:p-4"
+          className={
+            theme === 'tabletop'
+              ? 'rounded-2xl border border-stone-200/80 bg-white/95 p-3 shadow-lg shadow-rose-100/40 sm:rounded-3xl sm:p-5'
+              : 'rounded-2xl border border-stone-200/80 bg-white/95 p-2.5 shadow-lg shadow-rose-100/40 sm:rounded-3xl sm:p-4'
+          }
         >
-          <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-semibold text-stone-400 sm:mb-1.5 sm:text-[11px]">
-            <span className="hidden items-center gap-1 text-rose-500 sm:inline-flex">
-              <Zap className="h-3 w-3" /> 越快答對分數越高（最高 1,000 分）
-            </span>
-            <span className="font-bold text-rose-500 sm:hidden">
-              ⚡ 速度越快分數越高
-            </span>
+          <div
+            className={
+              theme === 'tabletop'
+                ? 'mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-stone-400 sm:mb-2'
+                : 'mb-1 flex items-center justify-between gap-2 text-[10px] font-semibold text-stone-400 sm:mb-1.5 sm:text-[11px]'
+            }
+          >
+            {theme === 'tabletop' ? (
+              <span className="inline-flex items-center gap-1 font-bold text-rose-500">
+                <Zap className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">越快答對分數越高（最高 1,000 分）</span>
+                <span className="sm:hidden">越快答對越高分</span>
+              </span>
+            ) : (
+              <>
+                <span className="hidden items-center gap-1 text-rose-500 sm:inline-flex">
+                  <Zap className="h-3 w-3" /> 越快答對分數越高（最高 1,000 分）
+                </span>
+                <span className="font-bold text-rose-500 sm:hidden">
+                  ⚡ 速度越快分數越高
+                </span>
+              </>
+            )}
             {hasLockedAnswer && !isReveal && (
-              <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+              <span
+                className={
+                  theme === 'tabletop'
+                    ? 'shrink-0 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700'
+                    : 'shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700'
+                }
+              >
                 已鎖定
                 {myLocalChoice
                   ? `（${formatSeconds(myLocalChoice.elapsedMs)}）`
@@ -1135,12 +1161,24 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
             )}
           </div>
 
-          <h2 className="text-xs font-black leading-snug text-stone-900 sm:text-base">
+          <h2
+            className={
+              theme === 'tabletop'
+                ? 'text-[16px] font-black leading-snug text-stone-900 sm:text-xl'
+                : 'text-xs font-black leading-snug text-stone-900 sm:text-base'
+            }
+          >
             {activeQuestion.prompt}
           </h2>
 
-          {/* Compact 2x2 Options Grid */}
-          <div className="mt-2 grid grid-cols-2 gap-1.5 sm:mt-3 sm:gap-2">
+          {/* Compact / Thumb-Friendly 2x2 Options Grid */}
+          <div
+            className={
+              theme === 'tabletop'
+                ? 'mt-3 grid grid-cols-2 gap-2 sm:mt-4 sm:gap-2.5'
+                : 'mt-2 grid grid-cols-2 gap-1.5 sm:mt-3 sm:gap-2'
+            }
+          >
             {activeQuestion.options.map((opt, idx) => {
               const style = OPTION_STYLES[idx];
               const myOptionIdx = isReveal
@@ -1178,7 +1216,11 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                   whileTap={!isReveal && !hasLockedAnswer ? { scale: 0.97 } : undefined}
                   disabled={isReveal || hasLockedAnswer || remainingMs <= 0}
                   onClick={() => void handleSelectOption(idx)}
-                  className={`relative overflow-hidden rounded-xl border px-2 py-1.5 text-left transition sm:rounded-2xl sm:border-2 sm:px-3 sm:py-2 ${stateClasses}`}
+                  className={
+                    theme === 'tabletop'
+                      ? `relative min-h-[60px] overflow-hidden rounded-xl border-2 px-2.5 py-2.5 text-left transition sm:min-h-[68px] sm:rounded-2xl sm:px-3.5 sm:py-3 ${stateClasses}`
+                      : `relative overflow-hidden rounded-xl border px-2 py-1.5 text-left transition sm:rounded-2xl sm:border-2 sm:px-3 sm:py-2 ${stateClasses}`
+                  }
                 >
                   {isReveal && (
                     <div
@@ -1188,9 +1230,19 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                       style={{ width: `${votePct}%` }}
                     />
                   )}
-                  <div className="relative flex items-center gap-1.5 sm:gap-2">
+                  <div
+                    className={
+                      theme === 'tabletop'
+                        ? 'relative flex items-center gap-2'
+                        : 'relative flex items-center gap-1.5 sm:gap-2'
+                    }
+                  >
                     <span
-                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-black shadow-2xs sm:h-6 sm:w-6 sm:rounded-lg sm:text-xs ${
+                      className={`${
+                        theme === 'tabletop'
+                          ? 'flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-black shadow-2xs sm:h-7 sm:w-7 sm:text-[13px]'
+                          : 'flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-black shadow-2xs sm:h-6 sm:w-6 sm:rounded-lg sm:text-xs'
+                      } ${
                         !isReveal && isSelected
                           ? 'bg-white text-stone-900'
                           : isReveal && isCorrectOption
@@ -1200,7 +1252,13 @@ export const QuickQuizView: React.FC<QuickQuizViewProps> = ({
                     >
                       {style.label}
                     </span>
-                    <span className="min-w-0 flex-1 text-[11px] font-bold leading-tight sm:text-xs">
+                    <span
+                      className={
+                        theme === 'tabletop'
+                          ? 'min-w-0 flex-1 text-[13.5px] font-bold leading-tight sm:text-[14.5px]'
+                          : 'min-w-0 flex-1 text-[11px] font-bold leading-tight sm:text-xs'
+                      }
+                    >
                       {opt}
                     </span>
                     {isReveal && (

@@ -1,4 +1,5 @@
 import type { FortuneEffect } from '../platform/types';
+import { secureRandom } from '../platform/utils';
 
 export const FORTUNE_DRAW_MS = 950;
 export const FORTUNE_EFFECT_MS = 5000;
@@ -26,11 +27,11 @@ export const MINOR_CAUTION_TIPS = [
 ];
 
 export function pickRandomBlessing(): string {
-  return LUCKY_BLESSINGS[Math.floor(Math.random() * LUCKY_BLESSINGS.length)];
+  return LUCKY_BLESSINGS[Math.floor(secureRandom() * LUCKY_BLESSINGS.length)];
 }
 
 export function pickRandomCaution(): string {
-  return MINOR_CAUTION_TIPS[Math.floor(Math.random() * MINOR_CAUTION_TIPS.length)];
+  return MINOR_CAUTION_TIPS[Math.floor(secureRandom() * MINOR_CAUTION_TIPS.length)];
 }
 
 export interface FortuneOutcomeDef {
@@ -204,7 +205,7 @@ export function isFortuneEffect(ef: unknown): ef is FortuneEffect {
 }
 
 export function pickRandomFortune(): FortuneOutcomeDef {
-  const roll = Math.random();
+  const roll = secureRandom();
   let acc = 0;
   for (const fortune of NEWYEAR_FORTUNES) {
     acc += fortune.weight;

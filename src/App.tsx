@@ -32,8 +32,10 @@ import {
 import { registerServiceWorker } from './platform/pwa';
 import { getRoomAdapter } from './platform/roomService';
 import {
+  applyDocumentTheme,
   DEFAULT_THEME_ID,
   NEWYEAR_ROOM_CODE,
+  normalizeThemeId,
   subscribeGlobalTheme,
   type AppThemeId,
 } from './platform/theme';
@@ -122,6 +124,12 @@ export function App({ adminBypass = false }: { adminBypass?: boolean }) {
   useEffect(() => {
     return subscribeGlobalTheme(setTheme);
   }, []);
+
+  // Honor room-level theme override (e.g. themed test rooms) on document dataset.theme
+  const activeRoomTheme = room?.meta.theme ? normalizeThemeId(room.meta.theme) : null;
+  useEffect(() => {
+    applyDocumentTheme(activeRoomTheme ?? theme);
+  }, [activeRoomTheme, theme]);
 
   // Subscribe to globally configured maintenance mode (RTDB appConfig/maintenance + local fallback)
   useEffect(() => {
@@ -631,7 +639,7 @@ export function App({ adminBypass = false }: { adminBypass?: boolean }) {
             customQuestions={customQuestions}
             musicTracks={musicTracks}
             adapter={adapter}
-            theme={theme}
+            theme={room.meta.theme ? normalizeThemeId(room.meta.theme) : theme}
             onCustomQuestionsLoaded={setCustomQuestions}
             onMusicTracksLoaded={setMusicTracks}
             onLeave={handleLeaveRoom}

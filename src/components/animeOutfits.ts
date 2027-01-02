@@ -1,3 +1,5 @@
+import { secureRandom } from '../platform/utils';
+
 export interface AnimeOutfitDef {
   id: string;
   name: string;
@@ -162,11 +164,14 @@ export function getAnimeOutfitById(id: string | null | undefined): AnimeOutfitDe
   return ANIME_OUTFITS.find((o) => o.id === id) ?? null;
 }
 
+let lastRolledOutfitId: string | null = null;
+
 /**
  * Equal-odds gachapon outfit roll (no rarity tiers):
  * All anime collaboration outfits share the exact same draw chance.
  * Prioritizes unowned outfits so players can collect all sets cleanly;
  * once all are owned, returns a uniform random duplicate (caller refunds +20 pts).
+ * Uses CSPRNG and avoids back-to-back identical outfit picks when alternatives exist.
  */
 export function rollGachaOutfit(
   roll: number,
@@ -177,10 +182,20 @@ export function rollGachaOutfit(
   const ownedSet = new Set(ownedOutfits);
   const unowned = ANIME_OUTFITS.filter((o) => !ownedSet.has(o.id));
   if (unowned.length > 0) {
-    const picked = unowned[Math.floor(Math.random() * unowned.length)];
+    const candidates =
+      unowned.length > 1 ? unowned.filter((o) => o.id !== lastRolledOutfitId) : unowned;
+    const pool = candidates.length > 0 ? candidates : unowned;
+    const picked = pool[Math.floor(secureRandom() * pool.length)];
+    lastRolledOutfitId = picked.id;
     return { outfit: picked, isNew: true };
   }
 
-  const picked = ANIME_OUTFITS[Math.floor(Math.random() * ANIME_OUTFITS.length)];
+  const candidates =
+    ANIME_OUTFITS.length > 1
+      ? ANIME_OUTFITS.filter((o) => o.id !== lastRolledOutfitId)
+      : ANIME_OUTFITS;
+  const pool = candidates.length > 0 ? candidates : ANIME_OUTFITS;
+  const picked = pool[Math.floor(secureRandom() * pool.length)];
+  lastRolledOutfitId = picked.id;
   return { outfit: picked, isNew: false };
 }
