@@ -154,3 +154,17 @@ export interface PlayerOverlayTransform {
   walkBobPx?: number;
   walkTiltDeg?: number;
 }
+
+export interface CameraFrameState {
+  camX: number;
+  camY: number;
+  worldW: number;
+  worldH: number;
+  viewW: number;
+  viewH: number;
+  zoom: number;
+  minZoom: number;
+  maxZoom: number;
+  fitZoom: number;
+  isExpanded: boolean;
+}

@@ -12,7 +12,7 @@ export function drawRoomFloor(
   theme: AppThemeId
 ): void {
   const isXmas = theme === 'christmas';
-  const isNewYear = theme === 'newyear';
+  const isNewYear = theme === 'newyear' || theme === 'tabletop';
   const t = Math.max(0, Math.min(1, playBlend));
   g.clear();
 
@@ -123,7 +123,7 @@ export function drawCentralTable(
   theme: AppThemeId
 ): void {
   const isXmas = theme === 'christmas';
-  const isNewYear = theme === 'newyear';
+  const isNewYear = theme === 'newyear' || theme === 'tabletop';
   const t = Math.max(0, Math.min(1, playBlend));
   g.clear();
 

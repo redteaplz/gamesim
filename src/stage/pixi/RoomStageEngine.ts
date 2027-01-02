@@ -38,7 +38,7 @@ import { FollowerPetEntity } from './drawPet';
 import { sfx } from '../../platform/utils';
 import { LoungeChairEntity } from './LoungeChairEntity';
 import { ParticleSystem } from './particles';
-import type { PixiStageSnapshot, PlayerOverlayTransform } from './types';
+import type { CameraFrameState, PixiStageSnapshot, PlayerOverlayTransform } from './types';
 
 interface PlayerAnimState {
   id: string;
@@ -74,6 +74,7 @@ export interface RoomStageCallbacks {
   onDogClick?: (dogXPct: number, dogYPct: number) => void;
   onPlayerClick?: (playerId: string) => void;
   onOverlayFrame?: (transforms: Map<string, PlayerOverlayTransform>) => void;
+  onCameraFrame?: (cam: CameraFrameState) => void;
   onInitError?: (message: string) => void;
 }
 
@@ -83,6 +84,25 @@ export class RoomStageEngine {
   private app: Application | null = null;
   private destroyed = false;
   private ready = false;
+
+  // World camera container (enables smooth follow-camera & zoom on enlarged open plazas)
+  private readonly worldContainer = new Container();
+  private camX = 0;
+  private camY = 0;
+  private zoom = 1;
+  private targetZoom = 1;
+  private minZoom = 0.32;
+  private readonly maxZoom = 1.35;
+  private fitZoom = 1;
+  private isCameraExpanded = false;
+  private cameraSnapped = false;
+  private lastCameraMapId = 'plaza';
+  // Active touch/mouse pointers for pinch-to-zoom without accidental click-to-walk
+  private readonly activePointers = new Map<number, { x: number; y: number }>();
+  private pointerDownOrigin: { id: number; x: number; y: number } | null = null;
+  private pinchStartDist = 0;
+  private pinchStartZoom = 1;
+  private suppressTapUntilIdle = false;
 
   // Scene layers
   private readonly floorG = new Graphics();
@@ -203,24 +223,26 @@ export class RoomStageEngine {
     canvas.style.touchAction = 'manipulation';
     this.hostEl.appendChild(canvas);
 
-    // Mount layer stack in strict 2.5D order
-    app.stage.addChild(this.floorG);
-    app.stage.addChild(this.chairsLayer);
-    app.stage.addChild(this.tableG);
-    app.stage.addChild(this.gardenFxG);
-    app.stage.addChild(this.propsLayer);
-    app.stage.addChild(this.playersLayer);
+    // Mount layer stack in strict 2.5D order inside worldContainer (camera-panned root)
+    this.worldContainer.label = 'world-camera-root';
+    app.stage.addChild(this.worldContainer);
+    this.worldContainer.addChild(this.floorG);
+    this.worldContainer.addChild(this.chairsLayer);
+    this.worldContainer.addChild(this.tableG);
+    this.worldContainer.addChild(this.gardenFxG);
+    this.worldContainer.addChild(this.propsLayer);
+    this.worldContainer.addChild(this.playersLayer);
     this.playersLayer.addChild(this.cat.container);
     this.playersLayer.addChild(this.dog.container);
     this.petBrawlG.eventMode = 'none';
     this.playersLayer.addChild(this.petBrawlG);
     this.frisbeeG.eventMode = 'none';
     this.playersLayer.addChild(this.frisbeeG);
-    app.stage.addChild(this.kickFx.container);
-    app.stage.addChild(this.particles.container);
+    this.worldContainer.addChild(this.kickFx.container);
+    this.worldContainer.addChild(this.particles.container);
     this.lanternLayer.label = 'sky-lanterns';
     this.lanternLayer.eventMode = 'none';
-    app.stage.addChild(this.lanternLayer);
+    this.worldContainer.addChild(this.lanternLayer);
 
     // Create persistent prop graphics
     for (const prop of ROOM_PROPS) {
@@ -246,7 +268,10 @@ export class RoomStageEngine {
     // Bind pointer interaction directly on canvas
     canvas.addEventListener('pointerdown', this.handlePointerDown);
     canvas.addEventListener('pointermove', this.handlePointerMove);
+    canvas.addEventListener('pointerup', this.handlePointerUp);
+    canvas.addEventListener('pointercancel', this.handlePointerCancel);
     canvas.addEventListener('pointerleave', this.handlePointerLeave);
+    canvas.addEventListener('wheel', this.handleWheel, { passive: false });
 
     this.ready = true;
     const w = Math.max(1, this.hostEl.clientWidth || Math.round(app.renderer.width / app.renderer.resolution));
@@ -1235,15 +1260,40 @@ export class RoomStageEngine {
     }
   }
 
+  private clampZoom(z: number): number {
+    return Math.max(this.minZoom, Math.min(this.maxZoom, z));
+  }
+
+  public setTargetZoom(nextZoom: number): void {
+    if (!this.isCameraExpanded) return;
+    this.targetZoom = this.clampZoom(nextZoom);
+  }
+
+  public zoomBy(factor: number): void {
+    if (!this.isCameraExpanded) return;
+    this.targetZoom = this.clampZoom(this.targetZoom * factor);
+  }
+
+  public toggleOverviewZoom(): void {
+    if (!this.isCameraExpanded) return;
+    const isNearOverview = this.targetZoom <= this.fitZoom + 0.08;
+    this.targetZoom = isNearOverview ? 1 : this.clampZoom(this.fitZoom);
+  }
+
   private getCanvasCoords(ev: PointerEvent): { x: number; y: number; xPct: number; yPct: number } {
     const rect = this.hostEl.getBoundingClientRect();
-    const x = ev.clientX - rect.left;
-    const y = ev.clientY - rect.top;
+    const sx = ev.clientX - rect.left;
+    const sy = ev.clientY - rect.top;
+    const z = Math.max(0.1, this.zoom);
+    const x = (sx + this.camX) / z;
+    const y = (sy + this.camY) / z;
+    const worldW = Math.max(1, this.width || rect.width);
+    const worldH = Math.max(1, this.height || rect.height);
     return {
       x,
       y,
-      xPct: (x / Math.max(1, rect.width)) * 100,
-      yPct: (y / Math.max(1, rect.height)) * 100,
+      xPct: (x / worldW) * 100,
+      yPct: (y / worldH) * 100,
     };
   }
 
@@ -1318,7 +1368,31 @@ export class RoomStageEngine {
     return { kind: 'floor' };
   }
 
+  private handleWheel = (ev: WheelEvent): void => {
+    if (!this.isCameraExpanded) return;
+    ev.preventDefault();
+    const factor = Math.exp(-ev.deltaY * 0.0016);
+    this.targetZoom = this.clampZoom(this.targetZoom * factor);
+  };
+
+  private getPinchDistance(): number {
+    const pts = Array.from(this.activePointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  }
+
   private handlePointerMove = (ev: PointerEvent): void => {
+    if (this.activePointers.has(ev.pointerId)) {
+      this.activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (this.isCameraExpanded && this.activePointers.size >= 2 && this.pinchStartDist > 8) {
+        const dist = this.getPinchDistance();
+        if (dist > 0) {
+          this.targetZoom = this.clampZoom(this.pinchStartZoom * (dist / this.pinchStartDist));
+        }
+        return;
+      }
+    }
+
     const { x, y } = this.getCanvasCoords(ev);
     const hit = this.hitTest(x, y);
     this.hoveredProp = hit.kind === 'prop' ? hit.prop.id : null;
@@ -1333,16 +1407,26 @@ export class RoomStageEngine {
     }
   };
 
-  private handlePointerLeave = (): void => {
+  private handlePointerLeave = (ev: PointerEvent): void => {
     this.hoveredProp = null;
     this.hoveredChairId = null;
+    if (ev.pointerType === 'mouse') {
+      this.activePointers.delete(ev.pointerId);
+      if (this.pointerDownOrigin?.id === ev.pointerId) {
+        this.pointerDownOrigin = null;
+      }
+      if (this.activePointers.size === 0) {
+        this.suppressTapUntilIdle = false;
+        this.pinchStartDist = 0;
+      }
+    }
   };
 
-  private handlePointerDown = (ev: PointerEvent): void => {
+  private dispatchStageTap(ev: PointerEvent): void {
     if (!this.snapshot?.isWaiting || this.snapshot.hostStarting) return;
     const { x, y, xPct, yPct } = this.getCanvasCoords(ev);
     const wallBottomPct = this.snapshot.isPlayingStage ? 13.5 : 16.5;
-    if (yPct < wallBottomPct) return;
+    if (xPct < 0 || xPct > 100 || yPct < wallBottomPct || yPct > 100) return;
 
     const hit = this.hitTest(x, y);
     switch (hit.kind) {
@@ -1367,6 +1451,48 @@ export class RoomStageEngine {
         this.callbacks.onFloorClick?.(xPct, yPct);
         break;
     }
+  }
+
+  private handlePointerDown = (ev: PointerEvent): void => {
+    if (!this.isCameraExpanded) {
+      this.dispatchStageTap(ev);
+      return;
+    }
+    this.activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (this.activePointers.size === 1) {
+      this.pointerDownOrigin = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+    } else if (this.activePointers.size === 2) {
+      this.suppressTapUntilIdle = true;
+      this.pinchStartDist = this.getPinchDistance();
+      this.pinchStartZoom = this.targetZoom;
+    }
+  };
+
+  private handlePointerUp = (ev: PointerEvent): void => {
+    const wasTracked = this.activePointers.delete(ev.pointerId);
+    if (this.isCameraExpanded && wasTracked && !this.suppressTapUntilIdle && this.pointerDownOrigin?.id === ev.pointerId) {
+      const moved = Math.hypot(
+        ev.clientX - this.pointerDownOrigin.x,
+        ev.clientY - this.pointerDownOrigin.y
+      );
+      if (moved <= 12) {
+        this.dispatchStageTap(ev);
+      }
+    }
+    if (this.activePointers.size === 0) {
+      this.pointerDownOrigin = null;
+      this.suppressTapUntilIdle = false;
+      this.pinchStartDist = 0;
+    }
+  };
+
+  private handlePointerCancel = (ev: PointerEvent): void => {
+    this.activePointers.delete(ev.pointerId);
+    if (this.activePointers.size === 0) {
+      this.pointerDownOrigin = null;
+      this.suppressTapUntilIdle = false;
+      this.pinchStartDist = 0;
+    }
   };
 
   private tickErrorReported = false;
@@ -1390,14 +1516,20 @@ export class RoomStageEngine {
     const dtSec = Math.min(0.05, ticker.deltaMS / 1000);
     this.timeSec += dtSec;
 
-    const w = Math.max(1, this.hostEl.clientWidth);
-    const h = Math.max(1, this.hostEl.clientHeight);
-    this.width = w;
-    this.height = h;
+    const viewW = Math.max(1, this.hostEl.clientWidth);
+    const viewH = Math.max(1, this.hostEl.clientHeight);
 
     const snap = this.snapshot;
     const isXmas = snap.theme === 'christmas';
-    const isNewYear = snap.theme === 'newyear';
+    const isNewYear = snap.theme === 'newyear' || snap.theme === 'tabletop';
+    const isGarden = Boolean(snap.openPlaza && snap.mapId === 'garden');
+    const isExpandedPlaza = Boolean(
+      snap.theme === 'tabletop' && snap.openPlaza && !snap.isPlayingStage && !isGarden
+    );
+    const w = isExpandedPlaza ? Math.max(viewW, 960) : viewW;
+    const h = isExpandedPlaza ? Math.max(viewH, 680) : viewH;
+    this.width = w;
+    this.height = h;
     const nowMs = Date.now() + snap.clockOffsetMs;
 
     // Smooth transition blends synchronized with the 500ms container height transition
@@ -1414,16 +1546,14 @@ export class RoomStageEngine {
         ? targetPropsBlend
         : this.propsBlend + (targetPropsBlend - this.propsBlend) * propsStep;
 
-    const isGarden = Boolean(snap.openPlaza && snap.mapId === 'garden');
-
     // 1. Static / responsive room floor + central table (morphs smoothly during stage transition)
-    const floorKey = `${w}x${h}:${Math.round(this.playingBlend * 100)}:${snap.theme}:${isGarden ? 'garden' : 'plaza'}`;
+    const floorKey = `${viewW}x${viewH}:${w}x${h}:${Math.round(this.playingBlend * 100)}:${snap.theme}:${isGarden ? 'garden' : 'plaza'}`;
     if (floorKey !== this.lastFloorKey) {
       this.lastFloorKey = floorKey;
       const rw = Math.round(this.app.renderer.width / this.app.renderer.resolution);
       const rh = Math.round(this.app.renderer.height / this.app.renderer.resolution);
-      if (rw !== w || rh !== h) {
-        this.app.renderer.resize(w, h);
+      if (rw !== viewW || rh !== viewH) {
+        this.app.renderer.resize(viewW, viewH);
       }
       if (isGarden) {
         drawGardenStatic(this.floorG, w, h);
@@ -1995,7 +2125,10 @@ export class RoomStageEngine {
           const walkAngle = Math.atan2(res.stepDirY ?? 0, res.stepDirX);
           const autoCatTrail = Boolean(p.isCatForm || p.soupEffects?.includes('cat_form'));
           const autoHappyTrail = Boolean(p.isAcHappy || p.soupEffects?.includes('ac_happy'));
-          const isWinter = snap.theme === 'newyear' || snap.theme === 'christmas';
+          const isWinter =
+            snap.theme === 'newyear' ||
+            snap.theme === 'tabletop' ||
+            snap.theme === 'christmas';
 
           if (autoCatTrail) {
             this.particles.emitPawPrint(fx, fy, walkAngle);
@@ -2456,7 +2589,100 @@ export class RoomStageEngine {
       }
     }
 
-    // 8. Push direct DOM transform coordinates (zero React re-renders!)
+    // 7b. Smooth follow-camera + zoom tracking local player (enlarged open plaza only)
+    const isCameraExpanded = isExpandedPlaza && (w > viewW + 8 || h > viewH + 8);
+    const fitZoom = isCameraExpanded
+      ? Math.max(0.3, Math.min(1, Math.min(viewW / Math.max(1, w), viewH / Math.max(1, h))))
+      : 1;
+    this.fitZoom = fitZoom;
+    this.minZoom = fitZoom;
+    if (isCameraExpanded !== this.isCameraExpanded) {
+      this.isCameraExpanded = isCameraExpanded;
+      this.app.canvas.style.touchAction = isCameraExpanded ? 'none' : 'manipulation';
+      if (!isCameraExpanded) {
+        this.activePointers.clear();
+        this.pointerDownOrigin = null;
+        this.suppressTapUntilIdle = false;
+        this.pinchStartDist = 0;
+      }
+    }
+
+    const curMapId = snap.mapId ?? 'plaza';
+    const meSt = this.playerStates.get(snap.currentUserId);
+    if (isCameraExpanded && meSt) {
+      this.targetZoom = this.clampZoom(this.targetZoom);
+      if (!this.cameraSnapped || curMapId !== this.lastCameraMapId) {
+        this.zoom = this.targetZoom;
+      } else {
+        const zoomLerp = 1 - Math.exp(-dtSec * 12);
+        this.zoom =
+          Math.abs(this.targetZoom - this.zoom) < 0.001
+            ? this.targetZoom
+            : this.zoom + (this.targetZoom - this.zoom) * zoomLerp;
+      }
+
+      const scaledW = w * this.zoom;
+      const scaledH = h * this.zoom;
+      const targetCamX =
+        scaledW <= viewW
+          ? (scaledW - viewW) * 0.5
+          : Math.max(0, Math.min(scaledW - viewW, (meSt.x / 100) * scaledW - viewW * 0.5));
+      const targetCamY =
+        scaledH <= viewH
+          ? (scaledH - viewH) * 0.5
+          : Math.max(0, Math.min(scaledH - viewH, (meSt.y / 100) * scaledH - viewH * 0.52));
+
+      if (!this.cameraSnapped || curMapId !== this.lastCameraMapId) {
+        this.camX = targetCamX;
+        this.camY = targetCamY;
+        this.cameraSnapped = true;
+      } else {
+        const camLerp = 1 - Math.exp(-dtSec * 7.5);
+        this.camX += (targetCamX - this.camX) * camLerp;
+        this.camY += (targetCamY - this.camY) * camLerp;
+      }
+    } else {
+      this.zoom = 1;
+      this.targetZoom = 1;
+      this.camX = 0;
+      this.camY = 0;
+      this.cameraSnapped = false;
+    }
+    this.lastCameraMapId = curMapId;
+    const renderZoom = isCameraExpanded ? this.zoom : 1;
+    const renderCamX = Math.round(this.camX);
+    const renderCamY = Math.round(this.camY);
+    this.worldContainer.scale.set(renderZoom);
+    this.worldContainer.position.set(-renderCamX, -renderCamY);
+
+    // 8. Push direct DOM transform coordinates projected into viewport pixels (zero React re-renders!)
+    if (renderCamX !== 0 || renderCamY !== 0 || renderZoom !== 1 || isCameraExpanded) {
+      for (const t of this.overlayMap.values()) {
+        const sx = t.xPx * renderZoom - renderCamX;
+        const sy = t.yPx * renderZoom - renderCamY;
+        t.xPx = sx;
+        t.yPx = sy;
+        t.headOffsetPx *= renderZoom;
+        t.footOffsetPx *= renderZoom;
+        t.scale *= renderZoom;
+        if (t.walkBobPx !== undefined) t.walkBobPx *= renderZoom;
+        t.visible =
+          sx >= -96 && sx <= viewW + 96 && sy >= -96 && sy <= viewH + 96;
+      }
+    }
+    this.callbacks.onCameraFrame?.({
+      camX: renderCamX,
+      camY: renderCamY,
+      worldW: w,
+      worldH: h,
+      viewW,
+      viewH,
+      zoom: renderZoom,
+      minZoom: fitZoom,
+      maxZoom: this.maxZoom,
+      fitZoom,
+      isExpanded: isCameraExpanded,
+    });
     this.callbacks.onOverlayFrame?.(this.overlayMap);
   }
 
@@ -2464,11 +2690,15 @@ export class RoomStageEngine {
     this.destroyed = true;
     this.ready = false;
     this.skyLanterns = [];
+    this.activePointers.clear();
     if (this.app) {
       const canvas = this.app.canvas;
       canvas.removeEventListener('pointerdown', this.handlePointerDown);
       canvas.removeEventListener('pointermove', this.handlePointerMove);
+      canvas.removeEventListener('pointerup', this.handlePointerUp);
+      canvas.removeEventListener('pointercancel', this.handlePointerCancel);
       canvas.removeEventListener('pointerleave', this.handlePointerLeave);
+      canvas.removeEventListener('wheel', this.handleWheel);
       this.app.ticker.remove(this.tick);
       this.cat.destroy();
       this.dog.destroy();
@@ -2492,6 +2722,7 @@ export class RoomStageEngine {
       this.kickFx.destroy();
       this.particles.destroy();
       this.lanternLayer.destroy({ children: true });
+      this.worldContainer.destroy({ children: true });
     }
     this.chairEntities.clear();
     this.chairVisualPos.clear();
